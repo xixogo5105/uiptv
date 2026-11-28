@@ -915,7 +915,7 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
   }
 
   Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged) {
-    return SwitchListTile.adaptive(
+    return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(title),
       value: value,

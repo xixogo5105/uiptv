@@ -1,11 +1,16 @@
 import 'dart:convert';
 
 // ignore: deprecated_member_use
+import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:desktop_flutter/api/uiptv_api_client.dart';
+import 'package:desktop_flutter/app/uiptv_desktop_app.dart';
 import 'package:desktop_flutter/screens/desktop_account_editor.dart';
 
 void main() {
@@ -76,6 +81,42 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(savedAccount['dbId'], 'created-row');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('account editor uses the Material switch theme on macOS', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final api = UiptvApiClient(
+      baseUrl: 'http://127.0.0.1:8888',
+      bearerToken: 'test-token',
+      httpClient: MockClient((_) async => http.Response('', 500)),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildUiptvTheme(Brightness.dark),
+        home: Scaffold(
+          body: DesktopAccountEditor(
+            api: api,
+            translations: const {},
+            onSaved: (_) {},
+            onCancel: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(Switch), findsNWidgets(5));
+    expect(find.byType(CupertinoSwitch), findsNothing);
+    final switchTheme = Theme.of(tester.element(find.byType(Switch).first))
+        .switchTheme;
+    expect(
+      switchTheme.trackColor!.resolve({WidgetState.selected}),
+      const Color(0xFF8AA8FF),
+    );
     expect(tester.takeException(), isNull);
   });
 
