@@ -13,11 +13,45 @@ class DesktopPipWindowPlacement {
     required Size pipWindowSize,
     double inset = edgeInset,
   }) {
-    final display = _displayForWindow(
+    final display = displayForWindow(
       displays,
       fallbackDisplay,
       currentWindowBounds,
     );
+    return bottomRightPositionOnDisplay(
+      display: display,
+      pipWindowSize: pipWindowSize,
+      inset: inset,
+    );
+  }
+
+  static Display displayForWindow(
+    List<Display> displays,
+    Display fallbackDisplay,
+    Rect windowBounds,
+  ) {
+    return _displayForWindow(displays, fallbackDisplay, windowBounds);
+  }
+
+  static Size fitWindowSize({
+    required Display display,
+    required Size requestedSize,
+    double inset = edgeInset,
+  }) {
+    final workAreaSize = display.visibleSize ?? display.size;
+    final availableWidth = math.max(1.0, workAreaSize.width - inset * 2);
+    final availableHeight = math.max(1.0, workAreaSize.height - inset * 2);
+    return Size(
+      math.min(requestedSize.width, availableWidth),
+      math.min(requestedSize.height, availableHeight),
+    );
+  }
+
+  static Offset bottomRightPositionOnDisplay({
+    required Display display,
+    required Size pipWindowSize,
+    double inset = edgeInset,
+  }) {
     final workAreaOrigin = display.visiblePosition ?? Offset.zero;
     final workAreaSize = display.visibleSize ?? display.size;
     final workArea = Rect.fromLTWH(
@@ -55,6 +89,11 @@ class DesktopPipWindowPlacement {
         size.width,
         size.height,
       );
+      // A maximized or spanning window belongs to the display under its
+      // center. This keeps PiP on the monitor the user is actively using even
+      // when another display has a larger overlap area.
+      if (workArea.contains(windowCenter)) return display;
+
       final overlap = workArea.intersect(windowBounds);
       final overlapArea = overlap.isEmpty
           ? 0.0

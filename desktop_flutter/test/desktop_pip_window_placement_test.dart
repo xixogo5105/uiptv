@@ -48,6 +48,53 @@ void main() {
       expect(position, const Offset(-540, 420));
     });
 
+    test(
+      'prefers the display under the window center when it spans displays',
+      () {
+        const left4k = Display(
+          id: 'left-4k',
+          size: Size(3840, 2160),
+          visiblePosition: Offset(-3840, 0),
+          visibleSize: Size(3840, 2160),
+        );
+        const active1080p = Display(
+          id: 'active-1080p',
+          size: Size(1920, 1080),
+          visiblePosition: Offset.zero,
+          visibleSize: Size(1920, 1080),
+        );
+
+        final display = DesktopPipWindowPlacement.displayForWindow(
+          const [left4k, active1080p],
+          left4k,
+          const Rect.fromLTWH(-1900, -1000, 3900, 3000),
+        );
+
+        expect(display.id, 'active-1080p');
+      },
+    );
+
+    test('fits PiP to the selected display work area', () {
+      const display = Display(
+        id: 'small',
+        size: Size(400, 250),
+        visiblePosition: Offset(100, 50),
+        visibleSize: Size(400, 250),
+      );
+
+      final fittedSize = DesktopPipWindowPlacement.fitWindowSize(
+        display: display,
+        requestedSize: const Size(520, 360),
+      );
+      final position = DesktopPipWindowPlacement.bottomRightPositionOnDisplay(
+        display: display,
+        pipWindowSize: fittedSize,
+      );
+
+      expect(fittedSize, const Size(360, 210));
+      expect(position, const Offset(120, 70));
+    });
+
     test('keeps PiP inside a work area smaller than the window', () {
       const display = Display(
         id: 'small',

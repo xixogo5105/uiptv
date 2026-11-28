@@ -150,11 +150,11 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     bool maximized,
     bool fullscreen,
     bool alwaysOnTop,
-    bool visibleOnAllWorkspaces,
     Size size,
     Offset position,
   })?
   _windowPipRestoreState;
+  Completer<void>? _pipFullscreenExitCompleter;
   bool _repeatEnabled = false;
   _PlaybackResolver? _activePlaybackResolver;
   Timer? _playbackRecoveryTimer;
@@ -563,18 +563,13 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final fullscreen = await windowManager.isFullScreen();
     final maximized = await windowManager.isMaximized();
     final alwaysOnTop = await windowManager.isAlwaysOnTop();
-    final visibleOnAllWorkspaces = Platform.isMacOS
-        ? await windowManager.isVisibleOnAllWorkspaces()
-        : false;
     final restoreState = (
       fullscreen: fullscreen,
       maximized: maximized,
       alwaysOnTop: alwaysOnTop,
-      visibleOnAllWorkspaces: visibleOnAllWorkspaces,
       size: await windowManager.getSize(),
       position: await windowManager.getPosition(),
     );
-    final pipSize = const Size(520, 360);
     _windowPipRestoreState = restoreState;
     setState(() {
       _playerWindowPip = true;
@@ -585,32 +580,44 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     try {
       final displays = await screenRetriever.getAllDisplays();
       final primaryDisplay = await screenRetriever.getPrimaryDisplay();
-      final pipPosition = DesktopPipWindowPlacement.bottomRightPosition(
-        displays: displays,
-        fallbackDisplay: primaryDisplay,
-        currentWindowBounds: Rect.fromLTWH(
-          restoreState.position.dx,
-          restoreState.position.dy,
-          restoreState.size.width,
-          restoreState.size.height,
-        ),
-        pipWindowSize: pipSize,
+      final currentWindowBounds = Rect.fromLTWH(
+        restoreState.position.dx,
+        restoreState.position.dy,
+        restoreState.size.width,
+        restoreState.size.height,
+      );
+      final currentDisplay = DesktopPipWindowPlacement.displayForWindow(
+        displays,
+        primaryDisplay,
+        currentWindowBounds,
+      );
+      final pipSize = DesktopPipWindowPlacement.fitWindowSize(
+        display: currentDisplay,
+        requestedSize: const Size(520, 360),
+      );
+      final pipPosition =
+          DesktopPipWindowPlacement.bottomRightPositionOnDisplay(
+            display: currentDisplay,
+            pipWindowSize: pipSize,
+          );
+      debugPrint(
+        '[UIPTV] PiP target display=${currentDisplay.id} '
+        'position=${currentDisplay.visiblePosition} '
+        'workArea=${currentDisplay.visibleSize}; size=$pipSize at=$pipPosition',
       );
       await windowManager.setTitleBarStyle(
         TitleBarStyle.hidden,
         windowButtonVisibility: false,
       );
-      if (Platform.isMacOS) {
-        await windowManager.setVisibleOnAllWorkspaces(
-          true,
-          visibleOnFullScreen: true,
-        );
-      }
-      if (fullscreen) await windowManager.setFullScreen(false);
+      if (fullscreen) await _leaveFullscreenBeforePositioningPip();
       if (maximized) await windowManager.unmaximize();
-      await windowManager.setMinimumSize(const Size(400, 280));
-      await windowManager.setSize(pipSize, animate: true);
-      await windowManager.setPosition(pipPosition, animate: true);
+      await windowManager.setMinimumSize(
+        Size(math.min(400, pipSize.width), math.min(280, pipSize.height)),
+      );
+      // Set size before position without animations so the bottom-right
+      // coordinates are calculated for the final PiP frame.
+      await windowManager.setSize(pipSize);
+      await windowManager.setPosition(pipPosition);
       await windowManager.setAlwaysOnTop(true);
     } catch (_) {
       if (mounted) {
@@ -622,6 +629,21 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       }
       await _restorePlayerWindow(restoreState);
       _windowPipRestoreState = null;
+    }
+  }
+
+  Future<void> _leaveFullscreenBeforePositioningPip() async {
+    final transition = Completer<void>();
+    _pipFullscreenExitCompleter = transition;
+    try {
+      await windowManager.setFullScreen(false);
+      await transition.future.timeout(const Duration(seconds: 2));
+    } on TimeoutException {
+      // Continue when a window manager does not report the transition.
+    } finally {
+      if (identical(_pipFullscreenExitCompleter, transition)) {
+        _pipFullscreenExitCompleter = null;
+      }
     }
   }
 
@@ -643,18 +665,11 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       bool maximized,
       bool fullscreen,
       bool alwaysOnTop,
-      bool visibleOnAllWorkspaces,
       Size size,
       Offset position,
     })
     state,
   ) async {
-    if (Platform.isMacOS) {
-      await windowManager.setVisibleOnAllWorkspaces(
-        state.visibleOnAllWorkspaces,
-        visibleOnFullScreen: state.visibleOnAllWorkspaces,
-      );
-    }
     await windowManager.setTitleBarStyle(
       TitleBarStyle.normal,
       windowButtonVisibility: true,
@@ -1058,6 +1073,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
 
   @override
   void onWindowLeaveFullScreen() {
+    final transition = _pipFullscreenExitCompleter;
+    if (transition != null && !transition.isCompleted) transition.complete();
     if (mounted) setState(() => _playerFullscreen = false);
   }
 
