@@ -18,6 +18,7 @@ import '../player/desktop_player_layout.dart';
 import '../player/desktop_player_launcher.dart';
 import '../player/desktop_player_shortcuts.dart';
 import '../player/desktop_player_stream_info.dart';
+import '../player/desktop_player_track_controls.dart';
 import '../player/uiptv_player.dart';
 import 'desktop_favourites_layout.dart';
 import 'desktop_bookmark_category_manager.dart';
@@ -119,6 +120,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   bool _checkingUpdates = false;
   bool _showPlayer = false;
   bool _playerFloating = false;
+  bool _playerWindowPip = false;
   bool _playerFullscreen = false;
   bool _wideView = false;
   bool _stayOnTop = false;
@@ -130,6 +132,15 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   Timer? _playerIdleTimer;
   final FocusNode _playerFocusNode = FocusNode(debugLabel: 'UIPTV player');
   bool _playerControlsHidden = false;
+  bool _playerTrackSelectionInProgress = false;
+  ({
+    bool maximized,
+    bool fullscreen,
+    bool alwaysOnTop,
+    Size size,
+    Offset position,
+  })?
+  _windowPipRestoreState;
   bool _repeatEnabled = false;
   _PlaybackResolver? _activePlaybackResolver;
   Timer? _playbackRecoveryTimer;
@@ -501,18 +512,94 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         DesktopPlayerLauncher.defaultWebServerPort;
   }
 
-  Future<void> _togglePlayerFullscreen() =>
-      _setPlayerFullscreen(!_playerFullscreen);
+  Future<void> _togglePlayerFullscreen() => _togglePlayerFullscreenMode();
+
+  Future<void> _togglePlayerFullscreenMode() async {
+    if (_playerWindowPip) await _exitPlayerWindowPip();
+    await _setPlayerFullscreen(!_playerFullscreen);
+  }
 
   Future<void> _toggleFloatingPlayer() async {
-    if (_playerFullscreen) {
-      await _setPlayerFullscreen(false);
+    if (_playerWindowPip) {
+      await _exitPlayerWindowPip();
+      return;
     }
     if (!mounted || !_showPlayer) return;
-    setState(() => _playerFloating = !_playerFloating);
+
+    final fullscreen = await windowManager.isFullScreen();
+    final maximized = await windowManager.isMaximized();
+    final alwaysOnTop = await windowManager.isAlwaysOnTop();
+    final restoreState = (
+      fullscreen: fullscreen,
+      maximized: maximized,
+      alwaysOnTop: alwaysOnTop,
+      size: await windowManager.getSize(),
+      position: await windowManager.getPosition(),
+    );
+    _windowPipRestoreState = restoreState;
+    setState(() {
+      _playerWindowPip = true;
+      _playerFloating = true;
+      _playerFullscreen = false;
+    });
+
+    try {
+      if (fullscreen) await windowManager.setFullScreen(false);
+      if (maximized) await windowManager.unmaximize();
+      await windowManager.setMinimumSize(const Size(400, 280));
+      await windowManager.setSize(const Size(520, 360), animate: true);
+      await windowManager.center();
+      await windowManager.setAlwaysOnTop(true);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _playerWindowPip = false;
+          _playerFloating = false;
+          _playerFullscreen = fullscreen;
+        });
+      }
+      await _restorePlayerWindow(restoreState);
+      _windowPipRestoreState = null;
+    }
+  }
+
+  Future<void> _exitPlayerWindowPip() async {
+    final restoreState = _windowPipRestoreState;
+    if (mounted) {
+      setState(() {
+        _playerWindowPip = false;
+        _playerFloating = false;
+        _playerFullscreen = restoreState?.fullscreen ?? false;
+      });
+    }
+    if (restoreState != null) await _restorePlayerWindow(restoreState);
+    _windowPipRestoreState = null;
+  }
+
+  Future<void> _restorePlayerWindow(
+    ({
+      bool maximized,
+      bool fullscreen,
+      bool alwaysOnTop,
+      Size size,
+      Offset position,
+    })
+    state,
+  ) async {
+    await windowManager.setAlwaysOnTop(state.alwaysOnTop);
+    await windowManager.setMinimumSize(const Size(640, 640));
+    if (state.fullscreen) {
+      await windowManager.setFullScreen(true);
+    } else if (state.maximized) {
+      await windowManager.maximize();
+    } else {
+      await windowManager.setSize(state.size, animate: true);
+      await windowManager.setPosition(state.position, animate: true);
+    }
   }
 
   Future<void> _closePlayer() async {
+    if (_playerWindowPip) await _exitPlayerWindowPip();
     _cancelPlaybackRecovery();
     _playbackGeneration++;
     _activePlaybackResolver = null;
@@ -1371,6 +1458,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           'playerScaleCrop',
           'playerScaleStretch',
           'autoAudioTracksSection',
+          'autoSubtitleTracksSection',
           'autoNoAudioTracks',
           'autoNoOptions',
           'commonSystem',
@@ -1565,11 +1653,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       showPlayer: _showPlayer,
       isFullscreen: _playerFullscreen,
       isFloating: _playerFloating,
+      isWindowPip: _playerWindowPip,
       wideView: _wideView,
     );
     return Scaffold(
-      extendBodyBehindAppBar: !_playerFullscreen,
-      appBar: _playerFullscreen
+      extendBodyBehindAppBar: !_playerFullscreen && !_playerWindowPip,
+      appBar: _playerFullscreen || _playerWindowPip
           ? null
           : AppBar(
               toolbarHeight: 54,
@@ -1597,7 +1686,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
               ),
               actions: [_buildSettingsMenu()],
             ),
-      body: _playerFullscreen
+      body: _playerWindowPip || _playerFullscreen
           ? desktopContent
           : Stack(
               children: [
@@ -1749,54 +1838,30 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     );
   }
 
-  String _audioTrackLabel(AudioTrack track) {
-    if (track.id == 'auto') {
-      return _bookmarkText('commonSystem', 'System');
-    }
-    if (track.id == 'no') {
-      return _bookmarkText('commonDisabled', 'Disabled');
-    }
-    final title = [
-      track.title,
-      track.language,
-    ].whereType<String>().where((value) => value.isNotEmpty).join(' · ');
-    return title.isEmpty ? track.id : title;
+  void _selectPlayerTrack(Future<void> Function() selectTrack) {
+    if (!mounted || _playerTrackSelectionInProgress) return;
+    setState(() => _playerTrackSelectionInProgress = true);
+    unawaited(() async {
+      try {
+        await selectTrack();
+      } catch (error) {
+        _showMenuError(error);
+      } finally {
+        if (mounted) {
+          setState(() => _playerTrackSelectionInProgress = false);
+        }
+      }
+    }());
   }
 
-  Widget _playerTrackButton() {
-    final tracks = _player.tracks.audio;
-    return PopupMenuButton<String>(
-      tooltip: _bookmarkText('autoAudioTracksSection', 'Audio'),
-      icon: const Icon(Icons.audiotrack, color: Colors.white, size: 18),
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      iconSize: 18,
-      onSelected: (id) {
-        for (final track in tracks) {
-          if (track.id == id) {
-            _player.setAudioTrack(track);
-            break;
-          }
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem<String>(
-          enabled: false,
-          child: Text(_bookmarkText('autoAudioTracksSection', 'Audio')),
-        ),
-        if (tracks.isEmpty)
-          PopupMenuItem<String>(
-            enabled: false,
-            child: Text(_bookmarkText('autoNoAudioTracks', 'No audio tracks')),
-          ),
-        for (final track in tracks)
-          CheckedPopupMenuItem<String>(
-            value: track.id,
-            checked: _player.player.state.track.audio.id == track.id,
-            child: Text(_audioTrackLabel(track)),
-          ),
-      ],
-    );
+  void _selectAudioTrack(AudioTrack track) {
+    if (_player.player.state.track.audio.id == track.id) return;
+    _selectPlayerTrack(() => _player.setAudioTrack(track));
+  }
+
+  void _selectSubtitleTrack(SubtitleTrack track) {
+    if (_player.player.state.track.subtitle.id == track.id) return;
+    _selectPlayerTrack(() => _player.setSubtitleTrack(track));
   }
 
   Widget _buildPlayerPanel() {
@@ -2751,7 +2816,37 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                   tooltip: aspectTooltip,
                                                   onPressed: _toggleAspectRatio,
                                                 ),
-                                                _playerTrackButton(),
+                                                DesktopPlayerTrackControls(
+                                                  tracks: _player.tracks,
+                                                  selectedAudioTrack: _player
+                                                      .player
+                                                      .state
+                                                      .track
+                                                      .audio,
+                                                  selectedSubtitleTrack: _player
+                                                      .player
+                                                      .state
+                                                      .track
+                                                      .subtitle,
+                                                  audioLabel: _bookmarkText(
+                                                    'autoAudioTracksSection',
+                                                    'Audio',
+                                                  ),
+                                                  subtitleLabel: _bookmarkText(
+                                                    'autoSubtitleTracksSection',
+                                                    'Subtitles',
+                                                  ),
+                                                  disabledLabel: _bookmarkText(
+                                                    'commonDisabled',
+                                                    'Disabled',
+                                                  ),
+                                                  selectionInProgress:
+                                                      _playerTrackSelectionInProgress,
+                                                  audioTrackSelected:
+                                                      _selectAudioTrack,
+                                                  subtitleTrackSelected:
+                                                      _selectSubtitleTrack,
+                                                ),
                                                 _playerAssetButton(
                                                   icon: 'arrow-down.png',
                                                   tooltip: _bookmarkText(
@@ -5485,7 +5580,6 @@ class _PlayingCardIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurface;
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: SizedBox(
@@ -5494,18 +5588,11 @@ class _PlayingCardIndicator extends StatelessWidget {
         height: 14,
         child: Center(
           child: Container(
-            width: 11,
-            height: 11,
-            decoration: BoxDecoration(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(
+              color: Color(0xFF22C55E),
               shape: BoxShape.circle,
-              border: Border.all(color: color, width: 1.2),
-            ),
-            child: Center(
-              child: Container(
-                width: 4,
-                height: 4,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
             ),
           ),
         ),

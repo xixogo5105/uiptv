@@ -2,8 +2,27 @@ import 'dart:async';
 
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:flutter/foundation.dart';
 
 class UiptvPlayer {
+  /// Defaults shared by the embedded libmpv player on all desktop platforms.
+  /// Add runtime-settable mpv properties here; use [defaultMpvProfiles] for
+  /// named profiles such as `gpu-hq` that are available in the linked mpv.
+  static const String defaultHardwareDecoder = 'auto-safe';
+  static const Map<String, String> defaultMpvOptions = {
+    'hwdec': defaultHardwareDecoder,
+  };
+  static const List<String> defaultMpvProfiles = [];
+
+  static const String _mpvOptionOverrides = String.fromEnvironment(
+    'UIPTV_MPV_OPTIONS',
+  );
+  static const String _mpvProfileOverrides = String.fromEnvironment(
+    'UIPTV_MPV_PROFILES',
+  );
+  // Example: --dart-define=UIPTV_MPV_OPTIONS=hwdec=auto-copy,video-sync=audio
+  //          --dart-define=UIPTV_MPV_PROFILES=gpu-hq
+
   UiptvPlayer({
     this._onStateChanged,
     this.onPlaybackStarted,
@@ -11,13 +30,16 @@ class UiptvPlayer {
     this.onPlaybackCompleted,
   }) {
     player = Player(
-      configuration: const PlayerConfiguration(bufferSize: 64 * 1024 * 1024),
+      configuration: PlayerConfiguration(
+        bufferSize: 64 * 1024 * 1024,
+        ready: () => unawaited(_applyMpvDefaults()),
+      ),
     );
     controller = VideoController(
       player,
       configuration: const VideoControllerConfiguration(
         enableHardwareAcceleration: true,
-        hwdec: 'auto-safe',
+        hwdec: defaultHardwareDecoder,
       ),
     );
     _playingSubscription = player.stream.playing.listen((value) {
@@ -66,6 +88,7 @@ class UiptvPlayer {
   final void Function()? onPlaybackStarted;
   final void Function(String)? onPlaybackFailure;
   final void Function()? onPlaybackCompleted;
+  final Completer<void> _mpvDefaultsReady = Completer<void>();
   late final Player player;
   late final VideoController controller;
   late final StreamSubscription<bool> _playingSubscription;
@@ -110,6 +133,18 @@ class UiptvPlayer {
     return '';
   }
 
+  double? get videoFrameRate {
+    final selected = player.state.track.video.fps;
+    if (selected != null && selected.isFinite && selected > 0) {
+      return selected;
+    }
+    final firstTrack = _firstVideoTrack?.fps;
+    if (firstTrack != null && firstTrack.isFinite && firstTrack > 0) {
+      return firstTrack;
+    }
+    return null;
+  }
+
   int? get videoWidth =>
       width ?? player.state.track.video.w ?? _firstVideoTrack?.w;
 
@@ -120,12 +155,62 @@ class UiptvPlayer {
       tracks.video.isEmpty ? null : tracks.video.first;
 
   Future<void> playUrl(String url, {Map<String, String>? headers}) async {
+    await _mpvDefaultsReady.future;
     _stopping = false;
     _currentMedia = Media(url, httpHeaders: headers);
     error = null;
     _onStateChanged?.call();
     await player.setVolume(_muted ? 0 : _volume);
     await player.open(_currentMedia!);
+  }
+
+  Future<void> _applyMpvDefaults() async {
+    try {
+      final nativePlayer = player.platform;
+      if (nativePlayer is NativePlayer) {
+        final options = <String, String>{
+          ...defaultMpvOptions,
+          ..._parseAssignments(_mpvOptionOverrides),
+        };
+        for (final entry in options.entries) {
+          if (entry.key == 'profile') {
+            await nativePlayer.command(['apply-profile', entry.value]);
+          } else {
+            await nativePlayer.setProperty(entry.key, entry.value);
+          }
+        }
+
+        final profiles = [
+          ...defaultMpvProfiles,
+          ..._mpvProfileOverrides
+              .split(',')
+              .map((value) => value.trim())
+              .where((value) => value.isNotEmpty),
+        ];
+        for (final profile in profiles) {
+          await nativePlayer.command(['apply-profile', profile]);
+        }
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Unable to apply configured mpv defaults: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    } finally {
+      if (!_mpvDefaultsReady.isCompleted) _mpvDefaultsReady.complete();
+    }
+  }
+
+  static Map<String, String> _parseAssignments(String value) {
+    final options = <String, String>{};
+    for (final assignment in value.split(',')) {
+      final separator = assignment.indexOf('=');
+      if (separator <= 0) continue;
+      final key = assignment.substring(0, separator).trim();
+      final optionValue = assignment.substring(separator + 1).trim();
+      if (key.isNotEmpty && optionValue.isNotEmpty) {
+        options[key] = optionValue;
+      }
+    }
+    return options;
   }
 
   Future<void> play() => player.play();
@@ -160,6 +245,17 @@ class UiptvPlayer {
       player.setPlaylistMode(mode);
 
   Future<void> setVideoTrack(VideoTrack track) => player.setVideoTrack(track);
+
+  Future<void> showMpvStats() async {
+    final nativePlayer = player.platform;
+    if (nativePlayer is! NativePlayer) return;
+    try {
+      await nativePlayer.command(['script-binding', 'stats/display-stats']);
+    } catch (error, stackTrace) {
+      debugPrint('Unable to show mpv playback statistics: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
 
   Future<void> setAudioTrack(AudioTrack track) => player.setAudioTrack(track);
 

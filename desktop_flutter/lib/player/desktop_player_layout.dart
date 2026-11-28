@@ -80,6 +80,7 @@ class DesktopPlayerLayout extends StatelessWidget {
     required this.showPlayer,
     required this.isFullscreen,
     required this.isFloating,
+    this.isWindowPip = false,
     required this.wideView,
   });
 
@@ -89,10 +90,15 @@ class DesktopPlayerLayout extends StatelessWidget {
   final bool showPlayer;
   final bool isFullscreen;
   final bool isFloating;
+  final bool isWindowPip;
   final bool wideView;
 
   @override
   Widget build(BuildContext context) {
+    if (isWindowPip) {
+      return SizedBox.expand(child: player);
+    }
+
     if (isFullscreen) {
       return SizedBox.expand(child: player);
     }

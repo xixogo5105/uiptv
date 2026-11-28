@@ -317,6 +317,18 @@ void main() {
       const Rect.fromLTWH(0, 0, 1200, 800),
     );
   });
+
+  testWidgets('window PiP layout shows only the existing player surface', (
+    tester,
+  ) async {
+    await _pumpLayout(tester, isWindowPip: true);
+
+    expect(find.byKey(const Key('content')), findsNothing);
+    expect(
+      tester.getRect(find.byKey(const Key('player'))),
+      const Rect.fromLTWH(0, 0, 1200, 800),
+    );
+  });
 }
 
 Future<void> _pumpLayout(
@@ -326,6 +338,7 @@ Future<void> _pumpLayout(
   bool wideView = false,
   bool isFullscreen = false,
   bool isFloating = false,
+  bool isWindowPip = false,
 }) async {
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
@@ -340,6 +353,7 @@ Future<void> _pumpLayout(
           showPlayer: true,
           isFullscreen: isFullscreen,
           isFloating: isFloating,
+          isWindowPip: isWindowPip,
           wideView: wideView,
         ),
       ),
