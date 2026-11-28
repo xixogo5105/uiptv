@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DesktopApiV1DtosTest {
     @Test
@@ -63,9 +64,19 @@ class DesktopApiV1DtosTest {
         assertEquals("local-favourite", dto.getString("dbId"));
         assertEquals("Station", dto.getString("channelName"));
         assertEquals("Provider account", dto.getString("accountName"));
+        assertTrue(dto.getBoolean("playable"));
         assertFalse(dto.has("channelId"));
         assertFalse(dto.has("cmd"));
         assertFalse(dto.has("serverPortalUrl"));
+    }
+
+    @Test
+    void bookmarkDtoMarksBlankCommandsAsNotPlayable() {
+        Bookmark bookmark = new Bookmark(
+                "Provider account", "News", "provider-channel", "Station", "", "https://provider.test", "provider-category");
+        bookmark.setDbId("local-favourite");
+
+        assertFalse(DesktopApiV1Dtos.bookmark(bookmark).getBoolean("playable"));
     }
 
     @Test

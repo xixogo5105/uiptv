@@ -144,4 +144,42 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('compact dropdown keeps hover ink inside its rounded trigger', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 170,
+            child: DesktopPillBar(
+              barKey: 'category-dropdown',
+              dropdownKey: 'category-dropdown',
+              options: const [
+                ('recent', 'Recent'),
+                ('movies', 'Movies'),
+                ('all', 'All'),
+              ],
+              selectedValue: 'movies',
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final trigger = tester.widget<PopupMenuButton<String>>(
+      find.byKey(const Key('category-dropdown')),
+    );
+    expect(
+      trigger.style!.overlayColor!.resolve({WidgetState.hovered}),
+      Colors.transparent,
+    );
+    expect(
+      trigger.style!.shape!.resolve({WidgetState.hovered}),
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    );
+  });
 }

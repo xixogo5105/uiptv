@@ -87,6 +87,7 @@ final class DesktopApiV1Dtos {
                 .put("accountName", safe(bookmark.getAccountName()))
                 .put("logo", safe(bookmark.getLogo()))
                 .put("isBookmarked", !BookmarkPlayHistoryDb.isRecentId(bookmark.getDbId()))
+                .put("playable", !safe(bookmark.getCmd()).isBlank())
                 .put("mode", bookmark.getAccountAction() == null
                         ? "itv"
                         : bookmark.getAccountAction().name().toLowerCase(Locale.ROOT));

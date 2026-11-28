@@ -44,6 +44,12 @@ class UiptvPlayer {
     );
     _playingSubscription = player.stream.playing.listen((value) {
       playing = value;
+      if (value) {
+        _startRuntimePropertyPolling();
+      } else {
+        _runtimePropertyTimer?.cancel();
+        _runtimePropertyTimer = null;
+      }
       if (value && !_stopping) onPlaybackStarted?.call();
       _onStateChanged?.call();
     });
@@ -101,6 +107,8 @@ class UiptvPlayer {
   late final StreamSubscription<Duration> _durationSubscription;
   late final StreamSubscription<Tracks> _tracksSubscription;
   late final StreamSubscription<Track> _trackSubscription;
+  Timer? _runtimePropertyTimer;
+  bool _runtimePropertyReadInFlight = false;
 
   bool playing = false;
   bool buffering = false;
@@ -110,6 +118,8 @@ class UiptvPlayer {
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
   Tracks tracks = const Tracks();
+  double? _runtimeVideoFrameRate;
+  String _runtimeHardwareDecoder = '';
   Media? _currentMedia;
   double _volume = 50;
   bool _muted = true;
@@ -134,6 +144,8 @@ class UiptvPlayer {
   }
 
   double? get videoFrameRate {
+    final runtime = _runtimeVideoFrameRate;
+    if (runtime != null && runtime.isFinite && runtime > 0) return runtime;
     final selected = player.state.track.video.fps;
     if (selected != null && selected.isFinite && selected > 0) {
       return selected;
@@ -143,6 +155,15 @@ class UiptvPlayer {
       return firstTrack;
     }
     return null;
+  }
+
+  String? get decoderMode {
+    final decoder = _runtimeHardwareDecoder.trim().toLowerCase();
+    if (decoder.isEmpty) return null;
+    if (const {'no', 'none', 'disabled', 'false'}.contains(decoder)) {
+      return 'SW';
+    }
+    return 'HW';
   }
 
   int? get videoWidth =>
@@ -158,11 +179,163 @@ class UiptvPlayer {
     await _mpvDefaultsReady.future;
     _stopping = false;
     _currentMedia = Media(url, httpHeaders: headers);
+    _runtimeVideoFrameRate = null;
+    _runtimeHardwareDecoder = '';
     error = null;
     _onStateChanged?.call();
     await player.setVolume(_muted ? 0 : _volume);
     await player.open(_currentMedia!);
+    unawaited(_refreshRuntimeProperties());
   }
+
+  void _startRuntimePropertyPolling() {
+    _runtimePropertyTimer?.cancel();
+    unawaited(_refreshRuntimeProperties());
+    _runtimePropertyTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_refreshRuntimeProperties()),
+    );
+  }
+
+  Future<void> _refreshRuntimeProperties() async {
+    if (_runtimePropertyReadInFlight) return;
+    final nativePlayer = player.platform;
+    if (nativePlayer is! NativePlayer) return;
+    _runtimePropertyReadInFlight = true;
+    try {
+      final values = await Future.wait([
+        nativePlayer.getProperty('current-tracks/video/demux-fps'),
+        nativePlayer.getProperty('container-fps'),
+        nativePlayer.getProperty('estimated-vf-fps'),
+        nativePlayer.getProperty('hwdec-current'),
+      ]);
+      double? frameRate;
+      for (final value in values.take(3)) {
+        final parsed = double.tryParse(value.trim());
+        if (parsed != null && parsed.isFinite && parsed > 0) {
+          frameRate = parsed;
+          break;
+        }
+      }
+      final decoder = values[3].trim();
+      final changed =
+          _frameRateChanged(_runtimeVideoFrameRate, frameRate) ||
+          _runtimeHardwareDecoder != decoder;
+      _runtimeVideoFrameRate = frameRate;
+      _runtimeHardwareDecoder = decoder;
+      if (changed) _onStateChanged?.call();
+    } catch (_) {
+      // Track metadata is still used as a fallback if an mpv property is not
+      // available for a particular stream or platform.
+    } finally {
+      _runtimePropertyReadInFlight = false;
+    }
+  }
+
+  static bool _frameRateChanged(double? before, double? after) {
+    if (before == null || after == null) return before != after;
+    return (before - after).abs() >= 0.01;
+  }
+
+  Future<Map<String, String>> readMpvStats() async {
+    final nativePlayer = player.platform;
+    if (nativePlayer is! NativePlayer) return const {};
+
+    const requestedProperties = <String, String>{
+      'File format': 'file-format',
+      'Display refresh': 'display-fps',
+      'A/V sync': 'avsync',
+      'Decoder dropped frames': 'decoder-frame-drop-count',
+      'Output dropped frames': 'frame-drop-count',
+      'Pixel format': 'video-params/pixelformat',
+      'Color matrix': 'video-params/colormatrix',
+      'Color primaries': 'video-params/primaries',
+      'Color transfer': 'video-params/gamma',
+      'Video output': 'current-vo',
+      'Audio output': 'current-ao',
+      'Audio sample rate': 'audio-params/samplerate',
+      'Audio channels': 'audio-params/channel-count',
+      'Video bitrate': 'video-bitrate',
+      'Audio bitrate': 'audio-bitrate',
+      'Cache duration': 'demuxer-cache-duration',
+    };
+    final properties = <String, String>{};
+    for (final entry in requestedProperties.entries) {
+      try {
+        final value = (await nativePlayer.getProperty(entry.value)).trim();
+        if (value.isNotEmpty && value != 'N/A') {
+          properties[entry.key] = value;
+        }
+      } catch (_) {
+        // Some mpv builds do not expose every optional statistics property.
+      }
+    }
+
+    final result = <String, String>{};
+    final widthText = await _readMpvProperty(nativePlayer, 'width');
+    final heightText = await _readMpvProperty(nativePlayer, 'height');
+    final width = int.tryParse(widthText);
+    final height = int.tryParse(heightText);
+    if (width != null && height != null && width > 0 && height > 0) {
+      result['Resolution'] = '$width × $height';
+    }
+    final frameRate =
+        videoFrameRate ??
+        _firstPositiveDouble([
+          await _readMpvProperty(
+            nativePlayer,
+            'current-tracks/video/demux-fps',
+          ),
+          await _readMpvProperty(nativePlayer, 'container-fps'),
+          await _readMpvProperty(nativePlayer, 'estimated-vf-fps'),
+        ]);
+    if (frameRate != null) {
+      result['Frame rate'] = '${_formatNumber(frameRate)} fps';
+    }
+    final video = videoCodec;
+    if (video.isNotEmpty) result['Video'] = video;
+    final decoder = _runtimeHardwareDecoder.isNotEmpty
+        ? _runtimeHardwareDecoder
+        : await _readMpvProperty(nativePlayer, 'hwdec-current');
+    if (decoder.isNotEmpty) {
+      final mode =
+          const {
+            'no',
+            'none',
+            'disabled',
+            'false',
+          }.contains(decoder.toLowerCase())
+          ? 'SW'
+          : 'HW';
+      result['Decoder'] = '$mode ($decoder)';
+    }
+    final audio = audioCodec;
+    if (audio.isNotEmpty) result['Audio'] = audio;
+    result.addAll(properties);
+    return result;
+  }
+
+  static Future<String> _readMpvProperty(
+    NativePlayer nativePlayer,
+    String property,
+  ) async {
+    try {
+      return (await nativePlayer.getProperty(property)).trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static double? _firstPositiveDouble(Iterable<String> values) {
+    for (final value in values) {
+      final parsed = double.tryParse(value);
+      if (parsed != null && parsed.isFinite && parsed > 0) return parsed;
+    }
+    return null;
+  }
+
+  static String _formatNumber(double value) =>
+      value.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '');
 
   Future<void> _applyMpvDefaults() async {
     try {
@@ -219,7 +392,11 @@ class UiptvPlayer {
 
   Future<void> stop() async {
     _stopping = true;
+    _runtimePropertyTimer?.cancel();
+    _runtimePropertyTimer = null;
     _currentMedia = null;
+    _runtimeVideoFrameRate = null;
+    _runtimeHardwareDecoder = '';
     try {
       await player.stop();
     } finally {
@@ -246,17 +423,6 @@ class UiptvPlayer {
 
   Future<void> setVideoTrack(VideoTrack track) => player.setVideoTrack(track);
 
-  Future<void> showMpvStats() async {
-    final nativePlayer = player.platform;
-    if (nativePlayer is! NativePlayer) return;
-    try {
-      await nativePlayer.command(['script-binding', 'stats/display-stats']);
-    } catch (error, stackTrace) {
-      debugPrint('Unable to show mpv playback statistics: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
-  }
-
   Future<void> setAudioTrack(AudioTrack track) => player.setAudioTrack(track);
 
   Future<void> setSubtitleTrack(SubtitleTrack track) =>
@@ -273,6 +439,7 @@ class UiptvPlayer {
   }
 
   Future<void> dispose() async {
+    _runtimePropertyTimer?.cancel();
     await _playingSubscription.cancel();
     await _bufferingSubscription.cancel();
     await _errorSubscription.cancel();

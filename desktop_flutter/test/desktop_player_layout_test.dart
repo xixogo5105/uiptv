@@ -22,7 +22,7 @@ void main() {
         isFullscreen: false,
         isFloating: false,
       ),
-      DesktopPlayerLayout.wideControlBarWidth,
+      DesktopPlayerLayout.maximumControlBarWidth,
     );
     expect(
       DesktopPlayerLayout.controlBarMaxWidth(
@@ -31,7 +31,7 @@ void main() {
         isFullscreen: true,
         isFloating: false,
       ),
-      DesktopPlayerLayout.fullscreenControlBarWidth,
+      DesktopPlayerLayout.maximumControlBarWidth,
     );
     expect(
       DesktopPlayerLayout.controlBarMaxWidth(
@@ -90,53 +90,71 @@ void main() {
     );
   });
 
-  test(
-    'channel navigation stays visible and disables movement at queue ends',
-    () {
-      expect(DesktopPlayerLayout.showsChannelNavigation(mode: 'itv'), isTrue);
-      expect(DesktopPlayerLayout.showsChannelNavigation(mode: 'vod'), isFalse);
-      expect(
-        DesktopPlayerLayout.canNavigateChannel(
-          currentIndex: 0,
-          queueLength: 1,
-          next: false,
-        ),
-        isFalse,
-      );
-      expect(
-        DesktopPlayerLayout.canNavigateChannel(
-          currentIndex: 0,
-          queueLength: 1,
-          next: true,
-        ),
-        isFalse,
-      );
-      expect(
-        DesktopPlayerLayout.canNavigateChannel(
-          currentIndex: 0,
-          queueLength: 2,
-          next: false,
-        ),
-        isFalse,
-      );
-      expect(
-        DesktopPlayerLayout.canNavigateChannel(
-          currentIndex: 0,
-          queueLength: 2,
-          next: true,
-        ),
-        isTrue,
-      );
-      expect(
-        DesktopPlayerLayout.canNavigateChannel(
-          currentIndex: 1,
-          queueLength: 2,
-          next: true,
-        ),
-        isFalse,
-      );
-    },
-  );
+  test('channel navigation follows the active playable queue and disables at its ends', () {
+    expect(DesktopPlayerLayout.showsChannelNavigation(queueLength: 1), isFalse);
+    expect(DesktopPlayerLayout.showsChannelNavigation(queueLength: 2), isTrue);
+    expect(
+      DesktopPlayerLayout.canNavigateChannel(
+        currentIndex: 0,
+        queueLength: 1,
+        next: false,
+      ),
+      isFalse,
+    );
+    expect(
+      DesktopPlayerLayout.canNavigateChannel(
+        currentIndex: 0,
+        queueLength: 1,
+        next: true,
+      ),
+      isFalse,
+    );
+    expect(
+      DesktopPlayerLayout.canNavigateChannel(
+        currentIndex: 0,
+        queueLength: 2,
+        next: false,
+      ),
+      isFalse,
+    );
+    expect(
+      DesktopPlayerLayout.canNavigateChannel(
+        currentIndex: 0,
+        queueLength: 2,
+        next: true,
+      ),
+      isTrue,
+    );
+    expect(
+      DesktopPlayerLayout.canNavigateChannel(
+        currentIndex: 1,
+        queueLength: 2,
+        next: true,
+      ),
+      isFalse,
+    );
+  });
+
+  test('embedded player controls stay within the JavaFX width cap', () {
+    expect(
+      DesktopPlayerLayout.controlBarMaxWidth(
+        playerWidth: 1800,
+        wideView: true,
+        isFullscreen: false,
+        isFloating: false,
+      ),
+      640,
+    );
+    expect(
+      DesktopPlayerLayout.controlBarMaxWidth(
+        playerWidth: 1800,
+        wideView: false,
+        isFullscreen: true,
+        isFloating: false,
+      ),
+      640,
+    );
+  });
 
   test('seek buttons move beside the timeline below 900px', () {
     expect(
@@ -185,6 +203,57 @@ void main() {
     );
   });
 
+  test(
+    'playback statistics stay out of narrow and floating player layouts',
+    () {
+      expect(
+        DesktopPlayerLayout.showsPlayerStats(
+          wideView: false,
+          isFullscreen: false,
+          isFloating: false,
+          isWindowPip: false,
+        ),
+        isTrue,
+      );
+      expect(
+        DesktopPlayerLayout.showsPlayerStats(
+          wideView: true,
+          isFullscreen: false,
+          isFloating: false,
+          isWindowPip: false,
+        ),
+        isFalse,
+      );
+      expect(
+        DesktopPlayerLayout.showsPlayerStats(
+          wideView: true,
+          isFullscreen: true,
+          isFloating: false,
+          isWindowPip: false,
+        ),
+        isTrue,
+      );
+      expect(
+        DesktopPlayerLayout.showsPlayerStats(
+          wideView: false,
+          isFullscreen: false,
+          isFloating: true,
+          isWindowPip: false,
+        ),
+        isFalse,
+      );
+      expect(
+        DesktopPlayerLayout.showsPlayerStats(
+          wideView: false,
+          isFullscreen: false,
+          isFloating: false,
+          isWindowPip: true,
+        ),
+        isFalse,
+      );
+    },
+  );
+
   test('fullscreen uses the EPG control even from narrow view', () {
     expect(
       DesktopPlayerLayout.showsInlineEpg(
@@ -220,6 +289,13 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('EPG is available for live playback only', () {
+    expect(DesktopPlayerLayout.supportsEpgForMode(mode: 'itv'), isTrue);
+    expect(DesktopPlayerLayout.supportsEpgForMode(mode: 'ITV'), isTrue);
+    expect(DesktopPlayerLayout.supportsEpgForMode(mode: 'vod'), isFalse);
+    expect(DesktopPlayerLayout.supportsEpgForMode(mode: 'series'), isFalse);
   });
 
   testWidgets('wide embedded layout gives catalogue more width', (
@@ -274,6 +350,63 @@ void main() {
       player.overlaps(tester.getRect(find.byKey(const Key('content')))),
       isTrue,
     );
+  });
+
+  testWidgets('window PiP can be dragged from its content area', (
+    tester,
+  ) async {
+    var dragStarts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DesktopWindowDragArea(
+          onDragStart: () => dragStarts++,
+          child: const SizedBox.expand(
+            child: ColoredBox(
+              key: ValueKey('pip-window-drag-target'),
+              color: Colors.black,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey('pip-window-drag-target')),
+      const Offset(80, 45),
+    );
+
+    expect(dragStarts, 1);
+  });
+
+  testWidgets('window PiP drag area leaves seek drags with player controls', (
+    tester,
+  ) async {
+    var windowDragStarts = 0;
+    var seekDragStarts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DesktopWindowDragArea(
+          onDragStart: () => windowDragStarts++,
+          child: GestureDetector(
+            onHorizontalDragStart: (_) => seekDragStarts++,
+            child: const SizedBox.expand(
+              child: ColoredBox(
+                key: ValueKey('pip-window-seek-target'),
+                color: Colors.black,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey('pip-window-seek-target')),
+      const Offset(80, 0),
+    );
+
+    expect(seekDragStarts, 1);
+    expect(windowDragStarts, 0);
   });
 
   testWidgets('floating player shrinks to fit a narrow app window', (

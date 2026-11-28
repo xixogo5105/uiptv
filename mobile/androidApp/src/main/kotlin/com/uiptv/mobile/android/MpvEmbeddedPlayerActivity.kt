@@ -21,6 +21,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.Rational
 import android.view.Gravity
 import android.view.KeyEvent
@@ -2601,7 +2604,24 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 ?.takeIf { it.isNotBlank() }
                 ?: intent.getStringExtra(NativePlayerActivity.EXTRA_TITLE).orEmpty().ifBlank { "Embedded player" }
         }
-        streamInfoLabel.text = buildStreamInfoLabel()
+        val streamInfo = buildStreamInfoLabel()
+        val decoderMode = decoderModeLabel()
+        if (decoderMode != null && streamInfo.endsWith(decoderMode)) {
+            val decoderStart = streamInfo.length - decoderMode.length
+            val styledInfo = SpannableStringBuilder(streamInfo).apply {
+                setSpan(
+                    ForegroundColorSpan(
+                        if (decoderMode == "HW") Color.rgb(85, 217, 139) else Color.rgb(255, 95, 109)
+                    ),
+                    decoderStart,
+                    streamInfo.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            streamInfoLabel.text = styledInfo
+        } else {
+            streamInfoLabel.text = streamInfo
+        }
         if (epgTargetKey() != epgLoadedKey) {
             refreshEpg()
         }
@@ -2671,7 +2691,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             "dwidth",
             "dheight",
             "video-codec",
-            "audio-codec-name" -> {
+            "audio-codec-name",
+            "container-fps",
+            "estimated-vf-fps" -> {
                 scheduleStreamInfoRefreshes()
             }
             "aid" -> updateTrackButtons()
@@ -2700,21 +2722,32 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun buildStreamInfoLabel(): String {
-        val resolution = currentVideoTrackDetails()
-            ?.takeIf { it.hasResolution() }
-            ?.resolutionLabel()
-        val videoCodec = currentVideoTrackDetails()?.codec?.mobileCodecLabel()
+        val videoDetails = currentVideoTrackDetails()
+        val resolutionAndRate = videoDetails
+            ?.takeIf { it.hasUsefulInfo() }
+            ?.let {
+                MobileResolutionDisplay.streamText(
+                    width = it.displayWidth,
+                    height = it.displayHeight,
+                    frameRate = it.frameRate
+                )
+            }
+        val videoCodec = videoDetails?.codec?.mobileCodecLabel()
         val audioCodec = mpvAudioCodec.mobileCodecLabel()
         val decoderMode = decoderModeLabel()
-        return listOf(resolution, videoCodec, audioCodec, decoderMode).filterNot { it.isNullOrBlank() }.distinct().joinToString(" · ")
+        return listOf(resolutionAndRate, videoCodec, audioCodec, decoderMode)
+            .filterNot { it.isNullOrBlank() }
+            .distinct()
+            .joinToString(" ")
             .ifBlank { "Codec info pending" }
     }
 
     private fun String.mobileCodecLabel(): String {
         val codec = trim().lowercase()
         return when {
-            codec.contains("h.264") || codec.contains("h264") || codec.contains("avc") -> "H.264/AVC"
-            codec.contains("h.265") || codec.contains("h265") || codec.contains("hevc") -> "H.265/HEVC"
+            codec.contains("h.264") || codec.contains("h264") || codec.contains("avc") -> "AVC"
+            codec.contains("h.265") || codec.contains("h265") || codec.contains("hevc") ||
+                codec.contains("hvc1") || codec.contains("hev1") -> "HEVC"
             codec.contains("mpeg2") || codec.contains("mpeg-2") -> "MPEG-2"
             codec.contains("mpeg4") || codec.contains("mpeg-4") || codec == "mp4v" -> "MPEG-4"
             codec.contains("av1") || codec.contains("av01") -> "AV1"
@@ -2742,7 +2775,12 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                     val details = VideoTrackDetails(
                         displayWidth = player.firstPositiveInt("dwidth", "width", "video-out-params/w", "video-params/w"),
                         displayHeight = player.firstPositiveInt("dheight", "height", "video-out-params/h", "video-params/h"),
-                        codec = player.firstNonBlankString("video-codec", "current-tracks/video/codec", "track-list/0/codec")
+                        codec = player.firstNonBlankString("video-codec", "current-tracks/video/codec", "track-list/0/codec"),
+                        frameRate = MobileResolutionDisplay.preferredFrameRate(
+                            estimated = player.firstPositiveDouble("estimated-vf-fps"),
+                            demux = player.firstPositiveDouble("current-tracks/video/demux-fps"),
+                            container = player.firstPositiveDouble("container-fps")
+                        )
                     ).takeIf { it.hasUsefulInfo() }
                     details to player.firstNonBlankString("audio-codec-name", "current-tracks/audio/codec")
                 }.getOrNull()
@@ -2762,12 +2800,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun decoderModeLabel(): String? {
-        val decoder = mpvHwDecoder.trim()
-        return when {
-            decoder.isBlank() -> null
-            decoder.equals("no", ignoreCase = true) -> "SW"
-            else -> "HW"
-        }
+        return MobileResolutionDisplay.decoderText(mpvHwDecoder)
     }
 
     private fun MPVLib.firstPositiveInt(vararg properties: String): Int {
@@ -2778,6 +2811,16 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             }
         }
         return 0
+    }
+
+    private fun MPVLib.firstPositiveDouble(vararg properties: String): Double? {
+        for (property in properties) {
+            val value = runCatching { getPropertyDouble(property) }.getOrNull()
+            if (value != null && value.isFinite() && value > 0.0) {
+                return value
+            }
+        }
+        return null
     }
 
     private fun MPVLib.firstNonBlankString(vararg properties: String): String {
@@ -2911,6 +2954,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         player.observe("dheight", MPVLib.MpvFormat.MPV_FORMAT_INT64)
         player.observe("video-codec", MPVLib.MpvFormat.MPV_FORMAT_STRING)
         player.observe("audio-codec-name", MPVLib.MpvFormat.MPV_FORMAT_STRING)
+        player.observe("container-fps", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+        player.observe("estimated-vf-fps", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         player.observe("hwdec-current", MPVLib.MpvFormat.MPV_FORMAT_STRING)
         player.observe("current-vo", MPVLib.MpvFormat.MPV_FORMAT_STRING)
         player.observe("aid", MPVLib.MpvFormat.MPV_FORMAT_INT64)
@@ -3192,17 +3237,16 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private data class VideoTrackDetails(
         val displayWidth: Int,
         val displayHeight: Int,
-        val codec: String
+        val codec: String,
+        val frameRate: Double?
     ) {
         val area: Int = displayWidth.coerceAtLeast(0) * displayHeight.coerceAtLeast(0)
 
         fun hasUsefulInfo(): Boolean =
-            displayWidth > 0 || displayHeight > 0 || codec.isNotBlank()
+            displayWidth > 0 || displayHeight > 0 || codec.isNotBlank() || (frameRate != null && frameRate > 0.0)
 
         fun hasResolution(): Boolean =
             displayWidth > 0 && displayHeight > 0
-
-        fun resolutionLabel(): String = MobileResolutionDisplay.shortText(displayWidth, displayHeight)
     }
 
     private enum class PlayerGesture {

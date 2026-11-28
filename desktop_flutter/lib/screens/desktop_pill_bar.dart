@@ -145,6 +145,13 @@ class DesktopPillBar extends StatelessWidget {
       key: Key(popupKey),
       tooltip: '',
       position: PopupMenuPosition.under,
+      style: ButtonStyle(
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
       color: popupColor,
       surfaceTintColor: Colors.transparent,
       elevation: 8,

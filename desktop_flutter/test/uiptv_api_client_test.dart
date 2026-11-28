@@ -657,6 +657,7 @@ void main() {
                   'categoryTitle': 'News',
                   'accountName': 'Main',
                   'logo': '',
+                  'playable': true,
                 },
               ],
               'offset': 0,
@@ -706,6 +707,7 @@ void main() {
     expect(bookmarks.single.channelName, 'Station');
     expect(bookmarks.single.categoryId, 'saved-category');
     expect(bookmarks.single.isBookmarked, isTrue);
+    expect(bookmarks.single.playable, isTrue);
     expect(playback['url'], 'https://stream.test/live.m3u8');
     expect(savedBookmarkId, 'local-bookmark');
   });

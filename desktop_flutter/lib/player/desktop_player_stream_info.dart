@@ -10,8 +10,8 @@ class DesktopPlayerStreamInfo {
   ];
 
   static const _codecLabels = <String, List<String>>{
-    'H.264/AVC': ['h.264', 'h264', 'avc'],
-    'H.265/HEVC': ['h.265', 'h265', 'hevc'],
+    'AVC': ['h.264', 'h264', 'avc'],
+    'HEVC': ['h.265', 'h265', 'hevc', 'hvc1', 'hev1'],
     'MPEG-2': ['mpeg2', 'mpeg-2'],
     'MPEG-4': ['mpeg4', 'mpeg-4', 'mp4v'],
     'AV1': ['av1', 'av01'],
@@ -30,12 +30,13 @@ class DesktopPlayerStreamInfo {
     required double? frameRate,
     required String videoCodec,
     required String audioCodec,
+    String? decoderMode,
   }) {
     final details = <String>[];
     final resolution = _resolutionLabel(width, height);
     final fps = _frameRateLabel(frameRate);
     if (resolution.isNotEmpty) {
-      details.add(fps.isEmpty ? resolution : '$resolution/$fps');
+      details.add(fps.isEmpty ? resolution : '$resolution $fps');
     } else if (fps.isNotEmpty) {
       details.add(fps);
     }
@@ -43,7 +44,10 @@ class DesktopPlayerStreamInfo {
     if (videoLabel.isNotEmpty) details.add(videoLabel);
     final audioLabel = normalizeCodec(audioCodec);
     if (audioLabel.isNotEmpty) details.add(audioLabel);
-    return details.join(' · ');
+    if (decoderMode?.trim().isNotEmpty == true) {
+      details.add(decoderMode!.trim().toUpperCase());
+    }
+    return details.join(' ');
   }
 
   static String _frameRateLabel(double? frameRate) {
@@ -95,17 +99,21 @@ class DesktopPlayerStreamInfo {
 
   static DateTime? _programmeTime(Object? value) {
     if (value is num) {
-      return DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal();
+      final epoch = value.toInt();
+      final milliseconds = epoch.abs() < 100000000000 ? epoch * 1000 : epoch;
+      return DateTime.fromMillisecondsSinceEpoch(milliseconds).toLocal();
     }
     final text = value?.toString().trim() ?? '';
     if (text.isEmpty) return null;
     final epoch = int.tryParse(text);
     if (epoch != null) {
-      final milliseconds = text.length <= 10 ? epoch * 1000 : epoch;
+      final milliseconds = epoch.abs() < 100000000000 ? epoch * 1000 : epoch;
       return DateTime.fromMillisecondsSinceEpoch(milliseconds).toLocal();
     }
     return DateTime.tryParse(text)?.toLocal();
   }
+
+  static DateTime? parseProgrammeTime(Object? value) => _programmeTime(value);
 
   static String _formatTime(DateTime value) =>
       '${value.hour}:${value.minute.toString().padLeft(2, '0')}';

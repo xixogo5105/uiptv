@@ -9,6 +9,7 @@ class DesktopPlayerLayout extends StatelessWidget {
   static const floatingControlBarWidth = 540.0;
   static const wideControlBarWidth = 850.0;
   static const fullscreenControlBarWidth = 1000.0;
+  static const maximumControlBarWidth = 640.0;
 
   static double controlBarMaxWidth({
     required double playerWidth,
@@ -23,7 +24,10 @@ class DesktopPlayerLayout extends StatelessWidget {
         : wideView
         ? wideControlBarWidth
         : narrowControlBarWidth;
-    return math.min(playerWidth, preferredWidth);
+    return math.min(
+      playerWidth,
+      math.min(preferredWidth, maximumControlBarWidth),
+    );
   }
 
   static bool movesSeekButtonsToTimeline({required double playerWidth}) =>
@@ -46,7 +50,12 @@ class DesktopPlayerLayout extends StatelessWidget {
       showsTimeline(mode: mode) &&
       movesSeekButtonsToTimeline(playerWidth: playerWidth);
 
-  static bool showsChannelNavigation({required String mode}) => mode == 'itv';
+  static bool showsChannelNavigation({required int queueLength}) =>
+      queueLength > 1;
+
+  /// JavaFX exposes the guide only for live TV playback.
+  static bool supportsEpgForMode({required String mode}) =>
+      mode.toLowerCase() == 'itv';
 
   static bool canNavigateChannel({
     required int currentIndex,
@@ -71,6 +80,13 @@ class DesktopPlayerLayout extends StatelessWidget {
     required bool isFullscreen,
     bool isFloating = false,
   }) => !isFloating && (!wideView || isFullscreen);
+
+  static bool showsPlayerStats({
+    required bool wideView,
+    required bool isFullscreen,
+    required bool isFloating,
+    required bool isWindowPip,
+  }) => !isFloating && !isWindowPip && (!wideView || isFullscreen);
 
   const DesktopPlayerLayout({
     super.key,
@@ -178,6 +194,24 @@ class DesktopPlayerLayout extends StatelessWidget {
       },
     );
   }
+}
+
+class DesktopWindowDragArea extends StatelessWidget {
+  const DesktopWindowDragArea({
+    super.key,
+    required this.child,
+    required this.onDragStart,
+  });
+
+  final Widget child;
+  final VoidCallback onDragStart;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.translucent,
+    onPanStart: (_) => onDragStart(),
+    child: child,
+  );
 }
 
 class _DesktopFloatingPlayerLayout extends StatefulWidget {

@@ -174,6 +174,7 @@ class UiptvBookmarkSummary {
     required this.accountName,
     required this.logo,
     this.isBookmarked = true,
+    this.playable = true,
     this.mode = 'itv',
   });
 
@@ -188,6 +189,7 @@ class UiptvBookmarkSummary {
       logo: json['logo'] as String? ?? '',
       isBookmarked:
           json['isBookmarked'] as bool? ?? !dbId.startsWith('recent:'),
+      playable: json['playable'] as bool? ?? true,
       mode: json['mode'] as String? ?? 'itv',
     );
   }
@@ -199,6 +201,7 @@ class UiptvBookmarkSummary {
   final String accountName;
   final String logo;
   final bool isBookmarked;
+  final bool playable;
   final String mode;
 }
 

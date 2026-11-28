@@ -9,11 +9,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../api/uiptv_api_client.dart';
 import '../player/desktop_playback_recovery_policy.dart';
 import '../player/desktop_channel_queue.dart';
+import '../player/desktop_bookmark_queue.dart';
+import '../player/desktop_pip_window_placement.dart';
 import '../player/desktop_player_layout.dart';
 import '../player/desktop_player_launcher.dart';
 import '../player/desktop_player_shortcuts.dart';
@@ -103,10 +106,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   String? _highlightedChannelDbId;
   final Set<String> _selectedChannelDbIds = {};
   int _channelSelectionAnchor = -1;
+  String? _hoveredChannelDbId;
   String? _highlightedBookmarkDbId;
   final Set<String> _selectedBookmarkDbIds = {};
   int _bookmarkSelectionAnchor = -1;
   String? _hoveredBookmarkDbId;
+  String? _hoveredCategoryDbId;
   bool _showAccountEditor = false;
   String? _editingAccountId;
   String _accountSortMode = 'DEFAULT';
@@ -129,7 +134,15 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   bool _playerMuted = true;
   bool _playerHovered = false;
   bool _playerControlsHovered = false;
+  final GlobalKey _playerControlsMouseRegionKey = GlobalKey(
+    debugLabel: 'UIPTV player controls mouse region',
+  );
   Timer? _playerIdleTimer;
+  Timer? _playerStatsTimer;
+  Timer? _playerStatsAutoHideTimer;
+  bool _showPlayerStats = false;
+  bool _playerStatsReadInFlight = false;
+  Map<String, String> _playerStats = const {};
   final FocusNode _playerFocusNode = FocusNode(debugLabel: 'UIPTV player');
   bool _playerControlsHidden = false;
   bool _playerTrackSelectionInProgress = false;
@@ -137,6 +150,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     bool maximized,
     bool fullscreen,
     bool alwaysOnTop,
+    bool visibleOnAllWorkspaces,
     Size size,
     Offset position,
   })?
@@ -163,6 +177,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   String? _playerGuideChannelName;
   List<UiptvChannelSummary> _playerChannelQueue = const [];
   int _playerChannelIndex = -1;
+  List<UiptvBookmarkSummary> _playerBookmarkQueue = const [];
+  int _playerBookmarkIndex = -1;
   bool _playerChannelNavigationBusy = false;
   String? _playerChannelAccountDbId;
   String? _playerChannelCategoryDbId;
@@ -171,6 +187,14 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   String _favouriteCategory = _recentBookmarkCategoryId;
   Map<String, String> _bookmarkTranslations = const {};
   Map<String, dynamic> _menuSettings = const {};
+
+  int get _playerNavigationQueueLength => _playerBookmarkQueue.isNotEmpty
+      ? _playerBookmarkQueue.length
+      : _playerChannelQueue.length;
+
+  int get _playerNavigationIndex => _playerBookmarkQueue.isNotEmpty
+      ? _playerBookmarkIndex
+      : _playerChannelIndex;
 
   void _refreshPlayerStatus() {
     if (!mounted) {
@@ -379,7 +403,6 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           _wideView = settings['wideView'] as bool? ?? false;
         });
         if (_showPlayer &&
-            !_wideView &&
             settings['epgEnabled'] == true &&
             (_playerGuideContext != null || _playerGuideBookmarkId != null)) {
           unawaited(_loadPlayerGuide());
@@ -393,17 +416,19 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   Future<void> _toggleWideView() async {
     final previous = _wideView;
     final next = !previous;
+    if (!DesktopPlayerLayout.showsPlayerStats(
+      wideView: next,
+      isFullscreen: _playerFullscreen,
+      isFloating: _playerFloating,
+      isWindowPip: _playerWindowPip,
+    )) {
+      _hidePlayerStats();
+    }
     setState(() => _wideView = next);
     try {
       final settings = await widget.api.updateSettings({'wideView': next});
       if (mounted) {
         _settingsSaved(settings);
-        if (previous &&
-            !next &&
-            settings['epgEnabled'] == true &&
-            (_playerGuideContext != null || _playerGuideBookmarkId != null)) {
-          unawaited(_loadPlayerGuide());
-        }
       }
     } catch (_) {
       if (mounted) {
@@ -417,6 +442,14 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       return;
     }
     final previous = _playerFullscreen;
+    if (!DesktopPlayerLayout.showsPlayerStats(
+      wideView: _wideView,
+      isFullscreen: fullscreen,
+      isFloating: fullscreen ? false : _playerFloating,
+      isWindowPip: _playerWindowPip,
+    )) {
+      _hidePlayerStats();
+    }
     setState(() {
       _playerFullscreen = fullscreen;
       if (fullscreen) _playerFloating = false;
@@ -525,17 +558,23 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       return;
     }
     if (!mounted || !_showPlayer) return;
+    _hidePlayerStats();
 
     final fullscreen = await windowManager.isFullScreen();
     final maximized = await windowManager.isMaximized();
     final alwaysOnTop = await windowManager.isAlwaysOnTop();
+    final visibleOnAllWorkspaces = Platform.isMacOS
+        ? await windowManager.isVisibleOnAllWorkspaces()
+        : false;
     final restoreState = (
       fullscreen: fullscreen,
       maximized: maximized,
       alwaysOnTop: alwaysOnTop,
+      visibleOnAllWorkspaces: visibleOnAllWorkspaces,
       size: await windowManager.getSize(),
       position: await windowManager.getPosition(),
     );
+    final pipSize = const Size(520, 360);
     _windowPipRestoreState = restoreState;
     setState(() {
       _playerWindowPip = true;
@@ -544,11 +583,34 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     });
 
     try {
+      final displays = await screenRetriever.getAllDisplays();
+      final primaryDisplay = await screenRetriever.getPrimaryDisplay();
+      final pipPosition = DesktopPipWindowPlacement.bottomRightPosition(
+        displays: displays,
+        fallbackDisplay: primaryDisplay,
+        currentWindowBounds: Rect.fromLTWH(
+          restoreState.position.dx,
+          restoreState.position.dy,
+          restoreState.size.width,
+          restoreState.size.height,
+        ),
+        pipWindowSize: pipSize,
+      );
+      await windowManager.setTitleBarStyle(
+        TitleBarStyle.hidden,
+        windowButtonVisibility: false,
+      );
+      if (Platform.isMacOS) {
+        await windowManager.setVisibleOnAllWorkspaces(
+          true,
+          visibleOnFullScreen: true,
+        );
+      }
       if (fullscreen) await windowManager.setFullScreen(false);
       if (maximized) await windowManager.unmaximize();
       await windowManager.setMinimumSize(const Size(400, 280));
-      await windowManager.setSize(const Size(520, 360), animate: true);
-      await windowManager.center();
+      await windowManager.setSize(pipSize, animate: true);
+      await windowManager.setPosition(pipPosition, animate: true);
       await windowManager.setAlwaysOnTop(true);
     } catch (_) {
       if (mounted) {
@@ -581,11 +643,22 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       bool maximized,
       bool fullscreen,
       bool alwaysOnTop,
+      bool visibleOnAllWorkspaces,
       Size size,
       Offset position,
     })
     state,
   ) async {
+    if (Platform.isMacOS) {
+      await windowManager.setVisibleOnAllWorkspaces(
+        state.visibleOnAllWorkspaces,
+        visibleOnFullScreen: state.visibleOnAllWorkspaces,
+      );
+    }
+    await windowManager.setTitleBarStyle(
+      TitleBarStyle.normal,
+      windowButtonVisibility: true,
+    );
     await windowManager.setAlwaysOnTop(state.alwaysOnTop);
     await windowManager.setMinimumSize(const Size(640, 640));
     if (state.fullscreen) {
@@ -599,7 +672,10 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   }
 
   Future<void> _closePlayer() async {
+    _hidePlayerStats();
     if (_playerWindowPip) await _exitPlayerWindowPip();
+    _playerStatsTimer?.cancel();
+    _playerStatsTimer = null;
     _cancelPlaybackRecovery();
     _playbackGeneration++;
     _activePlaybackResolver = null;
@@ -796,6 +872,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           channelName: bookmark.channelName,
           mode: bookmark.mode,
           playerPath: action.substring('player:'.length),
+          bookmarkQueue: selectionItems,
         );
         return;
       }
@@ -804,18 +881,32 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         return;
       }
       final items = selectionItems ?? [bookmark];
-      final selected = _selectedBookmarkDbIds.contains(bookmark.dbId)
-          ? items.where((item) => _selectedBookmarkDbIds.contains(item.dbId))
-          : [bookmark];
+      final selected =
+          (_selectedBookmarkDbIds.contains(bookmark.dbId)
+                  ? items.where(
+                      (item) => _selectedBookmarkDbIds.contains(item.dbId),
+                    )
+                  : [bookmark])
+              .toList(growable: false);
       if (action == 'removeFavorite') {
         if (_favouriteCategory == _recentBookmarkCategoryId) return;
         for (final item in selected) {
           await widget.api.deleteBookmark(item.dbId);
         }
       } else if (action == 'removeRecent') {
+        if (_favouriteCategory != _recentBookmarkCategoryId) return;
         for (final item in selected) {
           await widget.api.removeRecentBookmark(item.dbId);
         }
+        final refreshed = await widget.api.recentBookmarks();
+        if (mounted) {
+          setState(() {
+            _selectedBookmarkDbIds.removeAll(selected.map((item) => item.dbId));
+            _bookmarkSelectionAnchor = -1;
+            _bookmarks = Future.value(refreshed);
+          });
+        }
+        return;
       } else if (action.startsWith('category:')) {
         for (final item in selected) {
           await widget.api.moveBookmarkToCategory(
@@ -830,6 +921,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         setState(() => _bookmarks = _loadFavouriteItems(_favouriteCategory));
       }
     } catch (error) {
+      if (mounted && action == 'removeRecent') {
+        setState(() => _bookmarks = _loadFavouriteItems(_favouriteCategory));
+      }
       _showMenuError(error);
     }
   }
@@ -1075,6 +1169,14 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final wasEpgEnabled = _menuSettings['epgEnabled'] as bool? ?? false;
     final wideView = settings['wideView'] as bool? ?? _wideView;
     final epgEnabled = settings['epgEnabled'] as bool? ?? false;
+    if (!DesktopPlayerLayout.showsPlayerStats(
+      wideView: wideView,
+      isFullscreen: _playerFullscreen,
+      isFloating: _playerFloating,
+      isWindowPip: _playerWindowPip,
+    )) {
+      _hidePlayerStats();
+    }
     if (mounted) {
       setState(() {
         _menuSettings = settings;
@@ -1096,8 +1198,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     if (mounted &&
         _showPlayer &&
         epgEnabled &&
-        !wideView &&
-        (wasWideView || !wasEpgEnabled && epgEnabled) &&
+        (wasWideView != wideView || !wasEpgEnabled) &&
         (_playerGuideContext != null || _playerGuideBookmarkId != null)) {
       unawaited(_loadPlayerGuide());
     }
@@ -1350,6 +1451,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleShellHardwareKeyEvent);
     _applicationMenuChannel.setMethodCallHandler(_handleApplicationMenuCall);
     windowManager.addListener(this);
     _player = UiptvPlayer(
@@ -1387,9 +1489,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleShellHardwareKeyEvent);
     _applicationMenuChannel.setMethodCallHandler(null);
     windowManager.removeListener(this);
     _playerIdleTimer?.cancel();
+    _playerStatsTimer?.cancel();
+    _playerStatsAutoHideTimer?.cancel();
     _cancelPlaybackRecovery();
     _playbackGeneration++;
     _player.dispose();
@@ -1434,6 +1539,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           'commonClose',
           'commonConfirm',
           'commonError',
+          'commonInfo',
+          'commonLoading',
           'commonSearch',
           'configClearRecent',
           'configRecentClearConfirm',
@@ -1686,7 +1793,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
               ),
               actions: [_buildSettingsMenu()],
             ),
-      body: _playerWindowPip || _playerFullscreen
+      body: _playerWindowPip
+          ? DesktopWindowDragArea(
+              onDragStart: () => unawaited(windowManager.startDragging()),
+              child: desktopContent,
+            )
+          : _playerFullscreen
           ? desktopContent
           : Stack(
               children: [
@@ -1895,42 +2007,58 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   }
 
   String _formatProgrammeTime(Map<String, dynamic> item) {
-    final start =
-        (item['start'] ?? item['startTime'] ?? item['startTimestamp'])
-            ?.toString()
-            .trim() ??
-        '';
-    final stop =
-        (item['stop'] ??
-                item['end'] ??
-                item['endTime'] ??
-                item['stopTimestamp'])
-            ?.toString()
-            .trim() ??
-        '';
-    String shortClock(String raw) {
-      if (raw.isEmpty) return '';
-      final parsed = DateTime.tryParse(raw);
-      if (parsed != null) {
-        final local = parsed.toLocal();
-        return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-      }
-      final match = RegExp(r'(\d{2}:\d{2})').firstMatch(raw);
-      return match?.group(1) ?? raw;
+    String shortClock(Object? raw) {
+      final parsed = DesktopPlayerStreamInfo.parseProgrammeTime(raw);
+      if (parsed != null) return _programmeClock(parsed);
+      final text = raw?.toString().trim() ?? '';
+      if (text.isEmpty) return '';
+      final match = RegExp(r'(\d{2}:\d{2})').firstMatch(text);
+      return match?.group(1) ?? text;
     }
 
-    final s = shortClock(start);
-    final e = shortClock(stop);
+    final s = shortClock(_programmeStartValue(item));
+    final e = shortClock(_programmeStopValue(item));
     if (s.isNotEmpty && e.isNotEmpty) return '$s – $e';
     return s.isNotEmpty ? s : e;
   }
 
-  double? _programmeProgress(Map<String, dynamic> item) {
-    final start = DateTime.tryParse(
-      (item['start'] ?? item['startTime'] ?? '').toString(),
+  String _formatProgrammeDateTime(Map<String, dynamic> item) {
+    final start = DesktopPlayerStreamInfo.parseProgrammeTime(
+      _programmeStartValue(item),
     );
-    final stop = DateTime.tryParse(
-      (item['stop'] ?? item['end'] ?? item['endTime'] ?? '').toString(),
+    final stop = DesktopPlayerStreamInfo.parseProgrammeTime(
+      _programmeStopValue(item),
+    );
+    if (start == null || stop == null) return _formatProgrammeTime(item);
+
+    final localizations = MaterialLocalizations.of(context);
+    final startDate = localizations.formatMediumDate(start);
+    final stopDate = localizations.formatMediumDate(stop);
+    final startClock = _programmeClock(start);
+    final stopClock = _programmeClock(stop);
+    final sameDate =
+        start.year == stop.year &&
+        start.month == stop.month &&
+        start.day == stop.day;
+    if (sameDate) return '$startDate · $startClock – $stopClock';
+    return '$startDate $startClock – $stopDate $stopClock';
+  }
+
+  Object? _programmeStartValue(Map<String, dynamic> item) =>
+      item['start'] ?? item['startTime'] ?? item['startTimestamp'];
+
+  Object? _programmeStopValue(Map<String, dynamic> item) =>
+      item['stop'] ?? item['end'] ?? item['endTime'] ?? item['stopTimestamp'];
+
+  String _programmeClock(DateTime value) =>
+      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+
+  double? _programmeProgress(Map<String, dynamic> item) {
+    final start = DesktopPlayerStreamInfo.parseProgrammeTime(
+      _programmeStartValue(item),
+    );
+    final stop = DesktopPlayerStreamInfo.parseProgrammeTime(
+      _programmeStopValue(item),
     );
     if (start == null || stop == null) return null;
     final total = stop.difference(start).inSeconds;
@@ -2260,7 +2388,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final isNext = globalIndex == 1;
     final title = item['title']?.toString() ?? '';
     final description = item['description']?.toString() ?? '';
-    final time = _formatProgrammeTime(item);
+    final time = _formatProgrammeDateTime(item);
     final progress = isNow ? _programmeProgress(item) : null;
     final badge = isNow
         ? _bookmarkText('epgNow', 'Now')
@@ -2356,13 +2484,22 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final streamTitle = _playerGuideChannelName?.trim().isNotEmpty == true
         ? _playerGuideChannelName!.trim()
         : guideChannelName;
+    final decoderMode = _player.decoderMode;
     final streamDetails = DesktopPlayerStreamInfo.build(
       width: _player.videoWidth,
       height: _player.videoHeight,
       frameRate: _player.videoFrameRate,
       videoCodec: _player.videoCodec,
       audioCodec: _player.audioCodec,
+      decoderMode: decoderMode,
     );
+    final streamDetailsWithoutDecoder =
+        decoderMode != null && streamDetails.endsWith(' $decoderMode')
+        ? streamDetails.substring(
+            0,
+            streamDetails.length - decoderMode.length - 1,
+          )
+        : streamDetails;
     final totalMs = _player.duration.inMilliseconds;
     final currentMs = _player.position.inMilliseconds.clamp(
       0,
@@ -2395,17 +2532,24 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         focusNode: _playerFocusNode,
         onKeyEvent: _handlePlayerKeyEvent,
         child: MouseRegion(
-          onEnter: (_) => _handlePlayerPointerActivity(),
+          onEnter: (_) => _handlePlayerPointerEnter(),
+          onHover: (event) => _handlePlayerPointerActivity(event.position),
           onExit: (_) {
             _playerIdleTimer?.cancel();
+            _playerControlsHovered = false;
             if (_playerHovered) setState(() => _playerHovered = false);
           },
           child: Listener(
-            onPointerHover: (_) => _handlePlayerPointerActivity(),
+            onPointerHover: (event) =>
+                _handlePlayerPointerActivity(event.position),
+            onPointerMove: (event) =>
+                _handlePlayerPointerActivity(event.position),
+            onPointerDown: (event) =>
+                _handlePlayerPointerActivity(event.position),
             onPointerSignal: (event) {
               if (event is PointerScrollEvent) {
                 _adjustPlayerVolume(event.scrollDelta.dy < 0 ? 5 : -5);
-                _handlePlayerPointerActivity();
+                _handlePlayerPointerActivity(event.position);
               }
             },
             child: Stack(
@@ -2457,6 +2601,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                       ),
                     ),
                   ),
+                if (_showPlayerStats && _canShowPlayerStats)
+                  _buildPlayerStatsOverlay(),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -2494,6 +2640,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                   : 0,
                               duration: const Duration(milliseconds: 160),
                               child: MouseRegion(
+                                key: _playerControlsMouseRegionKey,
                                 onEnter: (_) => _handlePlayerControlsEnter(),
                                 onExit: (_) => _handlePlayerControlsExit(),
                                 child: IgnorePointer(
@@ -2547,7 +2694,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                 ),
                                               ),
                                             if (streamTitle.isNotEmpty ||
-                                                streamDetails.isNotEmpty)
+                                                streamDetailsWithoutDecoder
+                                                    .isNotEmpty ||
+                                                decoderMode != null)
                                               SizedBox(
                                                 width: double.infinity,
                                                 child: RichText(
@@ -2608,15 +2757,18 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                         ),
                                                       if (streamTitle
                                                               .isNotEmpty &&
-                                                          streamDetails
-                                                              .isNotEmpty)
+                                                          (streamDetailsWithoutDecoder
+                                                                  .isNotEmpty ||
+                                                              decoderMode !=
+                                                                  null))
                                                         const TextSpan(
                                                           text: '  ',
                                                         ),
-                                                      if (streamDetails
+                                                      if (streamDetailsWithoutDecoder
                                                           .isNotEmpty)
                                                         TextSpan(
-                                                          text: streamDetails,
+                                                          text:
+                                                              streamDetailsWithoutDecoder,
                                                           style:
                                                               const TextStyle(
                                                                 color: Colors
@@ -2624,6 +2776,31 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                                 fontSize: 8,
                                                                 height: 1.15,
                                                               ),
+                                                        ),
+                                                      if (streamDetailsWithoutDecoder
+                                                              .isNotEmpty &&
+                                                          decoderMode != null)
+                                                        const TextSpan(
+                                                          text: ' ',
+                                                        ),
+                                                      if (decoderMode != null)
+                                                        TextSpan(
+                                                          text: decoderMode,
+                                                          style: TextStyle(
+                                                            color:
+                                                                decoderMode ==
+                                                                    'HW'
+                                                                ? const Color(
+                                                                    0xFF55D98B,
+                                                                  )
+                                                                : const Color(
+                                                                    0xFFFF5F6D,
+                                                                  ),
+                                                            fontSize: 8,
+                                                            height: 1.15,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
                                                         ),
                                                     ],
                                                   ),
@@ -2656,7 +2833,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                   onPressed: _closePlayer,
                                                 ),
                                                 if (DesktopPlayerLayout.showsChannelNavigation(
-                                                  mode: _playerChannelMode,
+                                                  queueLength:
+                                                      _playerNavigationQueueLength,
                                                 ))
                                                   _playerActionButton(
                                                     tooltip: _bookmarkText(
@@ -2667,10 +2845,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                         !_playerChannelNavigationBusy &&
                                                             DesktopPlayerLayout.canNavigateChannel(
                                                               currentIndex:
-                                                                  _playerChannelIndex,
+                                                                  _playerNavigationIndex,
                                                               queueLength:
-                                                                  _playerChannelQueue
-                                                                      .length,
+                                                                  _playerNavigationQueueLength,
                                                               next: false,
                                                             )
                                                         ? () =>
@@ -2683,7 +2860,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                     ),
                                                   ),
                                                 if (DesktopPlayerLayout.showsChannelNavigation(
-                                                  mode: _playerChannelMode,
+                                                  queueLength:
+                                                      _playerNavigationQueueLength,
                                                 ))
                                                   _playerActionButton(
                                                     tooltip: _bookmarkText(
@@ -2694,10 +2872,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                         !_playerChannelNavigationBusy &&
                                                             DesktopPlayerLayout.canNavigateChannel(
                                                               currentIndex:
-                                                                  _playerChannelIndex,
+                                                                  _playerNavigationIndex,
                                                               queueLength:
-                                                                  _playerChannelQueue
-                                                                      .length,
+                                                                  _playerNavigationQueueLength,
                                                               next: true,
                                                             )
                                                         ? () =>
@@ -2993,8 +3170,6 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       _togglePlayerFullscreen();
     } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
       _togglePlayerMute();
-    } else if (event.logicalKey == LogicalKeyboardKey.keyI) {
-      unawaited(_player.showMpvStats());
     } else if (event.logicalKey == LogicalKeyboardKey.keyB) {
       _revealPlayerControls();
     } else if (event.logicalKey == LogicalKeyboardKey.escape &&
@@ -3007,6 +3182,168 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       return KeyEventResult.ignored;
     }
     return KeyEventResult.handled;
+  }
+
+  bool _handleShellHardwareKeyEvent(KeyEvent event) {
+    if (!desktopPlayerStatsToggleForKeyEvent(event) ||
+        !_canShowPlayerStats ||
+        _isTextInputFocused()) {
+      return false;
+    }
+    _togglePlayerStats();
+    return true;
+  }
+
+  bool get _canShowPlayerStats =>
+      _showPlayer &&
+      DesktopPlayerLayout.showsPlayerStats(
+        wideView: _wideView,
+        isFullscreen: _playerFullscreen,
+        isFloating: _playerFloating,
+        isWindowPip: _playerWindowPip,
+      );
+
+  bool _isTextInputFocused() {
+    for (
+      var node = FocusManager.instance.primaryFocus;
+      node != null;
+      node = node.parent
+    ) {
+      final focusContext = node.context;
+      if (focusContext == null) continue;
+      if (focusContext.widget is EditableText ||
+          focusContext.findAncestorWidgetOfExactType<EditableText>() != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _togglePlayerStats() {
+    if (!_canShowPlayerStats) return;
+    if (_showPlayerStats) {
+      _hidePlayerStats();
+      return;
+    }
+    _playerStatsTimer?.cancel();
+    _playerStatsAutoHideTimer?.cancel();
+    setState(() {
+      _showPlayerStats = true;
+    });
+    unawaited(_refreshPlayerStats());
+    _playerStatsTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => unawaited(_refreshPlayerStats()),
+    );
+    _playerStatsAutoHideTimer = Timer(
+      const Duration(seconds: 15),
+      _hidePlayerStats,
+    );
+  }
+
+  void _hidePlayerStats() {
+    _playerStatsTimer?.cancel();
+    _playerStatsTimer = null;
+    _playerStatsAutoHideTimer?.cancel();
+    _playerStatsAutoHideTimer = null;
+    if (!_showPlayerStats) return;
+    if (mounted) {
+      setState(() {
+        _showPlayerStats = false;
+        _playerStats = const {};
+      });
+    } else {
+      _showPlayerStats = false;
+      _playerStats = const {};
+    }
+  }
+
+  Future<void> _refreshPlayerStats() async {
+    if (_playerStatsReadInFlight || !_showPlayerStats) return;
+    _playerStatsReadInFlight = true;
+    try {
+      final values = await _player.readMpvStats();
+      if (mounted && _showPlayerStats) setState(() => _playerStats = values);
+    } finally {
+      _playerStatsReadInFlight = false;
+    }
+  }
+
+  Widget _buildPlayerStatsOverlay() {
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+    return Positioned(
+      top: 16,
+      left: 16,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 480, maxHeight: maxHeight),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xD9000000),
+            border: Border.all(color: const Color(0x66FFFFFF)),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 12, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'mpv',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _bookmarkText('commonInfo', 'Information'),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: _bookmarkText('commonClose', 'Close'),
+                      onPressed: _hidePlayerStats,
+                      icon: const Icon(Icons.close, size: 18),
+                      color: Colors.white70,
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 32,
+                        height: 32,
+                      ),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      _playerStats.isEmpty
+                          ? _bookmarkText('commonLoading', 'Loading...')
+                          : _playerStats.entries
+                                .map((entry) => '${entry.key}: ${entry.value}')
+                                .join('\n'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _setPlayerVolume(double value) {
@@ -3024,15 +3361,31 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     _setPlayerVolume(_volume + change);
   }
 
-  void _handlePlayerPointerActivity() {
+  void _handlePlayerPointerActivity([Offset? globalPosition]) {
     if (!_showPlayer || _playerControlsHidden) return;
     _playerIdleTimer?.cancel();
+    if (globalPosition != null) {
+      _playerControlsHovered = _playerControlsContain(globalPosition);
+    }
     if (_playerControlsHovered) return;
     if (!_playerHovered) setState(() => _playerHovered = true);
     _playerIdleTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted || _playerControlsHidden || _playerControlsHovered) return;
       setState(() => _playerHovered = false);
     });
+  }
+
+  void _handlePlayerPointerEnter() {
+    _playerControlsHovered = false;
+    _handlePlayerPointerActivity();
+  }
+
+  bool _playerControlsContain(Offset globalPosition) {
+    final renderObject = _playerControlsMouseRegionKey.currentContext
+        ?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return false;
+    final topLeft = renderObject.localToGlobal(Offset.zero);
+    return (topLeft & renderObject.size).contains(globalPosition);
   }
 
   void _handlePlayerControlsEnter() {
@@ -3249,6 +3602,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                             onActivate: (index) => _playBookmark(
                               visibleBookmarks[index].dbId,
                               channelName: visibleBookmarks[index].channelName,
+                              mode: visibleBookmarks[index].mode,
+                              bookmarkQueue: visibleBookmarks,
                             ),
                             child: GridView.builder(
                               controller: _bookmarkGridScrollController,
@@ -3332,6 +3687,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                         onDoubleTap: () => _playBookmark(
                                           bookmark.dbId,
                                           channelName: bookmark.channelName,
+                                          mode: bookmark.mode,
+                                          bookmarkQueue: visibleBookmarks,
                                         ),
                                         child: Padding(
                                           padding: const EdgeInsets.all(12),
@@ -4664,21 +5021,34 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                 ),
               ),
               if (menuItems.isNotEmpty)
-                PopupMenuButton<String>(
-                  tooltip: _bookmarkText('autoManage', 'Manage'),
-                  onSelected: (_) => onRemove(),
-                  itemBuilder: (_) => menuItems,
+                DesktopHoverAction(
+                  visible: _hoveredCategoryDbId == category.dbId,
+                  extent: 24,
+                  child: PopupMenuButton<String>(
+                    tooltip: _bookmarkText('autoManage', 'Manage'),
+                    style: desktopEllipsisButtonStyle(context, diameter: 24),
+                    onSelected: (_) => onRemove(),
+                    itemBuilder: (_) => menuItems,
+                  ),
                 ),
             ],
           ),
         ),
       ),
     );
-    return DesktopContextMenuRegion(
-      items: menuItems,
-      onBeforeOpen: onContextMenu,
-      onSelected: (_) => onRemove(),
-      child: card,
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hoveredCategoryDbId = category.dbId),
+      onExit: (_) {
+        if (_hoveredCategoryDbId == category.dbId) {
+          setState(() => _hoveredCategoryDbId = null);
+        }
+      },
+      child: DesktopContextMenuRegion(
+        items: menuItems,
+        onBeforeOpen: onContextMenu,
+        onSelected: (_) => onRemove(),
+        child: card,
+      ),
     );
   }
 
@@ -5023,19 +5393,6 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
-                tooltip: _bookmarkText('autoManage', 'Actions'),
-                style: desktopEllipsisButtonStyle(context, diameter: 24),
-                icon: Icon(
-                  Icons.more_vert,
-                  color: DesktopChannelCardStyle.mutedForeground(
-                    colorScheme,
-                    selected: selected,
-                  ),
-                ),
-                onSelected: onMenuSelected,
-                itemBuilder: (_) => menuItems,
-              ),
               if (_playingChannelCardDbId == channel.dbId)
                 const Padding(
                   padding: EdgeInsets.only(left: 5),
@@ -5045,18 +5402,58 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                     child: _PlayingCardIndicator(),
                   ),
                 ),
+              DesktopHoverAction(
+                visible: _hoveredChannelDbId == channel.dbId,
+                extent: 24,
+                child: PopupMenuButton<String>(
+                  tooltip: _bookmarkText('autoManage', 'Actions'),
+                  style: desktopEllipsisButtonStyle(context, diameter: 24),
+                  icon: Icon(
+                    Icons.more_horiz,
+                    color: DesktopChannelCardStyle.mutedForeground(
+                      colorScheme,
+                      selected: selected,
+                    ),
+                  ),
+                  onSelected: onMenuSelected,
+                  itemBuilder: (_) => menuItems,
+                ),
+              ),
+              if (channel.isBookmarked)
+                const Padding(
+                  padding: EdgeInsets.only(left: 5),
+                  child: SizedBox(
+                    width: 16,
+                    height: 24,
+                    child: Center(
+                      child: Icon(
+                        Icons.favorite,
+                        color: Color(0xFFE03131),
+                        size: 16,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
-    return DesktopContextMenuRegion(
-      items: menuItems,
-      onBeforeOpen: () {
-        if (!_selectedChannelDbIds.contains(channel.dbId)) selectChannel();
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hoveredChannelDbId = channel.dbId),
+      onExit: (_) {
+        if (_hoveredChannelDbId == channel.dbId) {
+          setState(() => _hoveredChannelDbId = null);
+        }
       },
-      onSelected: onMenuSelected,
-      child: card,
+      child: DesktopContextMenuRegion(
+        items: menuItems,
+        onBeforeOpen: () {
+          if (!_selectedChannelDbIds.contains(channel.dbId)) selectChannel();
+        },
+        onSelected: onMenuSelected,
+        child: card,
+      ),
     );
   }
 
@@ -5141,6 +5538,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           _playerChannelIndex = _playerChannelQueue.indexWhere(
             (channel) => channel.dbId == guideChannelDbId,
           );
+          _playerBookmarkQueue = const [];
+          _playerBookmarkIndex = -1;
           _playerChannelAccountDbId = accountDbId;
           _playerChannelCategoryDbId = categoryDbId;
           _playerChannelMode = mode;
@@ -5149,8 +5548,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
             _playbackLoading = false;
           }
         });
-        if (mode == 'itv' &&
-            !_wideView &&
+        if (DesktopPlayerLayout.supportsEpgForMode(mode: mode) &&
             _menuSettings['epgEnabled'] == true) {
           unawaited(_loadPlayerGuide());
         }
@@ -5167,6 +5565,26 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   }
 
   Future<void> _navigatePlayerChannel(int direction) async {
+    if (_playerChannelNavigationBusy) return;
+    if (_playerBookmarkQueue.isNotEmpty) {
+      final nextIndex = _playerBookmarkIndex + direction;
+      if (nextIndex < 0 || nextIndex >= _playerBookmarkQueue.length) return;
+      final bookmark = _playerBookmarkQueue[nextIndex];
+      setState(() => _playerChannelNavigationBusy = true);
+      try {
+        await _playBookmark(
+          bookmark.dbId,
+          channelName: bookmark.channelName,
+          mode: bookmark.mode,
+          bookmarkQueue: _playerBookmarkQueue,
+        );
+      } finally {
+        if (mounted) {
+          setState(() => _playerChannelNavigationBusy = false);
+        }
+      }
+      return;
+    }
     final nextIndex = _playerChannelIndex + direction;
     if (_playerChannelNavigationBusy ||
         nextIndex < 0 ||
@@ -5201,6 +5619,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     String? channelName,
     String mode = 'itv',
     String playerPath = '__embedded_player__',
+    List<UiptvBookmarkSummary>? bookmarkQueue,
   }) async {
     Future<Map<String, dynamic>> resolveBookmark() =>
         widget.api.resolveBookmarkPlayback(bookmarkDbId);
@@ -5236,6 +5655,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           _playerChannelMode = mode;
           _playerChannelQueue = const [];
           _playerChannelIndex = -1;
+          _playerBookmarkQueue = const [];
+          _playerBookmarkIndex = -1;
           _playerChannelAccountDbId = null;
           _playerChannelCategoryDbId = null;
           _playerGuideRequestGeneration++;
@@ -5260,13 +5681,23 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       );
       if (!mounted || generation != _playbackGeneration) return;
       if (mounted) {
-        final canLoadGuide =
-            resolvedMode == 'itv' &&
-            _favouriteCategory != _recentBookmarkCategoryId;
+        final playableBookmarkQueue = playerPath == '__embedded_player__'
+            ? DesktopBookmarkQueue.forPlayback(
+                bookmarks: bookmarkQueue ?? const <UiptvBookmarkSummary>[],
+                currentBookmarkDbId: bookmarkDbId,
+              )
+            : const <UiptvBookmarkSummary>[];
+        final canLoadGuide = DesktopPlayerLayout.supportsEpgForMode(
+          mode: resolvedMode,
+        );
         setState(() {
           _playerChannelMode = resolvedMode;
           _playerChannelQueue = const [];
           _playerChannelIndex = -1;
+          _playerBookmarkQueue = List.unmodifiable(playableBookmarkQueue);
+          _playerBookmarkIndex = playableBookmarkQueue.indexWhere(
+            (item) => item.dbId == bookmarkDbId,
+          );
           _playerChannelAccountDbId = null;
           _playerChannelCategoryDbId = null;
           _playerGuideRequestGeneration++;
@@ -5501,6 +5932,10 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       if (!mounted || generation != _playbackGeneration) return;
       if (mounted) {
         setState(() {
+          _playerChannelQueue = const [];
+          _playerChannelIndex = -1;
+          _playerBookmarkQueue = const [];
+          _playerBookmarkIndex = -1;
           _playerGuideRequestGeneration++;
           _playerGuideLoading = false;
           _playerGuideContext = null;

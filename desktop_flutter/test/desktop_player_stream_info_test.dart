@@ -12,7 +12,7 @@ void main() {
         videoCodec: 'avc1.640028',
         audioCodec: 'aac',
       ),
-      '1080p · H.264/AVC · AAC',
+      '1080p AVC AAC',
     );
     expect(
       DesktopPlayerStreamInfo.build(
@@ -22,7 +22,7 @@ void main() {
         videoCodec: 'hevc',
         audioCodec: 'mp4a',
       ),
-      '4K UHD · H.265/HEVC · MP4A',
+      '4K UHD HEVC MP4A',
     );
     expect(
       DesktopPlayerStreamInfo.build(
@@ -39,13 +39,14 @@ void main() {
   test('stream details append the reported frame rate to the resolution', () {
     expect(
       DesktopPlayerStreamInfo.build(
-        width: 1280,
-        height: 720,
+        width: 3840,
+        height: 2160,
         frameRate: 60,
         videoCodec: 'hevc',
         audioCodec: 'aac',
+        decoderMode: 'HW',
       ),
-      '720p/60FPS · H.265/HEVC · AAC',
+      '4K UHD 60FPS HEVC AAC HW',
     );
     expect(
       DesktopPlayerStreamInfo.build(
@@ -55,7 +56,18 @@ void main() {
         videoCodec: '',
         audioCodec: '',
       ),
-      '720p/59.94FPS',
+      '720p 59.94FPS',
+    );
+    expect(
+      DesktopPlayerStreamInfo.build(
+        width: 1920,
+        height: 1080,
+        frameRate: 25,
+        videoCodec: 'avc',
+        audioCodec: 'aac',
+        decoderMode: 'SW',
+      ),
+      '1080p 25FPS AVC AAC SW',
     );
     expect(
       DesktopPlayerStreamInfo.build(
@@ -81,5 +93,20 @@ void main() {
       '18:30–19:00 Tonight',
     );
     expect(DesktopPlayerStreamInfo.guideSummary(null), isEmpty);
+  });
+
+  test('programme timestamps accept epoch seconds and milliseconds', () {
+    final milliseconds = DateTime.utc(2026, 11, 28, 22).millisecondsSinceEpoch;
+    final local = DateTime.fromMillisecondsSinceEpoch(milliseconds).toLocal();
+
+    expect(DesktopPlayerStreamInfo.parseProgrammeTime(milliseconds), local);
+    expect(
+      DesktopPlayerStreamInfo.parseProgrammeTime(milliseconds.toString()),
+      local,
+    );
+    expect(
+      DesktopPlayerStreamInfo.parseProgrammeTime(milliseconds ~/ 1000),
+      local,
+    );
   });
 }

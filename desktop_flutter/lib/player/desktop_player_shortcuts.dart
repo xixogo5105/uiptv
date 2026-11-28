@@ -12,3 +12,6 @@ double? desktopPlayerVolumeChangeForKeyEvent(KeyEvent event) {
   }
   return null;
 }
+
+bool desktopPlayerStatsToggleForKeyEvent(KeyEvent event) =>
+    event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.keyI;

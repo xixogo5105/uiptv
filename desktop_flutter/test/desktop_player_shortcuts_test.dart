@@ -3,6 +3,31 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('I key toggles embedded playback statistics', () {
+    expect(
+      desktopPlayerStatsToggleForKeyEvent(
+        _keyDown(LogicalKeyboardKey.keyI, character: 'i'),
+      ),
+      isTrue,
+    );
+    expect(
+      desktopPlayerStatsToggleForKeyEvent(
+        _keyDown(LogicalKeyboardKey.keyI, character: 'I'),
+      ),
+      isTrue,
+    );
+    expect(
+      desktopPlayerStatsToggleForKeyEvent(
+        const KeyUpEvent(
+          physicalKey: PhysicalKeyboardKey.keyI,
+          logicalKey: LogicalKeyboardKey.keyI,
+          timeStamp: Duration.zero,
+        ),
+      ),
+      isFalse,
+    );
+  });
+
   test('plus and up increase embedded player volume by one step', () {
     expect(
       desktopPlayerVolumeChangeForKeyEvent(

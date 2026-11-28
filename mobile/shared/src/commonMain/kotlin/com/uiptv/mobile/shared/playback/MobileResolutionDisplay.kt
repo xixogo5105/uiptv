@@ -1,7 +1,7 @@
 package com.uiptv.mobile.shared.playback
 
 /**
- * Formats decoded video dimensions using the same display tiers as the desktop VLC player.
+ * Formats decoded video dimensions and stream frame rate for player details.
  */
 object MobileResolutionDisplay {
     private val profiles = listOf(
@@ -26,6 +26,38 @@ object MobileResolutionDisplay {
             }
         return matched?.label ?: "${width}x$height"
     }
+
+    fun streamText(width: Int, height: Int, frameRate: Double?): String {
+        val resolution = if (width > 0 && height > 0) shortText(width, height) else ""
+        val fps = frameRate
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { value ->
+                val rounded = kotlin.math.round(value * 100.0) / 100.0
+                "${rounded.toString().removeSuffix(".0")}FPS"
+            }
+            .orEmpty()
+        return listOf(resolution, fps).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    fun decoderText(currentDecoder: String?): String? {
+        val decoder = currentDecoder?.trim().orEmpty()
+        if (decoder.isBlank()) return null
+        return if (decoder.equals("no", ignoreCase = true) ||
+            decoder.equals("none", ignoreCase = true) ||
+            decoder.equals("disabled", ignoreCase = true)
+        ) {
+            "SW"
+        } else {
+            "HW"
+        }
+    }
+
+    fun preferredFrameRate(
+        estimated: Double?,
+        demux: Double?,
+        container: Double?
+    ): Double? = listOf(estimated, demux, container)
+        .firstOrNull { it != null && it.isFinite() && it > 0.0 }
 
     private fun withinTolerance(actual: Int, expected: Int): Boolean {
         val tolerance = maxOf(24, kotlin.math.round(expected * 0.03).toInt())
