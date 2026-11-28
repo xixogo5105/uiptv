@@ -20,12 +20,16 @@ import com.uiptv.service.SeriesWatchStateService;
 import com.uiptv.service.AccountService;
 import com.uiptv.service.AccountInfoService;
 import com.uiptv.service.BookmarkService;
+import com.uiptv.service.CategoryService;
 import com.uiptv.service.ConfigurationService;
+import com.uiptv.service.HandshakeService;
 import com.uiptv.testsupport.DbBackedTest;
 import com.uiptv.util.AccountType;
+import com.uiptv.util.FetchAPI;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -39,6 +43,14 @@ import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 class HttpDesktopApiV1GatewayServerTest extends DbBackedTest {
     @Test
@@ -198,6 +210,76 @@ class HttpDesktopApiV1GatewayServerTest extends DbBackedTest {
         new HttpDesktopApiV1GatewayServer().handle(delete);
         assertEquals(200, delete.getResponseCode());
         assertTrue(AccountService.getInstance().getAllById().isEmpty());
+    }
+
+    @Test
+    void macVerificationIsLimitedToSavedStalkerAccounts() throws Exception {
+        Account account = new Account(
+                "playlist-account", "", "", "", null, null, null, null, null, null,
+                AccountType.M3U8_URL, null, "playlist.m3u", true);
+        AccountService.getInstance().save(account);
+        account = AccountService.getInstance().getByName("playlist-account");
+
+        StubHttpExchange unsupportedType = new StubHttpExchange(
+                "/api/v1/accounts/" + account.getDbId() + "/verify-mac",
+                "POST",
+                new JSONObject().put("macAddress", "00:11:22:33:44:55").toString());
+        new HttpDesktopApiV1GatewayServer().handle(unsupportedType);
+
+        assertEquals(400, unsupportedType.getResponseCode());
+        assertTrue(unsupportedType.getResponseBodyText().contains("only supported for Stalker Portal"));
+
+        StubHttpExchange wrongMethod = new StubHttpExchange(
+                "/api/v1/accounts/" + account.getDbId() + "/verify-mac", "GET");
+        new HttpDesktopApiV1GatewayServer().handle(wrongMethod);
+        assertEquals(405, wrongMethod.getResponseCode());
+        assertEquals("POST", wrongMethod.getResponseHeaders().getFirst("Allow"));
+    }
+
+    @Test
+    void stalkerMacVerificationReturnsSafeValidityAndAccountInfo() throws Exception {
+        Account account = new Account(
+                "stalker-account", "portal-user", "stored-password", "http://portal.test",
+                "00:11:22:33:44:55", null, null, null, null, null,
+                AccountType.STALKER_PORTAL, null, "", false);
+        AccountService.getInstance().save(account);
+        account = AccountService.getInstance().getByName("stalker-account");
+
+        HandshakeService handshake = mock(HandshakeService.class);
+        AccountInfo info = new AccountInfo();
+        info.setExpireDate("2027-04-14 00:00:00");
+        doAnswer(invocation -> {
+            Account verificationAccount = invocation.getArgument(0);
+            verificationAccount.setToken("mock-provider-token");
+            return null;
+        }).when(handshake).connect(any(Account.class));
+        when(handshake.fetchAccountInfo(any(Account.class))).thenReturn(info);
+        CategoryService categoryService = mock(CategoryService.class);
+        when(categoryService.parseCategories(anyString(), eq(false)))
+                .thenReturn(java.util.List.of(mock(Category.class)));
+
+        try (MockedStatic<HandshakeService> handshakes = mockStatic(HandshakeService.class);
+             MockedStatic<FetchAPI> fetchApi = mockStatic(FetchAPI.class);
+             MockedStatic<CategoryService> categories = mockStatic(CategoryService.class)) {
+            handshakes.when(HandshakeService::getInstance).thenReturn(handshake);
+            fetchApi.when(() -> FetchAPI.fetch(anyMap(), any(Account.class))).thenReturn("mocked-categories");
+            categories.when(CategoryService::getInstance).thenReturn(categoryService);
+
+            StubHttpExchange exchange = new StubHttpExchange(
+                    "/api/v1/accounts/" + account.getDbId() + "/verify-mac",
+                    "POST",
+                    new JSONObject().put("macAddress", "00:AA:BB:CC:DD:EE").toString());
+            new HttpDesktopApiV1GatewayServer().handle(exchange);
+
+            assertEquals(200, exchange.getResponseCode());
+            JSONObject response = new JSONObject(exchange.getResponseBodyText());
+            assertEquals("00:AA:BB:CC:DD:EE", response.getString("macAddress"));
+            assertTrue(response.getBoolean("valid"));
+            assertEquals("2027-04-14 00:00:00", response.getString("expiryDate"));
+            assertEquals("unknown", response.getString("status"));
+            assertFalse(exchange.getResponseBodyText().contains("mock-provider-token"));
+            assertFalse(exchange.getResponseBodyText().contains("stored-password"));
+        }
     }
 
     @Test

@@ -90,13 +90,56 @@ void main() {
     );
   });
 
-  test('favourites grid retains one column when only one card fits', () {
-    final delegate = desktopBookmarkGridDelegate(availableWidth: 500);
+  test('favourites grid allows at most six evenly sized cards per row', () {
+    final delegate = desktopBookmarkGridDelegate(availableWidth: 3000);
+
+    expect(
+      (delegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,
+      6,
+    );
+  });
+
+  test('favourites grid uses three columns when three cards fit', () {
+    final delegate = desktopBookmarkGridDelegate(availableWidth: 1000);
+
+    expect(
+      (delegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,
+      3,
+    );
+  });
+
+  test('favourites grid uses one column below the two-card width', () {
+    final delegate = desktopBookmarkGridDelegate(availableWidth: 553);
 
     expect(
       (delegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,
       1,
     );
+  });
+
+  test('favourites grid uses two columns when two cards fit', () {
+    final delegate = desktopBookmarkGridDelegate(availableWidth: 554);
+
+    expect(
+      (delegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,
+      2,
+    );
+  });
+
+  test('plain-text favourites keep the responsive multi-column grid', () {
+    final wide = desktopBookmarkGridDelegate(
+      availableWidth: 1600,
+      plainText: true,
+    ) as SliverGridDelegateWithFixedCrossAxisCount;
+    final narrower = desktopBookmarkGridDelegate(
+      availableWidth: 817,
+      plainText: true,
+    ) as SliverGridDelegateWithFixedCrossAxisCount;
+
+    expect(wide.crossAxisCount, 5);
+    expect(wide.mainAxisExtent, 46);
+    expect(wide.mainAxisSpacing, 6);
+    expect(narrower.crossAxisCount, 2);
   });
 }
 

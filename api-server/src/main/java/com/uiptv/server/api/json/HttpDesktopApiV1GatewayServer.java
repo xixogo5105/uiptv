@@ -15,8 +15,11 @@ import com.uiptv.application.WatchingNowVodRow;
 import com.uiptv.model.Bookmark;
 import com.uiptv.model.BookmarkCategory;
 import com.uiptv.model.Account;
+import com.uiptv.model.AccountInfo;
 import com.uiptv.model.Category;
 import com.uiptv.model.Channel;
+import com.uiptv.service.CacheServiceImpl;
+import com.uiptv.service.HandshakeService;
 import com.uiptv.service.AccountService;
 import com.uiptv.service.AccountResolver;
 import com.uiptv.service.CategoryCacheRemovalService;
@@ -58,6 +61,12 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             "autoTvChannels", "autoChannels", "autoVod", "autoSeries", "autoBack", "autoCategories",
             "autoNothingFoundFor", "manageAccountNameMustBeUniquePrompt",
             "autoManageMACAddresses", "autoAddMACAddressEsCommaSeparated",
+            "autoVerify", "autoNoMACAddressesToVerify", "autoAllMACAddressesAreValid",
+            "manageResultValid", "manageResultInvalid", "manageAccountInfoExpireDate",
+            "manageAccountInfoStatus", "manageNoValidMacAddressesFoundDeleteAccount",
+            "manageFoundInvalidMacAddresses", "manageDeleteInvalidMacAddressesQuestion",
+            "manageDefaultMacAddressInvalidAndWillBeRemoved", "macHoverConfirmDelete",
+            "autoSetAsDefault",
             "autoSortDefault", "autoSortDefaultCompact", "autoSortNameAscending",
             "autoSortNameAscendingCompact", "autoSortNameDescending", "autoSortNameDescendingCompact",
             "manageUserNamePrompt", "managePasswordPrompt", "manageUrlPrompt", "manageEpgPrompt",
@@ -179,7 +188,14 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             case "/api/v1/cache-reloads" -> cacheReload.handle(exchange);
             default -> {
                 if (path.startsWith("/api/v1/accounts/")) {
-                    handleAccount(exchange, path.substring("/api/v1/accounts/".length()));
+                    String accountPath = path.substring("/api/v1/accounts/".length());
+                    if (accountPath.endsWith("/verify-mac")) {
+                        handleAccountMacVerification(
+                                exchange,
+                                accountPath.substring(0, accountPath.length() - "/verify-mac".length()));
+                    } else {
+                        handleAccount(exchange, accountPath);
+                    }
                 } else if (path.startsWith("/api/v1/cache-reloads/")) {
                     cacheReload.handle(exchange);
                 } else {
@@ -973,6 +989,58 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             com.uiptv.util.AppLog.addErrorLog(HttpDesktopApiV1GatewayServer.class,
                     "Desktop account update failed (" + error.getClass().getSimpleName() + ")");
             writeJsonResponse(exchange, 422, "{\"error\":\"Unable to save account changes\"}");
+        }
+    }
+
+    private void handleAccountMacVerification(HttpExchange exchange, String accountId) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "POST");
+            writeJsonResponse(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        if (accountId.isBlank() || accountId.contains("/")) {
+            writeJsonResponse(exchange, 400, "{\"error\":\"A valid account ID is required\"}");
+            return;
+        }
+        JSONObject body = readAccountBody(exchange);
+        if (body == null) {
+            return;
+        }
+        if (!Set.of("macAddress").containsAll(body.keySet())) {
+            writeJsonResponse(exchange, 400, "{\"error\":\"Unsupported MAC verification field\"}");
+            return;
+        }
+        String macAddress = body.optString("macAddress", "").trim();
+        if (macAddress.isBlank() || macAddress.length() > 128) {
+            writeJsonResponse(exchange, 400, "{\"error\":\"A valid MAC address is required\"}");
+            return;
+        }
+        Account account = AccountService.getInstance().getById(accountId);
+        if (account == null) {
+            writeJsonResponse(exchange, 404, "{\"error\":\"Account not found\"}");
+            return;
+        }
+        if (account.getType() != AccountType.STALKER_PORTAL) {
+            writeJsonResponse(exchange, 400, "{\"error\":\"MAC verification is only supported for Stalker Portal accounts\"}");
+            return;
+        }
+
+        try {
+            Account verificationAccount = com.uiptv.util.AccountCopyUtil.detachedCopy(account);
+            boolean valid = new CacheServiceImpl().verifyMacAddress(verificationAccount, macAddress);
+            AccountInfo info = HandshakeService.getInstance().fetchAccountInfo(
+                    com.uiptv.util.AccountCopyUtil.copyForMac(verificationAccount, macAddress));
+            JSONObject response = new JSONObject()
+                    .put("macAddress", macAddress)
+                    .put("valid", valid)
+                    .put("expiryDate", info == null ? "" : info.getExpireDate())
+                    .put("status", info == null || info.getAccountStatus() == null
+                            ? "unknown" : info.getAccountStatus().toDisplay());
+            writeJsonResponse(exchange, 200, response.toString());
+        } catch (Exception error) {
+            com.uiptv.util.AppLog.addErrorLog(HttpDesktopApiV1GatewayServer.class,
+                    "Desktop Stalker MAC verification failed (" + error.getClass().getSimpleName() + ")");
+            writeJsonResponse(exchange, 502, "{\"error\":\"Unable to verify MAC address\"}");
         }
     }
 

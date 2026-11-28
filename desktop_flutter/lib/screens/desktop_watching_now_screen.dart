@@ -1,7 +1,10 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'desktop_pill_bar.dart';
+import 'desktop_card_keyboard_navigation.dart';
 
 import '../api/uiptv_api_client.dart';
 
@@ -25,7 +28,10 @@ class DesktopWatchingNowScreen extends StatefulWidget {
   final ValueChanged<UiptvWatchingNowEntry> onPlay;
   final ValueChanged<UiptvWatchingNowEpisode> onPlayEpisode;
   final Future<void> Function(UiptvWatchingNowEntry) onRemove;
-  final Future<List<UiptvWatchingNowEpisode>> Function(UiptvWatchingNowEntry)
+  final Future<List<UiptvWatchingNowEpisode>> Function(
+    UiptvWatchingNowEntry,
+    void Function(List<UiptvWatchingNowEpisode>),
+  )
   loadEpisodes;
   final Future<Map<String, dynamic>> Function(UiptvWatchingNowEntry)
   loadDetails;
@@ -40,16 +46,23 @@ class DesktopWatchingNowScreen extends StatefulWidget {
 
 class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _entryScrollController = ScrollController();
+  final ScrollController _episodeScrollController = ScrollController();
   String _mode = 'series';
   String? _highlightedEntryId;
+  int _highlightedEpisodeIndex = 0;
   UiptvWatchingNowEntry? _selectedEntry;
-  Future<List<UiptvWatchingNowEpisode>>? _episodes;
+  List<UiptvWatchingNowEpisode> _loadedEpisodes = const [];
+  bool _episodesLoading = false;
+  String? _episodesError;
   Future<Map<String, dynamic>>? _details;
   String? _selectedSeason;
 
   @override
   void dispose() {
     _searchController.dispose();
+    _entryScrollController.dispose();
+    _episodeScrollController.dispose();
     super.dispose();
   }
 
@@ -59,10 +72,40 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
   void _openSeries(UiptvWatchingNowEntry entry) {
     setState(() {
       _selectedEntry = entry;
-      _episodes = widget.loadEpisodes(entry);
+      _loadedEpisodes = const [];
+      _episodesLoading = true;
+      _episodesError = null;
+      unawaited(_loadEpisodes(entry));
       _details = widget.loadDetails(entry);
       _selectedSeason = null;
+      _highlightedEpisodeIndex = 0;
     });
+  }
+
+  Future<List<UiptvWatchingNowEpisode>> _loadEpisodes(
+    UiptvWatchingNowEntry entry,
+  ) async {
+    try {
+      final result = await widget.loadEpisodes(entry, (batch) {
+        if (!mounted || _selectedEntry?.playbackId != entry.playbackId) return;
+        setState(() => _loadedEpisodes = [..._loadedEpisodes, ...batch]);
+      });
+      if (mounted &&
+          _selectedEntry?.playbackId == entry.playbackId &&
+          result.length > _loadedEpisodes.length) {
+        setState(() => _loadedEpisodes = result);
+      }
+      return result;
+    } catch (error) {
+      if (mounted && _selectedEntry?.playbackId == entry.playbackId) {
+        setState(() => _episodesError = error.toString());
+      }
+      return const [];
+    } finally {
+      if (mounted && _selectedEntry?.playbackId == entry.playbackId) {
+        setState(() => _episodesLoading = false);
+      }
+    }
   }
 
   void _activateEntry(UiptvWatchingNowEntry entry) {
@@ -92,7 +135,10 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
     final entry = _selectedEntry;
     if (entry == null) return;
     setState(() {
-      _episodes = widget.loadEpisodes(entry);
+      _loadedEpisodes = const [];
+      _episodesLoading = true;
+      _episodesError = null;
+      unawaited(_loadEpisodes(entry));
       _details = widget.loadDetails(entry);
       _selectedSeason = null;
     });
@@ -118,9 +164,9 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
               }
               return Row(
                 children: [
-                  SizedBox(width: 210, child: tabs),
+                  Expanded(flex: 3, child: tabs),
                   const SizedBox(width: 8),
-                  Expanded(child: search),
+                  Expanded(flex: 1, child: search),
                 ],
               );
             },
@@ -197,20 +243,44 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
         }
         return false;
       },
-      child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
-        itemCount: filtered.length + (widget.loadingMore ? 1 : 0),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 620,
-          mainAxisExtent: 246,
-          crossAxisSpacing: 14,
-          mainAxisSpacing: 14,
-        ),
-        itemBuilder: (context, index) {
-          if (index >= filtered.length) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return _entryCard(filtered[index]);
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = ((constraints.maxWidth + 14) / 634).ceil().clamp(
+            1,
+            filtered.length,
+          );
+          final highlightedIndex = filtered.indexWhere(
+            (entry) => entry.playbackId == _highlightedEntryId,
+          );
+          return DesktopCardKeyboardNavigator(
+            itemCount: filtered.length,
+            crossAxisCount: columns,
+            selectedIndex: highlightedIndex,
+            scrollController: _entryScrollController,
+            itemExtent: 246,
+            mainAxisSpacing: 14,
+            onSelected: (index) => setState(
+              () => _highlightedEntryId = filtered[index].playbackId,
+            ),
+            onActivate: (index) => _activateEntry(filtered[index]),
+            child: GridView.builder(
+              controller: _entryScrollController,
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+              itemCount: filtered.length + (widget.loadingMore ? 1 : 0),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 620,
+                mainAxisExtent: 246,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
+              ),
+              itemBuilder: (context, index) {
+                if (index >= filtered.length) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return _entryCard(filtered[index]);
+              },
+            ),
+          );
         },
       ),
     );
@@ -221,8 +291,7 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
       key: Key('watching-entry-card-${entry.playbackId}'),
       clipBehavior: Clip.antiAlias,
       color: _highlightedEntryId == entry.playbackId
-          ? Theme.of(context).colorScheme.secondaryContainer
-                .withValues(alpha: 0.88)
+          ? Theme.of(context).colorScheme.primaryContainer
           : null,
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -476,144 +545,223 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
   }
 
   Widget _seriesEpisodes() {
-    return FutureBuilder<List<UiptvWatchingNowEpisode>>(
-      future: _episodes,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Center(child: Text(snapshot.error.toString()));
-        }
-        final episodes = snapshot.data ?? const [];
-        if (episodes.isEmpty) return const SizedBox.shrink();
-        final seasons =
-            episodes
-                .map((episode) => episode.season.isEmpty ? '1' : episode.season)
-                .toSet()
-                .toList()
-              ..sort(
-                (a, b) =>
-                    int.tryParse(a)?.compareTo(int.tryParse(b) ?? 0) ??
-                    a.compareTo(b),
-              );
-        final selected = seasons.contains(_selectedSeason)
-            ? _selectedSeason!
-            : seasons.first;
-        final visible = episodes
-            .where(
-              (episode) =>
-                  (episode.season.isEmpty ? '1' : episode.season) == selected,
-            )
-            .toList(growable: false);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+    final episodes = _loadedEpisodes;
+    if (episodes.isEmpty && !_episodesLoading) {
+      return Center(child: Text(_episodesError ?? ''));
+    }
+    if (episodes.isEmpty) {
+      return Column(
+        children: [
+          const LinearProgressIndicator(minHeight: 3),
+          Expanded(
+            child: Center(
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Text(
-                      _text('autoEpisodes', 'Episodes'),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                  const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                  Text('${episodes.length}'),
+                  const SizedBox(width: 10),
+                  Text(_loadingEpisodesLabel()),
                 ],
               ),
             ),
-            if (seasons.length > 1)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final season in seasons)
-                      ChoiceChip(
-                        label: Text(
-                          _text(
-                            'autoSeasonNumber',
-                            'Season {0}',
-                          ).replaceAll('{0}', season),
-                        ),
-                        selected: selected == season,
-                        onSelected: (_) =>
-                            setState(() => _selectedSeason = season),
-                      ),
-                  ],
+          ),
+        ],
+      );
+    }
+    final seasons =
+        episodes
+            .map((episode) => episode.season.isEmpty ? '1' : episode.season)
+            .toSet()
+            .toList()
+          ..sort(
+            (a, b) =>
+                int.tryParse(a)?.compareTo(int.tryParse(b) ?? 0) ??
+                a.compareTo(b),
+          );
+    final selected = seasons.contains(_selectedSeason)
+        ? _selectedSeason!
+        : seasons.first;
+    final visible = episodes
+        .where(
+          (episode) =>
+              (episode.season.isEmpty ? '1' : episode.season) == selected,
+        )
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_episodesLoading) const LinearProgressIndicator(minHeight: 3),
+        if (_episodesLoading)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+            child: Text('${_loadingEpisodesLabel()} (${episodes.length})'),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _text('autoEpisodes', 'Episodes'),
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-            Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                itemCount: visible.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final episode = visible.elementAt(index);
-                  return _episodeCard(episode);
-                },
+              Text('${episodes.length}'),
+            ],
+          ),
+        ),
+        if (seasons.length > 1)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              spacing: 6,
+              children: [
+                for (final season in seasons)
+                  ChoiceChip(
+                    label: Text(
+                      _text(
+                        'autoSeasonNumber',
+                        'Season {0}',
+                      ).replaceAll('{0}', season),
+                    ),
+                    selected: selected == season,
+                    onSelected: (_) => setState(() {
+                      _selectedSeason = season;
+                      _highlightedEpisodeIndex = 0;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: DesktopCardKeyboardNavigator(
+            itemCount: visible.length,
+            crossAxisCount: 1,
+            selectedIndex: _highlightedEpisodeIndex,
+            scrollController: _episodeScrollController,
+            itemExtent: 230,
+            mainAxisSpacing: 10,
+            onSelected: (index) =>
+                setState(() => _highlightedEpisodeIndex = index),
+            onActivate: (index) => widget.onPlayEpisode(visible[index]),
+            child: ListView.separated(
+              controller: _episodeScrollController,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              itemCount: visible.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, index) => _episodeCard(
+                visible[index],
+                selected: index == _highlightedEpisodeIndex,
+                onTap: () => setState(() => _highlightedEpisodeIndex = index),
+                onDoubleTap: () => widget.onPlayEpisode(visible[index]),
               ),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _episodeCard(UiptvWatchingNowEpisode episode) {
+  String _loadingEpisodesLabel() => _text(
+    'autoLoadingEpisodesFor',
+    'Loading episodes for {0}…',
+  ).replaceAll('{0}', _selectedEntry?.title ?? '');
+
+  Widget _episodeCard(
+    UiptvWatchingNowEpisode episode, {
+    required bool selected,
+    required VoidCallback onTap,
+    required VoidCallback onDoubleTap,
+  }) {
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _poster(episode.image, width: 236, height: 132, landscape: true),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${_text('autoSeasonNumber', 'Season {0}').replaceAll('{0}', episode.season.isEmpty ? '1' : episode.season)} - ${_text('autoEpisodeNumber', 'Episode {0}').replaceAll('{0}', episode.episodeNum)}',
-                    style: Theme.of(context).textTheme.titleMedium,
+      color: selected ? Theme.of(context).colorScheme.primaryContainer : null,
+      child: InkWell(
+        onTap: onTap,
+        onDoubleTap: onDoubleTap,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const singleColumnBreakpoint = 720.0;
+            final singleColumn = constraints.maxWidth <= singleColumnBreakpoint;
+            final posterWidth = singleColumn ? constraints.maxWidth : 236.0;
+            final posterHeight = singleColumn ? posterWidth * 9 / 16 : 132.0;
+            final poster = _poster(
+              episode.image,
+              width: posterWidth,
+              height: posterHeight,
+              landscape: true,
+            );
+            final details = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${_text('autoSeasonNumber', 'Season {0}').replaceAll('{0}', episode.season.isEmpty ? '1' : episode.season)} - ${_text('autoEpisodeNumber', 'Episode {0}').replaceAll('{0}', episode.episodeNum)}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (episode.title.isNotEmpty) Text(episode.title),
+                if (episode.rating.isNotEmpty)
+                  _metadataLine(
+                    _text(
+                      'autoRatingPrefix',
+                      'Rating: {0}',
+                    ).replaceAll('{0}', episode.rating),
                   ),
-                  if (episode.title.isNotEmpty) Text(episode.title),
-                  if (episode.rating.isNotEmpty)
-                    _metadataLine(
-                      _text(
-                        'autoRatingPrefix',
-                        'Rating: {0}',
-                      ).replaceAll('{0}', episode.rating),
-                    ),
-                  if (episode.releaseDate.isNotEmpty)
-                    _metadataLine(
-                      _text(
-                        'autoReleasePrefix',
-                        'Release: {0}',
-                      ).replaceAll('{0}', episode.releaseDate),
-                    ),
-                  if (episode.description.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      episode.description,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: IconButton.filledTonal(
-                      tooltip: _text('autoPlay', 'Play'),
-                      onPressed: () => widget.onPlayEpisode(episode),
-                      icon: const Icon(Icons.play_arrow),
-                    ),
+                if (episode.releaseDate.isNotEmpty)
+                  _metadataLine(
+                    _text(
+                      'autoReleasePrefix',
+                      'Release: {0}',
+                    ).replaceAll('{0}', episode.releaseDate),
+                  ),
+                if (episode.description.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    episode.description,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
-              ),
-            ),
-          ],
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: IconButton.filledTonal(
+                    tooltip: _text('autoPlay', 'Play'),
+                    onPressed: () => widget.onPlayEpisode(episode),
+                    icon: const Icon(Icons.play_arrow),
+                  ),
+                ),
+              ],
+            );
+
+            return Padding(
+              padding: const EdgeInsets.all(10),
+              child: singleColumn
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        KeyedSubtree(
+                          key: ValueKey('episode-poster-${episode.playbackId}'),
+                          child: poster,
+                        ),
+                        const SizedBox(height: 10),
+                        details,
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        KeyedSubtree(
+                          key: ValueKey('episode-poster-${episode.playbackId}'),
+                          child: poster,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: details),
+                      ],
+                    ),
+            );
+          },
         ),
       ),
     );

@@ -26,7 +26,9 @@ class DesktopChannelLogo extends StatelessWidget {
         ? Colors.white.withValues(alpha: isDark ? 0.16 : 0.25)
         : (isDark ? const Color(0xFF3D3D3D) : const Color(0xFFE0E0E0));
     final iconColor = selected
-        ? (isDark ? Colors.black.withValues(alpha: 0.42) : Colors.white70)
+        ? (isDark
+              ? Colors.black.withValues(alpha: 0.42)
+              : Colors.white.withValues(alpha: 0.78))
         : colorScheme.onSurfaceVariant.withValues(alpha: 0.78);
 
     Widget fallback() => SizedBox(
@@ -36,6 +38,7 @@ class DesktopChannelLogo extends StatelessWidget {
     );
 
     return Container(
+      key: const ValueKey('desktop-channel-logo-tile'),
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -80,35 +83,35 @@ class _DefaultChannelIconPainter extends CustomPainter {
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8
+      ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final fill = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
     final antenna = Path()
-      ..moveTo(11, 3.5)
+      ..moveTo(11, 3)
       ..lineTo(18, 10)
-      ..lineTo(25, 3.5);
+      ..lineTo(25, 3);
     canvas.drawPath(antenna, stroke);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(3.5, 9.5, 29, 23),
-        const Radius.circular(3.5),
+        const Rect.fromLTWH(1.5, 9, 33, 25),
+        const Radius.circular(3),
       ),
       stroke,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(7, 13, 22, 16),
-        const Radius.circular(1.5),
+        const Rect.fromLTWH(4.5, 12, 27, 18),
+        const Radius.circular(1),
       ),
       stroke,
     );
     final play = Path()
-      ..moveTo(15, 16)
-      ..lineTo(23, 21)
-      ..lineTo(15, 26)
+      ..moveTo(13.5, 15)
+      ..lineTo(24, 21)
+      ..lineTo(13.5, 27)
       ..close();
     canvas.drawPath(play, fill);
     canvas.restore();

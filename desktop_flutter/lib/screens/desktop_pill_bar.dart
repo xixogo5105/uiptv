@@ -88,19 +88,32 @@ class DesktopPillBar extends StatelessWidget {
         : const Color(0xFFB8B8B8);
     return Material(
       color: selected ? selectedColor : Colors.transparent,
-      elevation: selected ? 1 : 0,
-      shadowColor: Colors.black.withValues(
-        alpha: theme.brightness == Brightness.light ? 0.13 : 0.45,
-      ),
+      surfaceTintColor: Colors.transparent,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         key: Key('$keyPrefix-${option.$1}'),
         borderRadius: BorderRadius.circular(12),
+        overlayColor: selected
+            ? const WidgetStatePropertyAll<Color?>(Colors.transparent)
+            : null,
         onTap: () => onSelected(option.$1),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: theme.brightness == Brightness.light
+                            ? 0.13
+                            : 0.45,
+                      ),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
             border: selected && theme.brightness == Brightness.dark
                 ? Border.all(color: Colors.white.withValues(alpha: 0.28))
                 : null,
@@ -147,19 +160,9 @@ class DesktopPillBar extends StatelessWidget {
           PopupMenuItem<String>(
             value: option.$1,
             height: 40,
-            padding: EdgeInsets.zero,
-            child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: SizedBox(
               key: ValueKey('$popupKey-option-${option.$1}'),
-              margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: option.$1 == selected
-                    ? (isLight
-                          ? const Color(0xFFF5F5F5)
-                          : const Color(0xFF333333))
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(9),
-              ),
               child: Row(
                 children: [
                   Expanded(

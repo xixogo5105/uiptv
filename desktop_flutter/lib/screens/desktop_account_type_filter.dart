@@ -32,7 +32,7 @@ class DesktopAccountTypeFilter extends StatelessWidget {
         for (final option in _options)
           (option.$1, option.$1 == 'ALL' ? allLabel : option.$2),
       ],
-      compactAsDropdown: false,
+      compactAsDropdown: true,
       selectedValue: selectedType,
       onSelected: onSelected,
     );

@@ -637,6 +637,18 @@ class UiptvApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> verifyAccountMacAddress({
+    required String accountId,
+    required String macAddress,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/api/v1/accounts/${Uri.encodeComponent(accountId)}/verify-mac',
+      body: {'macAddress': macAddress},
+    );
+    return Map<String, dynamic>.from(json as Map);
+  }
+
   Future<Map<String, dynamic>> removeCachedCategories({
     required String accountId,
     required String mode,
@@ -1015,8 +1027,9 @@ class UiptvApiClient {
   }
 
   Future<List<UiptvWatchingNowEpisode>> watchingNowEpisodes(
-    String playbackId,
-  ) async {
+    String playbackId, {
+    void Function(List<UiptvWatchingNowEpisode> batch)? onBatch,
+  }) async {
     final episodes = <UiptvWatchingNowEpisode>[];
     var offset = 0;
     var hasMore = true;
@@ -1038,6 +1051,7 @@ class UiptvApiClient {
           )
           .toList(growable: false);
       episodes.addAll(items);
+      if (items.isNotEmpty) onBatch?.call(items);
       hasMore = response['hasMore'] as bool? ?? false;
       final nextOffset =
           response['nextOffset'] as int? ?? offset + items.length;

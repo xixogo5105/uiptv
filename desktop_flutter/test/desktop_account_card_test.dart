@@ -35,20 +35,23 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: 340,
-              height: 140,
-              child: DesktopAccountCard(
-                account: account,
-                selected: false,
-                onTap: () => tapCount++,
-                onDoubleTap: () => doubleTapCount++,
-                onMenuSelected: (_) {},
-                menuItems: const <PopupMenuEntry<String>>[],
-                categoriesLabel: 'Categories',
-                channelsLabel: 'Channels',
-                manageLabel: 'Manage',
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.25)),
+            child: Center(
+              child: SizedBox(
+                width: 340,
+                height: 125,
+                child: DesktopAccountCard(
+                  account: account,
+                  selected: false,
+                  onTap: () => tapCount++,
+                  onDoubleTap: () => doubleTapCount++,
+                  onMenuSelected: (_) {},
+                  menuItems: const <PopupMenuEntry<String>>[],
+                  categoriesLabel: 'Categories',
+                  channelsLabel: 'Channels',
+                  manageLabel: 'Manage',
+                ),
               ),
             ),
           ),

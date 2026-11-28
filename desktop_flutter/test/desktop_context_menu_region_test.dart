@@ -9,6 +9,7 @@ void main() {
     tester,
   ) async {
     String? selectedAction;
+    var contextOpened = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -18,6 +19,7 @@ void main() {
               items: const [
                 PopupMenuItem(value: 'manage', child: Text('Manage account')),
               ],
+              onBeforeOpen: () => contextOpened = true,
               onSelected: (action) => selectedAction = action,
               child: const SizedBox(
                 width: 240,
@@ -35,6 +37,7 @@ void main() {
       buttons: kSecondaryButton,
     );
     await tester.pumpAndSettle();
+    expect(contextOpened, isTrue);
     expect(find.text('Manage account'), findsOneWidget);
 
     await tester.tap(find.text('Manage account'));

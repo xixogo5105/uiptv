@@ -6,6 +6,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../api/uiptv_api_client.dart';
+import '../widgets/desktop_ellipsis_button_style.dart';
+import '../widgets/desktop_window_dialog.dart';
 
 Future<void> showDesktopSettingsDialog({
   required BuildContext context,
@@ -20,8 +22,8 @@ Future<void> showDesktopSettingsDialog({
       insetPadding: const EdgeInsets.all(24),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        width: (screenSize.width - 48).clamp(280.0, 1120.0),
-        height: (screenSize.height - 48).clamp(280.0, 820.0),
+        width: (screenSize.width - 48).clamp(280.0, 960.0),
+        height: (screenSize.height - 48).clamp(280.0, 760.0),
         child: DesktopSettingsScreen(
           api: api,
           onRestored: onRestored,
@@ -357,11 +359,10 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final sidebarWidth = constraints.maxWidth < 720 ? 158.0 : 224.0;
+        final sidebarWidth = constraints.maxWidth < 720 ? 176.0 : 224.0;
         return Column(
           children: [
             _settingsDialogHeader(),
-            const Divider(height: 1),
             Expanded(
               child: Row(
                 children: [
@@ -381,24 +382,14 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   }
 
   Widget _settingsDialogHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              _text('autoSettings', 'Settings'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ),
-          IconButton(
-            key: const ValueKey('settings-close'),
-            tooltip: _text('commonClose', 'Close'),
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.close),
-          ),
-        ],
+    return DesktopWindowDialogHeader(
+      title: Text(
+        _text('autoSettings', 'Settings'),
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 16),
       ),
+      closeLabel: _text('commonClose', 'Close'),
+      closeKey: const ValueKey('settings-close'),
+      onClose: () => Navigator.of(context).maybePop(),
     );
   }
 
@@ -487,28 +478,33 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
         ListTile(
           key: ValueKey('settings-nav-${section.id}'),
           dense: true,
-          minTileHeight: 38,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          minTileHeight: 34,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
           selected: _selectedTab == section.id,
           selectedTileColor: colors.primaryContainer,
           selectedColor: colors.onPrimaryContainer,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          leading: Icon(_settingsTabIcon(section.id), size: 18),
+          leading: Icon(_settingsTabIcon(section.id), size: 17),
           title: Text(
             section.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: _selectedTab == section.id
+                  ? FontWeight.w600
+                  : FontWeight.w500,
+            ),
           ),
           onTap: () => _navigateTo(section.id, section.id),
         ),
         for (final subsection in subsections)
           Padding(
-            padding: const EdgeInsets.only(left: 14),
+            padding: const EdgeInsets.only(left: 16),
             child: Row(
               children: [
                 CustomPaint(
-                  size: const Size(14, 32),
+                  size: const Size(14, 28),
                   painter: _SettingsSubsectionConnectorPainter(
                     colors.outlineVariant,
                   ),
@@ -520,8 +516,8 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
                     ),
                     style: TextButton.styleFrom(
                       alignment: Alignment.centerLeft,
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      minimumSize: const Size(0, 28),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       foregroundColor: colors.onSurfaceVariant,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -533,7 +529,10 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
                       _subsectionLabel(subsection),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),
@@ -547,11 +546,18 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   Widget _settingsSearchField() {
     return TextField(
       controller: _searchController,
+      style: const TextStyle(fontSize: 13),
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
         isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         hintText: _text('commonSearch', 'Search'),
-        prefixIcon: const Icon(Icons.search),
+        hintStyle: const TextStyle(fontSize: 13),
+        prefixIcon: const Icon(Icons.search, size: 16),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 34,
+          minHeight: 32,
+        ),
       ),
     );
   }
@@ -569,13 +575,13 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = (constraints.maxWidth - 28).clamp(1.0, 960.0);
+        final width = (constraints.maxWidth - 44).clamp(1.0, 740.0);
         return Scrollbar(
           controller: _settingsScrollController,
           thumbVisibility: true,
           child: SingleChildScrollView(
             controller: _settingsScrollController,
-            padding: const EdgeInsets.fromLTRB(14, 14, 18, 24),
+            padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
             child: Align(
               alignment: Alignment.topLeft,
               child: SizedBox(
@@ -583,10 +589,15 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final section in visibleSections)
+                    for (var i = 0; i < visibleSections.length; i++)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _anchor(section.id, section.child),
+                        padding: EdgeInsets.only(
+                          bottom: i == visibleSections.length - 1 ? 0 : 24,
+                        ),
+                        child: _anchor(
+                          visibleSections[i].id,
+                          visibleSections[i].child,
+                        ),
                       ),
                   ],
                 ),
@@ -610,77 +621,81 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   };
 
   Widget _videoPlayersCard() {
+    final colors = Theme.of(context).colorScheme;
     return _card('configVideoPlayers', 'Video Players', [
       Text(
         _text(
           'configAddPlayerPathsHint',
           'Add player paths and select the default player.',
         ),
+        style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
       ),
       const SizedBox(height: 10),
       _anchor(
         'players-selection',
-        RadioGroup<String>(
-          groupValue: _selectedDefaultPlayer,
-          onChanged: (selection) {
-            if (selection == null) return;
-            setState(() {
-              _selectedDefaultPlayer = selection;
-              _settings['embeddedPlayer'] = selection == 'embedded';
-              if (selection != 'embedded') _settings['wideView'] = false;
-            });
-          },
-          child: Column(
-            children: [
-              _playerChoice('player1', _text('autoPlayer1', 'Player 1')),
-              _anchor(
-                'players-paths',
-                _pathField('autoPlayer1', 'Player 1', _player1Controller),
-              ),
-              _playerChoice('player2', _text('autoPlayer2', 'Player 2')),
-              _pathField('autoPlayer2', 'Player 2', _player2Controller),
-              _playerChoice('player3', _text('autoPlayer3', 'Player 3')),
-              _pathField('autoPlayer3', 'Player 3', _player3Controller),
-              _playerChoice(
-                'embedded',
-                _text('autoEmbeddedPlayer', 'Embedded Player (VLC)'),
-              ),
-              _playerChoice(
-                'browser',
-                _text('configDefaultWebBrowserPlayer', 'Web Browser Player'),
-              ),
-            ],
+        _settingsGroup([
+          RadioGroup<String>(
+            groupValue: _selectedDefaultPlayer,
+            onChanged: (selection) {
+              if (selection == null) return;
+              setState(() {
+                _selectedDefaultPlayer = selection;
+                _settings['embeddedPlayer'] = selection == 'embedded';
+                if (selection != 'embedded') _settings['wideView'] = false;
+              });
+            },
+            child: Column(
+              children: [
+                _playerChoice('player1', _text('autoPlayer1', 'Player 1')),
+                _anchor(
+                  'players-paths',
+                  _pathField('autoPlayer1', 'Player 1', _player1Controller),
+                ),
+                const Divider(height: 1, indent: 14, endIndent: 14),
+                _playerChoice('player2', _text('autoPlayer2', 'Player 2')),
+                _pathField('autoPlayer2', 'Player 2', _player2Controller),
+                const Divider(height: 1, indent: 14, endIndent: 14),
+                _playerChoice('player3', _text('autoPlayer3', 'Player 3')),
+                _pathField('autoPlayer3', 'Player 3', _player3Controller),
+                const Divider(height: 1, indent: 14, endIndent: 14),
+                _playerChoice(
+                  'embedded',
+                  _text('autoEmbeddedPlayer', 'Embedded Player (VLC)'),
+                ),
+                const Divider(height: 1, indent: 14, endIndent: 14),
+                _playerChoice(
+                  'browser',
+                  _text('configDefaultWebBrowserPlayer', 'Web Browser Player'),
+                ),
+              ],
+            ),
           ),
-        ),
+        ]),
       ),
+      const SizedBox(height: 12),
       _anchor(
         'players-playback',
-        Column(
-          children: [
-            if (_selectedDefaultPlayer == 'embedded')
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_text('configWideView', 'Wide View')),
-                value: _settings['wideView'] as bool? ?? false,
-                onChanged: (value) =>
-                    setState(() => _settings['wideView'] = value),
-              ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                _text(
-                  'configResolveChainAndDeepRedirects',
-                  'Resolve redirect chains',
-                ),
-              ),
-              value:
-                  _settings['resolveChainAndDeepRedirects'] as bool? ?? false,
-              onChanged: (value) => setState(() {
-                _settings['resolveChainAndDeepRedirects'] = value;
-              }),
+        _settingsGroup([
+          if (_selectedDefaultPlayer == 'embedded')
+            _switchSettingRow(
+              icon: Icons.aspect_ratio_outlined,
+              title: _text('configWideView', 'Wide View'),
+              value: _settings['wideView'] as bool? ?? false,
+              onChanged: (value) =>
+                  setState(() => _settings['wideView'] = value),
             ),
-          ],
-        ),
+          _switchSettingRow(
+            icon: Icons.alt_route,
+            title: _text(
+              'configResolveChainAndDeepRedirects',
+              'Resolve redirect chains',
+            ),
+            value: _settings['resolveChainAndDeepRedirects'] as bool? ?? false,
+            onChanged: (value) => setState(() {
+              _settings['resolveChainAndDeepRedirects'] = value;
+            }),
+          ),
+        ]),
       ),
       _saveActions(),
     ]);
@@ -688,8 +703,13 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
 
   Widget _playerChoice(String value, String title) {
     return RadioListTile<String>(
-      contentPadding: EdgeInsets.zero,
-      title: Text(title),
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+      ),
       value: value,
     );
   }
@@ -700,12 +720,17 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     TextEditingController controller,
   ) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(44, 0, 14, 10),
       child: TextField(
         controller: controller,
+        style: const TextStyle(fontSize: 13),
         decoration: InputDecoration(
-          labelText: _text(key, fallback),
+          isDense: true,
+          hintText: _text(key, fallback),
+          hintStyle: const TextStyle(fontSize: 13),
           suffixIcon: IconButton(
+            iconSize: 18,
+            style: desktopEllipsisButtonStyle(context, diameter: 30),
             onPressed: () async {
               final file = await openFile();
               if (file != null && mounted) {
@@ -720,13 +745,19 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   }
 
   Widget _parentalLockCard() {
+    final colors = Theme.of(context).colorScheme;
     return _card('configFilters', 'Parental Lock', [
       FutureBuilder<Map<String, dynamic>>(
         future: _filterLockStatus,
         builder: (context, statusSnapshot) {
           if (statusSnapshot.connectionState == ConnectionState.waiting &&
               statusSnapshot.data == null) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: CircularProgressIndicator(),
+              ),
+            );
           }
           if (statusSnapshot.hasError) {
             return Text(statusSnapshot.error.toString());
@@ -749,100 +780,74 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
             statusFallback,
             status,
           );
+          final helpText = _text('configFiltersHelpText', '');
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _anchor(
-                'filters-access',
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    _text('filterLockStateToggleLabel', 'Parental lock access'),
-                  ),
-                  subtitle: Text(statusMessage),
-                  leading: Icon(
-                    unlocked ? Icons.lock_open_outlined : Icons.lock_outline,
-                    color: unlocked ? Colors.green : null,
+              _settingsGroup([
+                _anchor(
+                  'filters-access',
+                  _settingRow(
+                    icon: unlocked
+                        ? Icons.lock_open_outlined
+                        : Icons.lock_outline,
+                    iconColor: unlocked
+                        ? Colors.green
+                        : colors.onSurfaceVariant,
+                    title: _text(
+                      'filterLockStateToggleLabel',
+                      'Parental lock access',
+                    ),
+                    subtitle: statusMessage,
+                    trailing: !unlocked
+                        ? FilledButton(
+                            onPressed: _filterBusy
+                                ? null
+                                : () => _editFilterLockPassword(
+                                    configured ? 'unlock' : 'setPassword',
+                                    status,
+                                  ),
+                            child: Text(
+                              _text(
+                                configured
+                                    ? 'filterLockUnlockAction'
+                                    : 'filterLockSetPasswordAction',
+                                configured
+                                    ? 'Unlock'
+                                    : 'Set parental lock password',
+                              ),
+                            ),
+                          )
+                        : !configured
+                        ? OutlinedButton(
+                            onPressed: _filterBusy
+                                ? null
+                                : () => _editFilterLockPassword(
+                                    'setPassword',
+                                    status,
+                                  ),
+                            child: Text(
+                              _text(
+                                'filterLockSetPasswordAction',
+                                'Set parental lock password',
+                              ),
+                            ),
+                          )
+                        : null,
                   ),
                 ),
-              ),
-              if (!unlocked)
-                FilledButton(
-                  onPressed: _filterBusy
-                      ? null
-                      : () => _editFilterLockPassword(
-                          configured ? 'unlock' : 'setPassword',
-                          status,
-                        ),
-                  child: Text(
-                    _text(
-                      configured
-                          ? 'filterLockUnlockAction'
-                          : 'filterLockSetPasswordAction',
-                      configured ? 'Unlock' : 'Set parental lock password',
-                    ),
+                if (unlocked) _filterSettingsEditor(configured, status),
+              ]),
+              if (helpText.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  helpText,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
-              if (unlocked) ...[
-                _filterSettingsEditor(),
-                if (configured)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton(
-                        onPressed: _filterBusy
-                            ? null
-                            : () => _editFilterLockPassword(
-                                'changePassword',
-                                status,
-                              ),
-                        child: Text(
-                          _text(
-                            'filterLockChangePasswordAction',
-                            'Change Password',
-                          ),
-                        ),
-                      ),
-                      OutlinedButton(
-                        onPressed: _filterBusy
-                            ? null
-                            : () => _editFilterLockPassword(
-                                'clearPassword',
-                                status,
-                              ),
-                        child: Text(
-                          _text(
-                            'filterLockDisablePasswordAction',
-                            'Disable parental lock password',
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _filterBusy
-                            ? null
-                            : () => _applyFilterLockAction('lock'),
-                        child: Text(
-                          _text('filterLockLockNowAction', 'Lock now'),
-                        ),
-                      ),
-                    ],
-                  ),
-                if (!configured)
-                  OutlinedButton(
-                    onPressed: _filterBusy
-                        ? null
-                        : () => _editFilterLockPassword('setPassword', status),
-                    child: Text(
-                      _text(
-                        'filterLockSetPasswordAction',
-                        'Set parental lock password',
-                      ),
-                    ),
-                  ),
               ],
-              const SizedBox(height: 8),
-              Text(_text('configFiltersHelpText', '')),
             ],
           );
         },
@@ -850,22 +855,26 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     ]);
   }
 
-  Widget _filterSettingsEditor() {
+  Widget _filterSettingsEditor(bool configured, Map<String, dynamic> status) {
     return FutureBuilder<Map<String, dynamic>>(
       future: _filterSettings,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             snapshot.data == null) {
           return const Padding(
-            padding: EdgeInsets.all(12),
+            padding: EdgeInsets.all(14),
             child: Center(child: CircularProgressIndicator()),
           );
         }
         if (snapshot.hasError) {
-          return Text(
-            _text(
-              'filterLockHiddenCategoriesPrompt',
-              snapshot.error.toString(),
+          return Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              _text(
+                'filterLockHiddenCategoriesPrompt',
+                snapshot.error.toString(),
+              ),
+              style: const TextStyle(fontSize: 12.5),
             ),
           );
         }
@@ -882,13 +891,11 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                _text(
-                  'autoEnableParentalLockAccess',
-                  'Enable parental lock access',
-                ),
+            _switchSettingRow(
+              icon: Icons.verified_user_outlined,
+              title: _text(
+                'autoEnableParentalLockAccess',
+                'Enable parental lock access',
               ),
               value: _filterRestrictionsActive,
               onChanged: (value) {
@@ -897,43 +904,111 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
                 });
               },
             ),
-            _anchor(
-              'filters-categories',
-              TextField(
-                controller: _filterCategoriesController,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: _text(
-                    'configFilterCategoriesPrompt',
-                    'Protected categories',
+            const Divider(height: 1, indent: 14, endIndent: 14),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _anchor(
+                    'filters-categories',
+                    TextField(
+                      controller: _filterCategoriesController,
+                      maxLines: 3,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: InputDecoration(
+                        labelText: _text(
+                          'configFilterCategoriesPrompt',
+                          'Protected categories',
+                        ),
+                        labelStyle: const TextStyle(fontSize: 13),
+                        alignLabelWithHint: true,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _anchor(
-              'filters-channels',
-              TextField(
-                controller: _filterChannelsController,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: _text(
-                    'configFilterChannelsPrompt',
-                    'Protected channels',
+                  const SizedBox(height: 12),
+                  _anchor(
+                    'filters-channels',
+                    TextField(
+                      controller: _filterChannelsController,
+                      maxLines: 3,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: InputDecoration(
+                        labelText: _text(
+                          'configFilterChannelsPrompt',
+                          'Protected channels',
+                        ),
+                        labelStyle: const TextStyle(fontSize: 13),
+                        alignLabelWithHint: true,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                onPressed: _filterBusy ? null : _saveFilterSettings,
-                child: _filterBusy
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(_text('commonSave', 'Save')),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (configured)
+                        Expanded(
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton(
+                                onPressed: _filterBusy
+                                    ? null
+                                    : () => _editFilterLockPassword(
+                                        'changePassword',
+                                        status,
+                                      ),
+                                child: Text(
+                                  _text(
+                                    'filterLockChangePasswordAction',
+                                    'Change Password',
+                                  ),
+                                ),
+                              ),
+                              OutlinedButton(
+                                onPressed: _filterBusy
+                                    ? null
+                                    : () => _editFilterLockPassword(
+                                        'clearPassword',
+                                        status,
+                                      ),
+                                child: Text(
+                                  _text(
+                                    'filterLockDisablePasswordAction',
+                                    'Disable parental lock password',
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _filterBusy
+                                    ? null
+                                    : () => _applyFilterLockAction('lock'),
+                                child: Text(
+                                  _text('filterLockLockNowAction', 'Lock now'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _filterBusy ? null : _saveFilterSettings,
+                        child: _filterBusy
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(_text('commonSave', 'Save')),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -976,7 +1051,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     };
     final result = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => DesktopWindowAlertDialog(
         title: Text(_text(titleKey, _text('configFilters', 'Parental Lock'))),
         content: SingleChildScrollView(
           child: Column(
@@ -1184,14 +1259,14 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     }
 
     return _card('configDarkTheme', 'Theme', [
-      _anchor(
-        'theme-appearance',
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(_text('configDarkTheme', 'Theme')),
-            const SizedBox(height: 6),
-            SegmentedButton<String>(
+      _settingsGroup([
+        _anchor(
+          'theme-appearance',
+          _settingRow(
+            icon: Icons.palette_outlined,
+            title: _text('configDarkTheme', 'Theme'),
+            trailing: SegmentedButton<String>(
+              showSelectedIcon: false,
               segments: [
                 ButtonSegment(
                   value: 'light',
@@ -1211,131 +1286,167 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
                 setState(() => _settings['themeMode'] = selection.first);
               },
             ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 10),
-      _anchor(
-        'theme-language',
-        DropdownButtonFormField<String>(
-          initialValue: currentLanguage.isEmpty ? null : currentLanguage,
-          decoration: InputDecoration(
-            labelText: _text('configLanguage', 'Language'),
           ),
-          items: [
-            for (final language in languageOptions)
-              DropdownMenuItem(
-                value: language['tag'] as String,
-                child: Text(language['name'] as String),
+        ),
+        _anchor(
+          'theme-language',
+          _settingRow(
+            icon: Icons.language,
+            title: _text('configLanguage', 'Language'),
+            trailing: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: DropdownButtonFormField<String>(
+                initialValue: currentLanguage.isEmpty ? null : currentLanguage,
+                isExpanded: true,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                items: [
+                  for (final language in languageOptions)
+                    DropdownMenuItem(
+                      value: language['tag'] as String,
+                      child: Text(
+                        language['name'] as String,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _settings['languageLocale'] = value);
+                  }
+                },
               ),
-          ],
-          onChanged: (value) {
-            if (value != null) {
-              setState(() => _settings['languageLocale'] = value);
-            }
-          },
-        ),
-      ),
-      const SizedBox(height: 10),
-      _anchor(
-        'theme-display',
-        DropdownButtonFormField<int>(
-          initialValue: zoomValues.contains(selectedZoom)
-              ? selectedZoom
-              : zoomValues.first,
-          decoration: InputDecoration(
-            labelText: _text('configThemeZoom', 'Zoom'),
+            ),
           ),
-          items: [
-            for (final zoom in zoomValues)
-              DropdownMenuItem(value: zoom, child: Text('$zoom%')),
-          ],
-          onChanged: (value) {
-            if (value != null) {
-              setState(() => _settings['uiZoomPercent'] = value);
-            }
-          },
         ),
-      ),
+        _anchor(
+          'theme-display',
+          _settingRow(
+            icon: Icons.zoom_in,
+            title: _text('configThemeZoom', 'Zoom'),
+            trailing: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 110),
+              child: DropdownButtonFormField<int>(
+                initialValue: zoomValues.contains(selectedZoom)
+                    ? selectedZoom
+                    : zoomValues.first,
+                isExpanded: true,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                items: [
+                  for (final zoom in zoomValues)
+                    DropdownMenuItem(value: zoom, child: Text('$zoom%')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _settings['uiZoomPercent'] = value);
+                  }
+                },
+              ),
+            ),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 12),
       _anchor(
         'theme-catalog',
-        Column(
-          children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(_text('configPlainTextMode', 'Plain text mode')),
-              value: !(_settings['enableThumbnails'] as bool? ?? true),
-              onChanged: (value) =>
-                  setState(() => _settings['enableThumbnails'] = !value),
+        _settingsGroup([
+          _switchSettingRow(
+            icon: Icons.text_fields,
+            title: _text('configPlainTextMode', 'Plain text mode'),
+            value: !(_settings['enableThumbnails'] as bool? ?? true),
+            onChanged: (value) =>
+                setState(() => _settings['enableThumbnails'] = !value),
+          ),
+          _switchSettingRow(
+            icon: Icons.numbers,
+            title: _text(
+              'configShowBookmarkAndAccountCounts',
+              'Show Favourites and account counts',
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                _text(
-                  'configShowBookmarkAndAccountCounts',
-                  'Show Favourites and account counts',
-                ),
-              ),
-              value:
-                  _settings['showBookmarkAndAccountCounts'] as bool? ?? false,
-              onChanged: (value) => setState(() {
-                _settings['showBookmarkAndAccountCounts'] = value;
-              }),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(_text('configEnableEpg', 'Enable EPG')),
-              value: _settings['epgEnabled'] as bool? ?? false,
-              onChanged: (value) =>
-                  setState(() => _settings['epgEnabled'] = value),
-            ),
-          ],
-        ),
+            value: _settings['showBookmarkAndAccountCounts'] as bool? ?? false,
+            onChanged: (value) => setState(() {
+              _settings['showBookmarkAndAccountCounts'] = value;
+            }),
+          ),
+          _switchSettingRow(
+            icon: Icons.schedule_outlined,
+            title: _text('configEnableEpg', 'Enable EPG'),
+            value: _settings['epgEnabled'] as bool? ?? false,
+            onChanged: (value) =>
+                setState(() => _settings['epgEnabled'] = value),
+          ),
+        ]),
       ),
+      const SizedBox(height: 12),
       _anchor(
         'theme-cache',
-        TextField(
-          controller: _cacheExpiryController,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: _text(
-              'configCacheExpiresInDays',
-              'Cache Expires in days',
+        _settingsGroup([
+          _settingRow(
+            icon: Icons.cached,
+            title: _text('configCacheExpiresInDays', 'Cache Expires in days'),
+            subtitle: _text('configCacheExpiryPrompt', '').isEmpty
+                ? null
+                : _text('configCacheExpiryPrompt', ''),
+            trailing: SizedBox(
+              width: 100,
+              child: TextField(
+                controller: _cacheExpiryController,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.end,
+                style: const TextStyle(fontSize: 13),
+              ),
             ),
-            hintText: _text('configCacheExpiryPrompt', ''),
           ),
-        ),
+        ]),
       ),
       _saveActions(),
     ]);
   }
 
   Widget _backupCard() {
+    final colors = Theme.of(context).colorScheme;
     return _card('configDatabaseSyncTitle', 'Backup & Restore', [
       Text(
         _text(
           'configDatabaseSyncDescription',
           'Create or restore full UIPTV backups.',
         ),
+        style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
       ),
-      const SizedBox(height: 12),
-      if (_backupBusy) const LinearProgressIndicator(),
-      _anchor(
-        'backup-create',
-        OutlinedButton.icon(
-          onPressed: _backupBusy ? null : _createBackup,
-          icon: const Icon(Icons.upload_file),
-          label: Text(_text('configExportDatabase', 'Create Backup')),
+      const SizedBox(height: 10),
+      if (_backupBusy) ...[
+        const LinearProgressIndicator(),
+        const SizedBox(height: 10),
+      ],
+      _settingsGroup([
+        _anchor(
+          'backup-create',
+          _settingRow(
+            icon: Icons.upload_file,
+            title: _text('configExportDatabase', 'Create Backup'),
+            trailing: OutlinedButton(
+              onPressed: _backupBusy ? null : _createBackup,
+              child: Text(_text('configExportDatabase', 'Create Backup')),
+            ),
+          ),
         ),
-      ),
-      _anchor(
-        'backup-restore',
-        OutlinedButton.icon(
-          onPressed: _backupBusy ? null : _restoreBackup,
-          icon: const Icon(Icons.restore),
-          label: Text(_text('configImportDatabase', 'Restore Backup')),
+        _anchor(
+          'backup-restore',
+          _settingRow(
+            icon: Icons.restore,
+            title: _text('configImportDatabase', 'Restore Backup'),
+            trailing: OutlinedButton(
+              onPressed: _backupBusy ? null : _restoreBackup,
+              child: Text(_text('configImportDatabase', 'Restore Backup')),
+            ),
+          ),
         ),
-      ),
+      ]),
     ]);
   }
 
@@ -1383,7 +1494,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     if (file == null || !mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => DesktopWindowAlertDialog(
         title: Text(_text('commonConfirm', 'Confirm')),
         content: Text(
           _text('configRestoreBackupConfirm', 'Restore this backup?'),
@@ -1445,74 +1556,86 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     return _card('configWebServer', 'Internal Web Server', [
       _anchor(
         'server-ports',
-        Column(
-          children: [
-            TextField(
-              controller: _httpPortController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'HTTP',
-                hintText: _text('configServerPortPrompt', ''),
-              ),
+        _settingsGroup([
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _httpPortController,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      labelText: 'HTTP',
+                      labelStyle: const TextStyle(fontSize: 13),
+                      hintText: _text('configServerPortPrompt', ''),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _httpsPortController,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      labelText: 'HTTPS',
+                      labelStyle: const TextStyle(fontSize: 13),
+                      hintText: _text('configHttpsServerPortPrompt', ''),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _httpsPortController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'HTTPS',
-                hintText: _text('configHttpsServerPortPrompt', ''),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ]),
       ),
-      _anchor(
-        'server-startup',
-        Column(
-          children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                _text(
+      const SizedBox(height: 12),
+      _settingsGroup([
+        _anchor(
+          'server-startup',
+          Column(
+            children: [
+              _switchSettingRow(
+                icon: Icons.power_settings_new,
+                title: _text(
                   'configAutoRunServerOnStartup',
                   'Automatically run server on startup',
                 ),
+                value: _settings['autoRunServerOnStartup'] as bool? ?? false,
+                onChanged: (value) => setState(() {
+                  _settings['autoRunServerOnStartup'] = value;
+                }),
               ),
-              value: _settings['autoRunServerOnStartup'] as bool? ?? false,
-              onChanged: (value) => setState(() {
-                _settings['autoRunServerOnStartup'] = value;
-              }),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                _text('configEnableHttpsServer', 'Enable HTTPS server'),
+              const Divider(height: 1, indent: 14, endIndent: 14),
+              _switchSettingRow(
+                icon: Icons.https_outlined,
+                title: _text('configEnableHttpsServer', 'Enable HTTPS server'),
+                value: _settings['httpsServerEnabled'] as bool? ?? false,
+                onChanged: (value) => setState(() {
+                  _settings['httpsServerEnabled'] = value;
+                }),
               ),
-              value: _settings['httpsServerEnabled'] as bool? ?? false,
-              onChanged: (value) => setState(() {
-                _settings['httpsServerEnabled'] = value;
-              }),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-      _anchor(
-        'server-proxy',
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            _text(
+        _anchor(
+          'server-proxy',
+          _switchSettingRow(
+            icon: Icons.public,
+            title: _text(
               'configWebPlaybackProxyEnabled',
               'Enable browser stream proxy',
             ),
+            value: _settings['webPlaybackProxyEnabled'] as bool? ?? false,
+            onChanged: (value) => setState(() {
+              _settings['webPlaybackProxyEnabled'] = value;
+            }),
           ),
-          value: _settings['webPlaybackProxyEnabled'] as bool? ?? false,
-          onChanged: (value) => setState(() {
-            _settings['webPlaybackProxyEnabled'] = value;
-          }),
         ),
-      ),
+      ]),
+      const SizedBox(height: 12),
       _anchor(
         'server-status',
         FutureBuilder<Map<String, dynamic>>(
@@ -1521,14 +1644,24 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
             if (snapshot.hasError) return Text(snapshot.error.toString());
             final status = snapshot.data ?? const {};
             final running = status['running'] as bool? ?? false;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if ((status['httpUrl'] as String? ?? '').isNotEmpty)
-                  SelectableText(status['httpUrl'] as String),
-                if ((status['httpsUrl'] as String? ?? '').isNotEmpty)
-                  SelectableText(status['httpsUrl'] as String),
-                FilledButton(
+            final httpUrl = status['httpUrl'] as String? ?? '';
+            final httpsUrl = status['httpsUrl'] as String? ?? '';
+            final urls = [
+              if (httpUrl.isNotEmpty) httpUrl,
+              if (httpsUrl.isNotEmpty) httpsUrl,
+            ].join('  •  ');
+            return _settingsGroup([
+              _settingRow(
+                icon: Icons.dns_outlined,
+                iconColor: running
+                    ? Colors.green
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                title: _text(
+                  running ? 'configStopServer' : 'configStartServer',
+                  running ? 'Server running' : 'Server stopped',
+                ),
+                subtitle: urls.isEmpty ? null : urls,
+                trailing: FilledButton(
                   onPressed: _serverBusy ? null : () => _toggleServer(!running),
                   child: Text(
                     _text(
@@ -1537,8 +1670,8 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
                     ),
                   ),
                 ),
-              ],
-            );
+              ),
+            ]);
           },
         ),
       ),
@@ -1549,76 +1682,220 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   Widget _tmdbCard() {
     final tokenConfigured = _settings['tmdbTokenConfigured'] as bool? ?? false;
     return _card('configTmdbMetadata', 'TMDB Metadata', [
-      _anchor(
-        'tmdb-credentials',
-        TextField(
-          controller: _tmdbTokenController,
-          obscureText: true,
-          decoration: InputDecoration(
-            labelText: _text(
-              'configTmdbReadAccessToken',
-              'TMDB Read Access Token',
-            ),
-            hintText: tokenConfigured
-                ? '••••••••••••••'
-                : _text('configTmdbReadAccessTokenPrompt', ''),
+      _settingsGroup([
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _anchor(
+                'tmdb-credentials',
+                TextField(
+                  controller: _tmdbTokenController,
+                  obscureText: true,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: InputDecoration(
+                    labelText: _text(
+                      'configTmdbReadAccessToken',
+                      'TMDB Read Access Token',
+                    ),
+                    labelStyle: const TextStyle(fontSize: 13),
+                    hintText: tokenConfigured
+                        ? '••••••••••••••'
+                        : _text('configTmdbReadAccessTokenPrompt', ''),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              _anchor(
+                'tmdb-links',
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () =>
+                          _openTmdbUrl('https://developer.themoviedb.org/docs'),
+                      icon: const Icon(Icons.open_in_new, size: 15),
+                      label: Text(
+                        _text('configTmdbApiGuideLink', 'TMDB API Guide'),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _openTmdbUrl(
+                        'https://www.themoviedb.org/settings/api',
+                      ),
+                      icon: const Icon(Icons.open_in_new, size: 15),
+                      label: Text(
+                        _text(
+                          'configTmdbApiKeyPageLink',
+                          'Get TMDB API Key or Token',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-      ),
-      const SizedBox(height: 8),
-      _anchor(
-        'tmdb-links',
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextButton(
-              onPressed: () =>
-                  _openTmdbUrl('https://developer.themoviedb.org/docs'),
-              child: Text(_text('configTmdbApiGuideLink', 'TMDB API Guide')),
-            ),
-            TextButton(
-              onPressed: () =>
-                  _openTmdbUrl('https://www.themoviedb.org/settings/api'),
-              child: Text(
-                _text('configTmdbApiKeyPageLink', 'Get TMDB API Key or Token'),
-              ),
-            ),
-          ],
-        ),
-      ),
+      ]),
       _saveActions(),
     ]);
   }
 
   Widget _card(String titleKey, String fallback, List<Widget> children) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              _text(titleKey, fallback),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 10),
-            ...children,
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _text(titleKey, fallback),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
         ),
+        const SizedBox(height: 8),
+        ...children,
+      ],
+    );
+  }
+
+  Widget _settingsGroup(List<Widget> children) {
+    final colors = Theme.of(context).colorScheme;
+    final visible = children
+        .where((child) => child is! SizedBox)
+        .toList(growable: false);
+    return Material(
+      color: colors.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.75)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < visible.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 14, endIndent: 14),
+            visible[i],
+          ],
+        ],
       ),
     );
   }
 
+  Widget _settingRow({
+    IconData? icon,
+    Color? iconColor,
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final labelBlock = Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 17, color: iconColor ?? colors.onSurfaceVariant),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (subtitle != null && subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    SelectableText(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+        if (trailing == null) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: labelBlock,
+          );
+        }
+        final stacked = constraints.maxWidth < 540;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    labelBlock,
+                    const SizedBox(height: 8),
+                    Align(alignment: Alignment.centerRight, child: trailing),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: labelBlock),
+                    const SizedBox(width: 12),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: (constraints.maxWidth - 40) * 0.62,
+                      ),
+                      child: trailing,
+                    ),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+
+  Widget _switchSettingRow({
+    IconData? icon,
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return SwitchListTile(
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      secondary: icon != null
+          ? Icon(icon, size: 17, color: colors.onSurfaceVariant)
+          : null,
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+      ),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+
   Widget _saveActions() {
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Wrap(
-        spacing: 8,
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
           OutlinedButton(
             onPressed: _saving ? null : _restoreSettings,
             child: Text(_text('autoRestore', 'Restore')),
           ),
+          const SizedBox(width: 8),
           FilledButton(
             onPressed: _saving ? null : () => _saveSettings(),
             child: _saving

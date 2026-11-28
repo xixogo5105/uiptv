@@ -17,6 +17,27 @@ enum DesktopSettingsMenuAction {
   about,
 }
 
+const desktopSettingsMenuTranslationKeys = <String>[
+  'autoSettings',
+  'autoImportBulkAccounts',
+  'autoReloadAccountsCache',
+  'autoLogs',
+  'autoEnableParentalLockAccess',
+  'autoDisableParentalLockAccess',
+  'autoEnablePlainTextMode',
+  'autoDisablePlainTextMode',
+  'epgEnableMode',
+  'epgDisableMode',
+  'autoEnableDarkTheme',
+  'autoDisableDarkTheme',
+  'autoUseSystemTheme',
+  'autoStayOnTop',
+  'configLightweightModeSwitchTitle',
+  'autoHelp',
+  'autoCheckForUpdates2',
+  'autoAbout',
+];
+
 class DesktopSettingsMenu extends StatelessWidget {
   const DesktopSettingsMenu({
     super.key,
@@ -47,7 +68,12 @@ class DesktopSettingsMenu extends StatelessWidget {
       'dark' => 'autoUseSystemTheme',
       _ => 'autoDisableDarkTheme',
     };
-    return _text(key, 'Change theme');
+    final fallback = switch (themeMode) {
+      'light' => 'Switch to dark theme',
+      'dark' => 'Switch to system theme',
+      _ => 'Switch to light theme',
+    };
+    return _text(key, fallback);
   }
 
   Widget _entry(IconData icon, String label) {
@@ -112,7 +138,9 @@ class DesktopSettingsMenu extends StatelessWidget {
               pauseFiltering
                   ? 'autoEnableParentalLockAccess'
                   : 'autoDisableParentalLockAccess',
-              'Toggle parental lock access',
+              pauseFiltering
+                  ? 'Enable parental lock access'
+                  : 'Disable parental lock access',
             ),
           ),
         ),
@@ -124,7 +152,9 @@ class DesktopSettingsMenu extends StatelessWidget {
               thumbnailsEnabled
                   ? 'autoEnablePlainTextMode'
                   : 'autoDisablePlainTextMode',
-              'Toggle plain text mode',
+              thumbnailsEnabled
+                  ? 'Switch to plain text mode'
+                  : 'Switch to thumbnail card mode',
             ),
           ),
         ),
@@ -134,7 +164,7 @@ class DesktopSettingsMenu extends StatelessWidget {
             Icons.schedule_outlined,
             _text(
               epgEnabled ? 'epgDisableMode' : 'epgEnableMode',
-              'Toggle EPG',
+              epgEnabled ? 'Disable EPG mode' : 'Enable EPG mode',
             ),
           ),
         ),

@@ -5,16 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/uiptv_api_client.dart';
+import '../widgets/desktop_window_dialog.dart';
 
 class DesktopCacheReloadScreen extends StatefulWidget {
   const DesktopCacheReloadScreen({
     super.key,
     required this.api,
     this.initialSelectedAccountIds = const [],
+    this.showTitle = true,
   });
 
   final UiptvApiClient api;
   final List<String> initialSelectedAccountIds;
+  final bool showTitle;
 
   @override
   State<DesktopCacheReloadScreen> createState() =>
@@ -138,11 +141,13 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            _text('autoReloadAccountsCache', 'Reload Accounts Cache'),
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 10),
+          if (widget.showTitle) ...[
+            Text(
+              _text('autoReloadAccountsCache', 'Reload Accounts Cache'),
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 10),
+          ],
           _failurePolicyPicker(),
           const SizedBox(height: 10),
           Expanded(
@@ -558,8 +563,10 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
     final decision = await showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => AlertDialog(
+      builder: (context) => DesktopWindowAlertDialog(
         title: Text(_text('reloadGlobalCallFailure', 'Global Call Failure')),
+        closeLabel: _text('commonClose', 'Close'),
+        onClose: () => Navigator.pop(context, 'stopAll'),
         content: SizedBox(
           width: 520,
           child: SingleChildScrollView(child: Text(prompt)),

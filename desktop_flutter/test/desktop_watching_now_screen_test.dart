@@ -2,6 +2,7 @@ import 'package:desktop_flutter/api/uiptv_api_client.dart';
 import 'package:desktop_flutter/screens/desktop_watching_now_screen.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -19,7 +20,10 @@ void main() {
             onPlay: (entry) => played.add(entry.playbackId),
             onPlayEpisode: (episode) => played.add(episode.playbackId),
             onRemove: (_) async {},
-            loadEpisodes: (_) async => _episodes,
+            loadEpisodes: (_, onBatch) async {
+              onBatch(_episodes);
+              return _episodes;
+            },
             loadDetails: (_) async => _seriesDetails,
             onLoadMore: () {},
             loadingMore: false,
@@ -38,6 +42,11 @@ void main() {
     expect(find.text('View Episodes...'), findsOneWidget);
     expect(find.byKey(const Key('watching-mode-pill-bar')), findsOneWidget);
     expect(find.byType(SegmentedButton<String>), findsNothing);
+    final modeBarWidth = tester
+        .getRect(find.byKey(const Key('watching-mode-pill-bar')))
+        .width;
+    final searchWidth = tester.getRect(find.byType(TextField)).width;
+    expect(modeBarWidth / searchWidth, closeTo(3, 0.02));
 
     final seriesTitle = find.byKey(
       const Key('watching-entry-select-series-1-title'),
@@ -90,7 +99,10 @@ void main() {
             onPlay: (_) {},
             onPlayEpisode: (_) {},
             onRemove: (_) async {},
-            loadEpisodes: (_) async => _episodes,
+            loadEpisodes: (_, onBatch) async {
+              onBatch(_episodes);
+              return _episodes;
+            },
             loadDetails: (_) async => _seriesDetails,
             onLoadMore: () {},
             loadingMore: false,
@@ -105,6 +117,63 @@ void main() {
 
     expect(find.text('Reload from server'), findsOneWidget);
     expect(find.text('Example series plot.'), findsOneWidget);
+    final poster = tester.getRect(
+      find.byKey(const ValueKey('episode-poster-episode-1')),
+    );
+    final episodeTitle = tester.getRect(find.text('Season 1 - Episode 1'));
+    expect(poster.bottom, lessThan(episodeTitle.top));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Enter plays the selected VOD and series episode', (
+    tester,
+  ) async {
+    await _setSize(tester, const Size(1200, 850));
+    final played = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DesktopWatchingNowScreen(
+            entries: [_seriesEntry, _vodEntry],
+            translations: _translations,
+            onPlay: (entry) => played.add(entry.playbackId),
+            onPlayEpisode: (episode) => played.add(episode.playbackId),
+            onRemove: (_) async {},
+            loadEpisodes: (_, onBatch) async {
+              onBatch(_episodes);
+              return _episodes;
+            },
+            loadDetails: (_) async => _seriesDetails,
+            onLoadMore: () {},
+            loadingMore: false,
+            hasMore: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('VOD').first);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('watching-entry-select-vod-1-title')),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(played, ['vod-1']);
+
+    await tester.tap(find.text('Series').first);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('watching-entry-select-series-1-title')),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('The Beginning'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+
+    expect(played, ['vod-1', 'episode-2']);
     expect(tester.takeException(), isNull);
   });
 }
@@ -155,6 +224,16 @@ const _episodes = [
     description: 'Episode synopsis.',
     rating: '8.1',
     releaseDate: '2024-01-01',
+  ),
+  UiptvWatchingNowEpisode(
+    playbackId: 'episode-2',
+    title: 'The Journey',
+    season: '1',
+    episodeNum: '2',
+    image: '',
+    description: 'Second episode synopsis.',
+    rating: '8.2',
+    releaseDate: '2024-01-08',
   ),
 ];
 

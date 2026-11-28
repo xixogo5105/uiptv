@@ -154,7 +154,7 @@ void main() {
     () {
       expect(
         DesktopPlayerLayout.showsInlineEpg(
-          wideView: false,
+          wideView: true,
           isFullscreen: false,
           isFloating: false,
         ),
@@ -162,7 +162,7 @@ void main() {
       );
       expect(
         DesktopPlayerLayout.showsEpgControl(
-          wideView: false,
+          wideView: true,
           isFullscreen: false,
         ),
         isFalse,
@@ -173,14 +173,14 @@ void main() {
   test('wide playback uses the EPG control and no inline details', () {
     expect(
       DesktopPlayerLayout.showsInlineEpg(
-        wideView: true,
+        wideView: false,
         isFullscreen: false,
         isFloating: false,
       ),
       isFalse,
     );
     expect(
-      DesktopPlayerLayout.showsEpgControl(wideView: true, isFullscreen: false),
+      DesktopPlayerLayout.showsEpgControl(wideView: false, isFullscreen: false),
       isTrue,
     );
   });
@@ -188,14 +188,14 @@ void main() {
   test('fullscreen uses the EPG control even from narrow view', () {
     expect(
       DesktopPlayerLayout.showsInlineEpg(
-        wideView: false,
+        wideView: true,
         isFullscreen: true,
         isFloating: false,
       ),
       isFalse,
     );
     expect(
-      DesktopPlayerLayout.showsEpgControl(wideView: false, isFullscreen: true),
+      DesktopPlayerLayout.showsEpgControl(wideView: true, isFullscreen: true),
       isTrue,
     );
   });
@@ -255,43 +255,57 @@ void main() {
     expect(player.bottom, lessThanOrEqualTo(content.top));
   });
 
-  testWidgets('floating mode overlays the catalogue only when selected', (
+  testWidgets('floating mode overlays a draggable player inside the app', (
     tester,
   ) async {
     await _pumpLayout(tester, isFloating: true);
 
-    final content = tester.getRect(find.byKey(const Key('content')));
+    expect(find.byKey(const Key('content')), findsOneWidget);
+    expect(find.byKey(const Key('player')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('desktop-pip-drag-handle')),
+      findsOneWidget,
+    );
     final player = tester.getRect(find.byKey(const Key('player')));
-    expect(player.right, closeTo(1200 - 18, 1));
-    expect(player.bottom, closeTo(800 - 18, 1));
-    expect(player.overlaps(content), isTrue);
+    expect(player.width, 420);
+    expect(player.right, lessThan(1200));
+    expect(player.bottom, lessThan(800));
+    expect(
+      player.overlaps(tester.getRect(find.byKey(const Key('content')))),
+      isTrue,
+    );
   });
 
-  testWidgets('floating player can be dragged within the app window', (
+  testWidgets('floating player shrinks to fit a narrow app window', (
+    tester,
+  ) async {
+    await _pumpLayout(tester, width: 220, height: 180, isFloating: true);
+
+    final player = tester.getRect(find.byKey(const Key('player')));
+    expect(player.left, greaterThanOrEqualTo(0));
+    expect(player.top, greaterThanOrEqualTo(0));
+    expect(player.right, lessThanOrEqualTo(220));
+    expect(player.bottom, lessThanOrEqualTo(180));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('floating player can be repositioned within the app layout', (
     tester,
   ) async {
     await _pumpLayout(tester, isFloating: true);
-
-    final initialRect = tester.getRect(find.byKey(const Key('player')));
-    await tester.drag(
-      find.byKey(const ValueKey('desktop-pip-drag-handle')),
-      const Offset(-180, -120),
-    );
-    await tester.pumpAndSettle();
-
-    final movedRect = tester.getRect(find.byKey(const Key('player')));
-    expect(movedRect.left, lessThan(initialRect.left));
-    expect(movedRect.top, lessThan(initialRect.top));
+    final before = tester.getRect(find.byKey(const Key('player')));
 
     await tester.drag(
       find.byKey(const ValueKey('desktop-pip-drag-handle')),
-      const Offset(-2000, -2000),
+      const Offset(-300, -200),
     );
     await tester.pumpAndSettle();
 
-    final boundedRect = tester.getRect(find.byKey(const Key('player')));
-    expect(boundedRect.left, greaterThanOrEqualTo(0));
-    expect(boundedRect.top, greaterThanOrEqualTo(0));
+    final after = tester.getRect(find.byKey(const Key('player')));
+    expect(after.left, lessThan(before.left));
+    expect(after.top, lessThan(before.top));
+    expect(after.left, greaterThanOrEqualTo(0));
+    expect(after.top, greaterThanOrEqualTo(0));
   });
 
   testWidgets('fullscreen layout contains only the player', (tester) async {

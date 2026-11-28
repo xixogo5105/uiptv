@@ -58,22 +58,37 @@ class DesktopNavigationButton extends StatelessWidget {
           label: label,
           child: Material(
             color: selected
-                ? colorScheme.secondaryContainer
+                ? colorScheme.primaryContainer
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(iconOnly ? 12 : 20),
+            borderRadius: BorderRadius.circular(iconOnly ? 10 : 18),
             child: InkWell(
-              borderRadius: BorderRadius.circular(iconOnly ? 12 : 20),
+              borderRadius: BorderRadius.circular(iconOnly ? 10 : 18),
               onTap: onPressed,
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(iconOnly ? 12 : 20),
+                  borderRadius: BorderRadius.circular(iconOnly ? 10 : 18),
                   border: Border.all(
                     color: selected
-                        ? colorScheme.outlineVariant
+                        ? colorScheme.primary.withValues(alpha: 0.35)
                         : Colors.transparent,
                   ),
                 ),
-                child: content,
+                child: IconTheme.merge(
+                  data: IconThemeData(
+                    color: selected
+                        ? colorScheme.onPrimaryContainer
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(
+                      color: selected
+                          ? colorScheme.onPrimaryContainer
+                          : colorScheme.onSurface,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                    child: content,
+                  ),
+                ),
               ),
             ),
           ),

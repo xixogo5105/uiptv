@@ -2,22 +2,24 @@
 import 'package:flutter/material.dart';
 
 class DesktopChannelCardStyle {
-  static const selectedBackgroundColor = Color(0xFF101827);
-  static const selectedBorderColor = Color(0xFF1F2A44);
-  static const selectedForegroundColor = Color(0xFFFFFFFF);
-  static const selectedMutedForegroundColor = Color(0xB8FFFFFF);
+  static const double bookmarkTitleFontSize = 13 * 0.98;
+  static const double bookmarkSubtitleFontSize = 13 * 0.88;
 
   static Color background(ColorScheme colorScheme, {required bool selected}) =>
-      selected ? selectedBackgroundColor : colorScheme.surface;
+      selected ? colorScheme.primaryContainer : colorScheme.surface;
 
   static Color border(ColorScheme colorScheme, {required bool selected}) =>
-      selected ? selectedBorderColor : colorScheme.outlineVariant;
+      selected
+      ? colorScheme.primary.withValues(alpha: 0.55)
+      : colorScheme.outlineVariant;
 
   static Color foreground(ColorScheme colorScheme, {required bool selected}) =>
-      selected ? selectedForegroundColor : colorScheme.onSurface;
+      selected ? colorScheme.onPrimaryContainer : colorScheme.onSurface;
 
   static Color mutedForeground(
     ColorScheme colorScheme, {
     required bool selected,
-  }) => selected ? selectedMutedForegroundColor : colorScheme.onSurfaceVariant;
+  }) => selected
+      ? colorScheme.onPrimaryContainer.withValues(alpha: 0.78)
+      : colorScheme.onSurfaceVariant;
 }

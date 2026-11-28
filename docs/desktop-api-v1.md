@@ -20,6 +20,7 @@ IDs and provider playback commands are not part of the catalogue DTOs.
 | `GET /api/v1/accounts/{dbId}` | Local account row ID | Returns editable account details, including credentials, for the authenticated local desktop client only; provider tokens and Xtreme credential JSON are excluded |
 | `PUT /api/v1/accounts/{dbId}` | Local account row ID and editable account form fields | Saves through `AccountService` and returns updated details; changing the account name follows JavaFX semantics and may create a new account row |
 | `DELETE /api/v1/accounts/{dbId}` | Local account row ID | Deletes the account through `AccountService` |
+| `POST /api/v1/accounts/{dbId}/verify-mac` | `{ "macAddress": "00:11:22:33:44:55" }` | Saved Stalker Portal accounts only; performs JavaFX MAC verification and returns only the selected MAC's validity, expiry date, and status (never provider tokens) |
 | `POST /api/v1/accounts/import` | `{ "sourceType": "stalker\|xtreme\|m3u", "data": "...", "groupAccounts": true, "convertM3uToXtreme": false, "startVerificationAfterParsing": true }` | `201` with safe account summaries and optional local `verificationAccountIds`; parses through the existing Java service and does not return credentials or source URLs |
 | `GET /api/v1/translations?keys=key1,key2` | Comma-separated allowlisted message keys | JSON key/value map translated using the active Java locale; unsupported keys are rejected |
 | `GET /api/v1/about` | None | Version, runtime/platform metadata, and fixed project/help/release URLs; no secrets |

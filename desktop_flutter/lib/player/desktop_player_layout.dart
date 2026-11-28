@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 
 class DesktopPlayerLayout extends StatelessWidget {
   static const narrowLayoutBreakpoint = 900.0;
-  static const narrowControlBarWidth = 480.0;
-  static const floatingControlBarWidth = 520.0;
-  static const wideControlBarWidth = 680.0;
-  static const fullscreenControlBarWidth = 800.0;
+  static const narrowControlBarWidth = 540.0;
+  static const floatingControlBarWidth = 540.0;
+  static const wideControlBarWidth = 850.0;
+  static const fullscreenControlBarWidth = 1000.0;
 
   static double controlBarMaxWidth({
     required double playerWidth,
@@ -64,18 +64,19 @@ class DesktopPlayerLayout extends StatelessWidget {
     required bool wideView,
     required bool isFullscreen,
     required bool isFloating,
-  }) => !wideView && !isFullscreen && !isFloating;
+  }) => wideView && !isFullscreen && !isFloating;
 
   static bool showsEpgControl({
     required bool wideView,
     required bool isFullscreen,
     bool isFloating = false,
-  }) => isFullscreen || (wideView && !isFloating);
+  }) => !isFloating && (!wideView || isFullscreen);
 
   const DesktopPlayerLayout({
     super.key,
     required this.content,
     required this.player,
+    this.playerFooter,
     required this.showPlayer,
     required this.isFullscreen,
     required this.isFloating,
@@ -84,6 +85,7 @@ class DesktopPlayerLayout extends StatelessWidget {
 
   final Widget content;
   final Widget player;
+  final Widget? playerFooter;
   final bool showPlayer;
   final bool isFullscreen;
   final bool isFloating;
@@ -146,10 +148,22 @@ class DesktopPlayerLayout extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 10, 10),
                 child: wideView
-                    ? Align(
-                        alignment: Alignment.topCenter,
-                        child: AspectRatio(aspectRatio: 16 / 9, child: player),
-                      )
+                    ? (playerFooter == null
+                          ? Align(
+                              alignment: Alignment.topCenter,
+                              child: AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: player,
+                              ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AspectRatio(aspectRatio: 16 / 9, child: player),
+                                const SizedBox(height: 8),
+                                Expanded(child: playerFooter!),
+                              ],
+                            ))
                     : player,
               ),
             ),
@@ -181,10 +195,14 @@ class _DesktopFloatingPlayerLayoutState
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final pipWidth = (constraints.maxWidth - 36)
-          .clamp(200.0, 420.0)
-          .toDouble();
-      final pipHeight = pipWidth * 9 / 16 + 50;
+      // Keep the floating player inside its app window, including on narrow
+      // windows where a hard 200 px minimum would extend beyond the parent.
+      final pipWidth = math.min(
+        420.0,
+        math.max(0.0, constraints.maxWidth - 36),
+      );
+      final desiredHeight = pipWidth * 9 / 16 + 50;
+      final pipHeight = math.min(desiredHeight, constraints.maxHeight);
       final maxLeft = math.max(0.0, constraints.maxWidth - pipWidth);
       final maxTop = math.max(0.0, constraints.maxHeight - pipHeight);
       final left = (_position?.dx ?? math.max(0.0, maxLeft - 18))
@@ -207,50 +225,54 @@ class _DesktopFloatingPlayerLayoutState
             top: top,
             width: pipWidth,
             height: pipHeight,
-            child: Stack(
-              children: [
-                Positioned.fill(child: widget.player),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: 24,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.move,
-                    child: GestureDetector(
-                      key: const ValueKey('desktop-pip-drag-handle'),
-                      behavior: HitTestBehavior.opaque,
-                      onPanUpdate: (details) {
-                        setState(() {
-                          _position = Offset(
-                            ((_position?.dx ?? left) + details.delta.dx)
-                                .clamp(0.0, maxLeft)
-                                .toDouble(),
-                            ((_position?.dy ?? top) + details.delta.dy)
-                                .clamp(0.0, maxTop)
-                                .toDouble(),
-                          );
-                        });
-                      },
-                      child: Center(
-                        child: Container(
-                          width: 58,
-                          height: 16,
-                          decoration: BoxDecoration(
-                            color: const Color(0x66000000),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.drag_handle,
-                            color: Colors.white70,
-                            size: 15,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  Positioned.fill(child: widget.player),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: math.min(24.0, pipHeight),
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.move,
+                      child: GestureDetector(
+                        key: const ValueKey('desktop-pip-drag-handle'),
+                        behavior: HitTestBehavior.opaque,
+                        onPanUpdate: (details) {
+                          setState(() {
+                            _position = Offset(
+                              ((_position?.dx ?? left) + details.delta.dx)
+                                  .clamp(0.0, maxLeft)
+                                  .toDouble(),
+                              ((_position?.dy ?? top) + details.delta.dy)
+                                  .clamp(0.0, maxTop)
+                                  .toDouble(),
+                            );
+                          });
+                        },
+                        child: Center(
+                          child: Container(
+                            width: 58,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              color: const Color(0x66000000),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.drag_handle,
+                              color: Colors.white70,
+                              size: 15,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

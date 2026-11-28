@@ -43,6 +43,37 @@ void main() {
     expect(result['apiVersion'], 'v1');
   });
 
+  test('Stalker MAC verification posts one MAC to its account route', () async {
+    final client = UiptvApiClient(
+      baseUrl: 'http://127.0.0.1:8888',
+      bearerToken: 'test-token',
+      httpClient: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/accounts/local-row/verify-mac');
+        expect(request.headers['authorization'], 'Bearer test-token');
+        expect(jsonDecode(request.body), {'macAddress': '00:11:22:33:44:55'});
+        return http.Response(
+          jsonEncode({
+            'macAddress': '00:11:22:33:44:55',
+            'valid': true,
+            'expiryDate': '2027-04-14',
+            'status': 'Active',
+          }),
+          200,
+        );
+      }),
+    );
+
+    final result = await client.verifyAccountMacAddress(
+      accountId: 'local-row',
+      macAddress: '00:11:22:33:44:55',
+    );
+
+    expect(result['valid'], isTrue);
+    expect(result['expiryDate'], '2027-04-14');
+    expect(result['status'], 'Active');
+  });
+
   test('player guide uses local channel identifiers and bearer auth', () async {
     final client = UiptvApiClient(
       baseUrl: 'http://127.0.0.1:8888',
@@ -1056,7 +1087,11 @@ void main() {
         }),
       );
 
-      final episodes = await client.watchingNowEpisodes('series-reference');
+      final batches = <List<UiptvWatchingNowEpisode>>[];
+      final episodes = await client.watchingNowEpisodes(
+        'series-reference',
+        onBatch: batches.add,
+      );
 
       expect(episodes, hasLength(2));
       expect(episodes.map((episode) => episode.playbackId), [
@@ -1064,6 +1099,7 @@ void main() {
         'episode-two',
       ]);
       expect(episodes.last.season, '2');
+      expect(batches.map((batch) => batch.length), [1, 1]);
     },
   );
 

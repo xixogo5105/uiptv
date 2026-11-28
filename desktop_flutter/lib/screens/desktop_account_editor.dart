@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/uiptv_api_client.dart';
+import '../widgets/desktop_window_dialog.dart';
 
 class DesktopAccountEditor extends StatefulWidget {
   const DesktopAccountEditor({
@@ -13,6 +14,7 @@ class DesktopAccountEditor extends StatefulWidget {
     required this.onSaved,
     required this.onCancel,
     this.accountId,
+    this.onAccountDeleted,
   });
 
   final UiptvApiClient api;
@@ -20,6 +22,7 @@ class DesktopAccountEditor extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onSaved;
   final VoidCallback onCancel;
   final String? accountId;
+  final VoidCallback? onAccountDeleted;
 
   @override
   State<DesktopAccountEditor> createState() => _DesktopAccountEditorState();
@@ -56,6 +59,8 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
 
   bool _loading = false;
   bool _saving = false;
+  bool _verifyingMacs = false;
+  bool _stopMacVerification = false;
   bool _pinToTop = false;
   bool _cacheEnabled = true;
   bool _resolveRedirects = false;
@@ -279,6 +284,7 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
       children: [
         Expanded(
           child: DropdownButtonFormField<String>(
+            isExpanded: true,
             key: ValueKey(
               'mac-address-${selected ?? 'none'}-${addresses.length}',
             ),
@@ -312,8 +318,470 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
           onPressed: _saving ? null : _manageMacAddresses,
           child: Text(_tr('autoManage', 'Manage')),
         ),
+        if (!_isCreating && _type == 'STALKER_PORTAL') ...[
+          const SizedBox(width: 4),
+          TextButton(
+            key: const ValueKey('verify-mac-addresses'),
+            onPressed: _verifyingMacs ? null : _verifyMacAddresses,
+            child: Text(_tr('autoVerify', 'Verify')),
+          ),
+        ],
       ],
     );
+  }
+
+  Future<void> _verifyMacAddresses() async {
+    if (_isCreating || _type != 'STALKER_PORTAL') return;
+    final addresses = _macAddresses();
+    if (addresses.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _tr('autoNoMACAddressesToVerify', 'No MAC addresses to verify'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final results = <Map<String, dynamic>>[];
+    String? currentAddress;
+    String? failure;
+    var started = false;
+    var verificationFinished = false;
+    setState(() {
+      _verifyingMacs = true;
+      _stopMacVerification = false;
+    });
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            if (!started) {
+              started = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _runMacVerification(
+                  addresses,
+                  (address) {
+                    if (!dialogContext.mounted) return;
+                    setDialogState(() {
+                      currentAddress = address;
+                      if (address == null) verificationFinished = true;
+                    });
+                  },
+                  (result) {
+                    if (dialogContext.mounted) {
+                      setDialogState(() => results.add(result));
+                    }
+                  },
+                  (error) {
+                    if (dialogContext.mounted) {
+                      setDialogState(() => failure = error);
+                    }
+                  },
+                );
+              });
+            }
+            final invalid = results.where((result) => result['valid'] != true);
+            final completed = verificationFinished;
+            final allInvalid =
+                completed &&
+                !_stopMacVerification &&
+                results.length == addresses.length &&
+                results.isNotEmpty &&
+                invalid.length == results.length;
+            return DesktopWindowAlertDialog(
+              title: Text(_tr('autoVerify', 'Verify MAC addresses')),
+              closeLabel: _tr('commonClose', 'Close'),
+              closeKey: const ValueKey('verify-mac-dialog-close'),
+              onClose: () {
+                _stopMacVerification = true;
+                Navigator.of(dialogContext).pop();
+              },
+              content: SizedBox(
+                width: math.min(540.0, MediaQuery.sizeOf(context).width - 48),
+                height: math.min(
+                  420.0,
+                  MediaQuery.sizeOf(context).height * .55,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (currentAddress != null)
+                      LinearProgressIndicator(
+                        value: addresses.isEmpty
+                            ? null
+                            : results.length / addresses.length,
+                      ),
+                    if (currentAddress != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '${currentAddress!} (${results.length + 1}/${addresses.length})',
+                      ),
+                    ],
+                    if (failure != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          failure!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    if (completed && results.isNotEmpty && invalid.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          _tr(
+                            'autoAllMACAddressesAreValid',
+                            'All MAC addresses are valid',
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: results.length,
+                        itemBuilder: (context, index) =>
+                            _verificationResultCard(
+                              results[index],
+                              onSetDefault: () => _setVerificationDefault(
+                                results[index]['macAddress'] as String,
+                                setDialogState,
+                              ),
+                              onDelete: () => _deleteVerificationMac(
+                                results[index]['macAddress'] as String,
+                                results,
+                                setDialogState,
+                              ),
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                if (!completed)
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _stopMacVerification = true);
+                      setDialogState(() {});
+                    },
+                    child: Text(_tr('autoStop', 'Stop')),
+                  )
+                else if (allInvalid)
+                  TextButton(
+                    onPressed: () => _deleteAccountAfterVerification(context),
+                    child: Text(_tr('autoDeleteAccount', 'Delete Account')),
+                  )
+                else if (invalid.isNotEmpty)
+                  TextButton(
+                    onPressed: () =>
+                        _removeInvalidMacAddresses(results, setDialogState),
+                    child: Text(_tr('autoRemove', 'Remove invalid MACs')),
+                  ),
+                if (completed)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: Text(_tr('autoClose', 'Close')),
+                  ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _verifyingMacs = false);
+    }
+  }
+
+  Future<void> _runMacVerification(
+    List<String> addresses,
+    ValueChanged<String?> onCurrentAddress,
+    ValueChanged<Map<String, dynamic>> onResult,
+    ValueChanged<String> onFailure,
+  ) async {
+    for (var index = 0; index < addresses.length; index++) {
+      if (_stopMacVerification || !mounted) break;
+      final address = addresses[index];
+      onCurrentAddress(address);
+      try {
+        final result = await widget.api.verifyAccountMacAddress(
+          accountId: widget.accountId!,
+          macAddress: address,
+        );
+        onResult(result);
+      } catch (error) {
+        onFailure(error.toString());
+        break;
+      }
+      if (index < addresses.length - 1 && !_stopMacVerification) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+    onCurrentAddress(null);
+  }
+
+  Widget _verificationResultCard(
+    Map<String, dynamic> result, {
+    required VoidCallback onSetDefault,
+    required VoidCallback onDelete,
+  }) {
+    final valid = result['valid'] == true;
+    final address = result['macAddress'] as String? ?? '';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    address,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Text(
+                  _tr(
+                    valid ? 'manageResultValid' : 'manageResultInvalid',
+                    valid ? 'Valid' : 'Invalid',
+                  ),
+                  style: TextStyle(
+                    color: valid
+                        ? Colors.green
+                        : Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              '${_tr('manageAccountInfoExpireDate', 'Expiry')}: ${result['expiryDate'] ?? 'Unknown'}',
+            ),
+            Text(
+              '${_tr('manageAccountInfoStatus', 'Status')}: ${result['status'] ?? 'unknown'}',
+            ),
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton(
+                  onPressed: onSetDefault,
+                  child: Text(_tr('autoSetAsDefault', 'Set default')),
+                ),
+                TextButton(
+                  onPressed: onDelete,
+                  child: Text(_tr('autoRemove', 'Delete')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setVerificationDefault(
+    String address,
+    StateSetter setDialogState,
+  ) async {
+    final oldAddress = _selectedMacAddress;
+    setState(() {
+      _selectedMacAddress = address;
+      _controllers['macAddress']!.text = address;
+    });
+    try {
+      await _saveQuietly();
+      setDialogState(() {});
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _selectedMacAddress = oldAddress;
+          _controllers['macAddress']!.text = oldAddress ?? '';
+        });
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _deleteVerificationMac(
+    String address,
+    List<Map<String, dynamic>> results,
+    StateSetter setDialogState,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => DesktopWindowAlertDialog(
+        content: Text(
+          _tr(
+            'macHoverConfirmDelete',
+            'Delete MAC address {0}?',
+          ).replaceAll('{0}', address),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_tr('autoCancel', 'Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_tr('autoRemove', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final previousList = _controllers['macAddressList']!.text;
+    final previousAddress = _selectedMacAddress;
+    final previousPrimary = _controllers['macAddress']!.text;
+    final addresses = _macAddresses()
+        .where((mac) => mac.toLowerCase() != address.toLowerCase())
+        .toList();
+    setState(() {
+      _controllers['macAddressList']!.text = addresses.join(', ');
+      if (_selectedMacAddress?.toLowerCase() == address.toLowerCase()) {
+        _selectedMacAddress = addresses.isEmpty ? null : addresses.first;
+        _controllers['macAddress']!.text = _selectedMacAddress ?? '';
+      }
+      _stopMacVerification = true;
+    });
+    try {
+      await _saveQuietly();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _controllers['macAddressList']!.text = previousList;
+          _selectedMacAddress = previousAddress;
+          _controllers['macAddress']!.text = previousPrimary;
+          _stopMacVerification = false;
+        });
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+      return;
+    }
+    results.removeWhere((result) => result['macAddress'] == address);
+    setDialogState(() {});
+  }
+
+  Future<void> _removeInvalidMacAddresses(
+    List<Map<String, dynamic>> results,
+    StateSetter setDialogState,
+  ) async {
+    final invalid = results
+        .where((result) => result['valid'] != true)
+        .map((result) => (result['macAddress'] as String).toLowerCase())
+        .toSet();
+    if (invalid.isEmpty) return;
+    final invalidText = results
+        .where((result) => result['valid'] != true)
+        .map((result) => result['macAddress'])
+        .join(', ');
+    final prompt = _tr(
+      'manageFoundInvalidMacAddresses',
+      'Found invalid MAC addresses: {0}',
+    ).replaceAll('{0}', invalidText);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => DesktopWindowAlertDialog(
+        content: Text(
+          '$prompt\n\n${_tr('manageDeleteInvalidMacAddressesQuestion', 'Remove invalid MAC addresses?')}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_tr('autoCancel', 'Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_tr('autoRemove', 'Remove')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final previousList = _controllers['macAddressList']!.text;
+    final previousAddress = _selectedMacAddress;
+    final previousPrimary = _controllers['macAddress']!.text;
+    final addresses = _macAddresses()
+        .where((mac) => !invalid.contains(mac.toLowerCase()))
+        .toList();
+    setState(() {
+      _controllers['macAddressList']!.text = addresses.join(', ');
+      if (_selectedMacAddress != null &&
+          invalid.contains(_selectedMacAddress!.toLowerCase())) {
+        _selectedMacAddress = addresses.isEmpty ? null : addresses.first;
+        _controllers['macAddress']!.text = _selectedMacAddress ?? '';
+      }
+    });
+    try {
+      await _saveQuietly();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _controllers['macAddressList']!.text = previousList;
+          _selectedMacAddress = previousAddress;
+          _controllers['macAddress']!.text = previousPrimary;
+        });
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+      return;
+    }
+    results.removeWhere(
+      (result) =>
+          invalid.contains((result['macAddress'] as String).toLowerCase()),
+    );
+    setDialogState(() {});
+  }
+
+  Future<void> _deleteAccountAfterVerification(
+    BuildContext dialogContext,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => DesktopWindowAlertDialog(
+        content: Text(
+          _tr(
+            'manageNoValidMacAddressesFoundDeleteAccount',
+            'No valid MAC addresses were found. Delete this account?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_tr('autoCancel', 'Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_tr('autoDeleteAccount', 'Delete Account')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || widget.accountId == null) return;
+    try {
+      await widget.api.deleteAccount(widget.accountId!);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+      return;
+    }
+    if (!dialogContext.mounted) return;
+    Navigator.pop(dialogContext);
+    widget.onAccountDeleted?.call();
+  }
+
+  Future<void> _saveQuietly() async {
+    if (_isCreating) return;
+    await widget.api.updateAccount(widget.accountId!, _accountPayload());
   }
 
   Future<void> _manageMacAddresses() async {
@@ -323,8 +791,10 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => DesktopWindowAlertDialog(
           title: Text(_tr('autoManageMACAddresses', 'Manage MAC addresses')),
+          closeLabel: _tr('commonClose', 'Close'),
+          closeKey: const ValueKey('manage-macs-dialog-close'),
           content: SizedBox(
             width: math.min(500.0, MediaQuery.sizeOf(context).width - 48),
             child: Column(
@@ -463,7 +933,7 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
                 child: Row(
                   children: [
                     Expanded(
@@ -471,33 +941,25 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
                         _isCreating
                             ? _tr('autoNewAccount', 'New Account')
                             : _tr('autoEditManageAccount', 'Account'),
-                        style: Theme.of(context).textTheme.titleMedium,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
-                    FilledButton.tonalIcon(
+                    FilledButton.icon(
                       onPressed: _saving ? null : _save,
                       icon: _saving
                           ? const SizedBox.square(
                               dimension: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.save_outlined, size: 18),
+                          : const Icon(Icons.save_outlined, size: 17),
                       label: Text(_tr('commonSave', 'Save')),
                     ),
+                    const SizedBox(width: 6),
                     IconButton(
                       tooltip: _tr('commonClose', 'Close'),
                       onPressed: widget.onCancel,
-                      icon: const Icon(Icons.close),
-                      style: IconButton.styleFrom(
-                        foregroundColor: Theme.of(context)
-                            .colorScheme
-                            .onSurface,
-                        backgroundColor: Theme.of(context).colorScheme.surface,
-                        side: BorderSide(
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                        shape: const CircleBorder(),
-                      ),
+                      icon: const Icon(Icons.close, size: 18),
                     ),
                   ],
                 ),

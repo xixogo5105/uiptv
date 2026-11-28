@@ -8,6 +8,7 @@ import 'app/uiptv_desktop_app.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
+  MediaKit.ensureInitialized();
   windowManager.waitUntilReadyToShow(
     const WindowOptions(
       size: Size(1440, 900),
@@ -21,6 +22,5 @@ Future<void> main() async {
       await windowManager.focus();
     },
   );
-  MediaKit.ensureInitialized();
   runApp(const UiptvDesktopApp());
 }

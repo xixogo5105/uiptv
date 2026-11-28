@@ -86,116 +86,163 @@ class _BulkAccountImportScreenState extends State<BulkAccountImportScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minHeight: (constraints.maxHeight - 24).clamp(0, double.infinity),
+            minHeight: (constraints.maxHeight - 32).clamp(0, double.infinity),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                labels['bulkImportSourceType'] ?? 'Source type',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(labels['bulkImportSourceDescription'] ?? ''),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: 'stalker',
-                    label: Text('Stalker Portal'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        labels['bulkImportSourceType'] ?? 'Source type',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        labels['bulkImportSourceDescription'] ?? '',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'stalker',
+                            label: Text('Stalker Portal'),
+                          ),
+                          ButtonSegment(value: 'xtreme', label: Text('Xtreme')),
+                          ButtonSegment(
+                            value: 'm3u',
+                            label: Text('M3U Playlists'),
+                          ),
+                        ],
+                        selected: {_sourceType},
+                        onSelectionChanged: (selection) {
+                          setState(() => _sourceType = selection.first);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      if (showGroup)
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(labels[groupLabel] ?? ''),
+                          value: _groupAccounts,
+                          onChanged: (value) =>
+                              setState(() => _groupAccounts = value),
+                        ),
+                      if (_sourceType == 'm3u')
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            labels['autoWherePossibleConvertM3UToXtreme'] ?? '',
+                          ),
+                          value: _convertM3uToXtreme,
+                          onChanged: (value) => setState(() {
+                            _convertM3uToXtreme = value;
+                          }),
+                        ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          labels['autoStartVerificationAfterParsing'] ??
+                              'Start verification after parsing',
+                        ),
+                        value: _startVerificationAfterParsing,
+                        onChanged: (value) => setState(() {
+                          _startVerificationAfterParsing = value;
+                        }),
+                      ),
+                    ],
                   ),
-                  ButtonSegment(value: 'xtreme', label: Text('Xtreme')),
-                  ButtonSegment(value: 'm3u', label: Text('M3U Playlists')),
-                ],
-                selected: {_sourceType},
-                onSelectionChanged: (selection) {
-                  setState(() => _sourceType = selection.first);
-                },
+                ),
               ),
               const SizedBox(height: 12),
-              if (showGroup)
-                SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  title: Text(labels[groupLabel] ?? ''),
-                  value: _groupAccounts,
-                  onChanged: (value) => setState(() => _groupAccounts = value),
-                ),
-              if (_sourceType == 'm3u')
-                SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  title: Text(
-                    labels['autoWherePossibleConvertM3UToXtreme'] ?? '',
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        labels['bulkImportDataTitle'] ?? 'Bulk account data',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        labels['bulkImportDataDescription'] ?? '',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: constraints.maxHeight
+                            .clamp(360, 680)
+                            .toDouble(),
+                        child: TextField(
+                          controller: _dataController,
+                          expands: true,
+                          minLines: null,
+                          maxLines: null,
+                          textAlignVertical: TextAlignVertical.top,
+                          decoration: InputDecoration(
+                            hintText: labels['parseMultipleAccountsInputHint'],
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          OutlinedButton(
+                            onPressed: _importing
+                                ? null
+                                : () {
+                                    _dataController.clear();
+                                    setState(() {
+                                      _sourceType = 'stalker';
+                                      _groupAccounts = true;
+                                      _convertM3uToXtreme = true;
+                                      _startVerificationAfterParsing = true;
+                                    });
+                                  },
+                            child: Text(labels['autoClear'] ?? 'Clear'),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            onPressed: _importing
+                                ? null
+                                : () => _import(labels),
+                            child: _importing
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    labels['parseAndSave'] ?? 'Import Accounts',
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  value: _convertM3uToXtreme,
-                  onChanged: (value) => setState(() {
-                    _convertM3uToXtreme = value;
-                  }),
                 ),
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                title: Text(
-                  labels['autoStartVerificationAfterParsing'] ??
-                      'Start verification after parsing',
-                ),
-                value: _startVerificationAfterParsing,
-                onChanged: (value) => setState(() {
-                  _startVerificationAfterParsing = value;
-                }),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                labels['bulkImportDataTitle'] ?? 'Bulk account data',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(labels['bulkImportDataDescription'] ?? ''),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: constraints.maxHeight.clamp(420, 760).toDouble(),
-                child: TextField(
-                  controller: _dataController,
-                  expands: true,
-                  minLines: null,
-                  maxLines: null,
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: InputDecoration(
-                    hintText: labels['parseMultipleAccountsInputHint'],
-                    alignLabelWithHint: true,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  FilledButton(
-                    onPressed: _importing ? null : () => _import(labels),
-                    child: _importing
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(labels['parseAndSave'] ?? 'Import Accounts'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _importing
-                        ? null
-                        : () {
-                            _dataController.clear();
-                            setState(() {
-                              _sourceType = 'stalker';
-                              _groupAccounts = true;
-                              _convertM3uToXtreme = true;
-                              _startVerificationAfterParsing = true;
-                            });
-                          },
-                    child: Text(labels['autoClear'] ?? 'Clear'),
-                  ),
-                ],
               ),
             ],
           ),

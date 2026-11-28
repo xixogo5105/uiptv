@@ -2,30 +2,37 @@
 import 'package:flutter/material.dart';
 
 import '../api/uiptv_api_client.dart';
+import '../widgets/desktop_ellipsis_button_style.dart';
 
 class DesktopAccountCard extends StatefulWidget {
   const DesktopAccountCard({
     super.key,
     required this.account,
     required this.selected,
+    this.focused = false,
     required this.onTap,
     this.onDoubleTap,
     required this.onMenuSelected,
+    this.onMenuOpened,
     required this.menuItems,
     required this.categoriesLabel,
     required this.channelsLabel,
     required this.manageLabel,
+    this.plainText = false,
   });
 
   final UiptvAccountSummary account;
   final bool selected;
+  final bool focused;
   final VoidCallback onTap;
   final VoidCallback? onDoubleTap;
   final ValueChanged<String> onMenuSelected;
+  final VoidCallback? onMenuOpened;
   final List<PopupMenuEntry<String>> menuItems;
   final String categoriesLabel;
   final String channelsLabel;
   final String manageLabel;
+  final bool plainText;
 
   @override
   State<DesktopAccountCard> createState() => _DesktopAccountCardState();
@@ -52,7 +59,7 @@ class _DesktopAccountCardState extends State<DesktopAccountCard> {
           : account.channelCountDisplay;
       metrics.add('$count ${widget.channelsLabel}');
     }
-    final borderColor = widget.selected
+    final borderColor = widget.selected || widget.focused
         ? colorScheme.primary.withValues(alpha: 0.62)
         : colorScheme.outlineVariant.withValues(alpha: 0.55);
 
@@ -61,9 +68,7 @@ class _DesktopAccountCardState extends State<DesktopAccountCard> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Card(
-        color: widget.selected
-            ? colorScheme.secondaryContainer.withValues(alpha: 0.88)
-            : null,
+        color: widget.selected ? colorScheme.primaryContainer : null,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: borderColor),
@@ -98,7 +103,7 @@ class _DesktopAccountCardState extends State<DesktopAccountCard> {
                     Expanded(
                       child: Text(
                         account.accountName,
-                        maxLines: 2,
+                        maxLines: widget.plainText ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 14,
@@ -121,7 +126,12 @@ class _DesktopAccountCardState extends State<DesktopAccountCard> {
                             tooltip: widget.manageLabel,
                             padding: EdgeInsets.zero,
                             iconSize: 20,
+                            style: desktopEllipsisButtonStyle(
+                              context,
+                              diameter: 28,
+                            ),
                             icon: const Icon(Icons.more_horiz),
+                            onOpened: widget.onMenuOpened,
                             onSelected: widget.onMenuSelected,
                             itemBuilder: (_) => widget.menuItems,
                           ),
@@ -130,9 +140,10 @@ class _DesktopAccountCardState extends State<DesktopAccountCard> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 7),
-                _buildTypeAndExpiry(account, colorScheme),
-                if (metrics.isNotEmpty) ...[
+                if (!widget.plainText) const SizedBox(height: 7),
+                if (!widget.plainText)
+                  _buildTypeAndExpiry(account, colorScheme),
+                if (!widget.plainText && metrics.isNotEmpty) ...[
                   const SizedBox(height: 7),
                   Text(
                     metrics.join(' / '),

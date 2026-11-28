@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/uiptv_api_client.dart';
+import '../widgets/desktop_window_dialog.dart';
 
 class DesktopLogsScreen extends StatefulWidget {
   const DesktopLogsScreen({super.key, required this.api});
@@ -92,53 +93,63 @@ class _DesktopLogsScreenState extends State<DesktopLogsScreen> {
         }
         final labels = snapshot.data ?? const {};
         return Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                labels['autoUiptvLogs'] ?? 'UIPTV Logs',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              Row(
                 children: [
-                  OutlinedButton(
-                    onPressed: () => Clipboard.setData(
-                      ClipboardData(text: _lines.join('\n')),
-                    ),
-                    child: Text(labels['autoCopy'] ?? 'Copy'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _clear,
-                    child: Text(labels['autoClear'] ?? 'Clear'),
-                  ),
-                  FilledButton.tonal(
-                    onPressed: () {
-                      setState(() => _webLogs = !_webLogs);
-                      _reload();
-                    },
+                  Expanded(
                     child: Text(
-                      _webLogs
-                          ? labels['autoUiptvLogs'] ?? 'UIPTV Logs'
-                          : labels['autoWebLogs'] ?? 'Web Logs',
+                      labels['autoUiptvLogs'] ?? 'UIPTV Logs',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  FilledButton(
-                    onPressed: () => _detach(labels),
-                    child: Text(labels['autoDetach'] ?? 'Detach'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(text: _lines.join('\n')),
+                        ),
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: Text(labels['autoCopy'] ?? 'Copy'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _clear,
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                        label: Text(labels['autoClear'] ?? 'Clear'),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: () {
+                          setState(() => _webLogs = !_webLogs);
+                          _reload();
+                        },
+                        child: Text(
+                          _webLogs
+                              ? labels['autoUiptvLogs'] ?? 'UIPTV Logs'
+                              : labels['autoWebLogs'] ?? 'Web Logs',
+                        ),
+                      ),
+                      FilledButton(
+                        onPressed: () => _detach(labels),
+                        child: Text(labels['autoDetach'] ?? 'Detach'),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Expanded(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Theme.of(context).dividerColor),
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
                   ),
                   child: _logContent(),
                 ),
@@ -188,7 +199,7 @@ class _DesktopLogsScreenState extends State<DesktopLogsScreen> {
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => DesktopWindowAlertDialog(
         title: Text(
           labels['autoLogsDetachedInASeparateWindow'] ??
               'Logs detached in a separate window.',

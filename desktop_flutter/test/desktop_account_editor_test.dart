@@ -53,6 +53,7 @@ void main() {
     );
 
     expect(find.text('Account name'), findsOneWidget);
+    expect(find.byKey(const ValueKey('verify-mac-addresses')), findsNothing);
     expect(
       tester.getCenter(find.byTooltip('Close')).dx,
       greaterThan(tester.getCenter(find.text('Save')).dx),
@@ -75,6 +76,115 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(savedAccount['dbId'], 'created-row');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('changing the managed account reloads its details', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(760, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final loadedAccountIds = <String>[];
+    var macVerificationRequested = false;
+    final api = UiptvApiClient(
+      baseUrl: 'http://127.0.0.1:8888',
+      bearerToken: 'test-token',
+      httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/verify-mac')) {
+          macVerificationRequested = true;
+          expect(request.method, 'POST');
+          expect(jsonDecode(request.body), {'macAddress': '00:11:22:33:44:55'});
+          return http.Response(
+            jsonEncode({
+              'macAddress': '00:11:22:33:44:55',
+              'valid': true,
+              'expiryDate': '2027-04-14',
+              'status': 'active',
+            }),
+            200,
+          );
+        }
+        final accountId = request.url.path.split('/').last;
+        loadedAccountIds.add(accountId);
+        return http.Response(
+          jsonEncode({
+            'dbId': accountId,
+            'accountName': 'Account $accountId',
+            'type': 'STALKER_PORTAL',
+            'url': 'https://$accountId.example/portal',
+            'macAddress': '00:11:22:33:44:55',
+            'macAddressList': '00:11:22:33:44:55',
+          }),
+          200,
+        );
+      }),
+    );
+    var selectedAccountId = 'first';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                Expanded(
+                  child: DesktopAccountEditor(
+                    key: ValueKey(selectedAccountId),
+                    api: api,
+                    translations: const {},
+                    accountId: selectedAccountId,
+                    onSaved: (_) {},
+                    onCancel: () {},
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    selectedAccountId = 'second';
+                  }),
+                  child: const Text('Select second account'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('account-accountName')),
+          )
+          .controller
+          ?.text,
+      'Account first',
+    );
+    expect(find.byKey(const ValueKey('verify-mac-addresses')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('verify-mac-addresses')));
+    await tester.pumpAndSettle();
+    expect(macVerificationRequested, isTrue);
+    expect(find.text('Valid'), findsOneWidget);
+    expect(find.textContaining('2027-04-14'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Select second account'));
+    await tester.pumpAndSettle();
+
+    expect(loadedAccountIds, ['first', 'second']);
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const ValueKey('account-accountName')),
+          )
+          .controller
+          ?.text,
+      'Account second',
+    );
     expect(tester.takeException(), isNull);
   });
 }

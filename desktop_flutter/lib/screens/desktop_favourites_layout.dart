@@ -6,19 +6,15 @@ import 'desktop_responsive_card_grid.dart';
 import 'desktop_pill_bar.dart';
 
 ButtonStyle desktopBookmarkToolbarButtonStyle(BuildContext context) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
+  final colorScheme = Theme.of(context).colorScheme;
   return OutlinedButton.styleFrom(
-    backgroundColor: dark
-        ? const Color(0xFF252525)
-        : Colors.white.withValues(alpha: 0.78),
-    foregroundColor: dark ? const Color(0xFFF2F2F2) : const Color(0xFF111318),
-    side: BorderSide(
-      color: dark ? const Color(0xFF3D3D3D) : const Color(0x1F0F172A),
-    ),
-    minimumSize: const Size(0, 42),
+    backgroundColor: colorScheme.surfaceContainerLow,
+    foregroundColor: colorScheme.onSurface,
+    side: BorderSide(color: colorScheme.outlineVariant),
+    minimumSize: const Size(0, 38),
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
     textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
   );
 }
 
@@ -53,14 +49,17 @@ class DesktopBookmarkCategorySelector extends StatelessWidget {
 
 SliverGridDelegate desktopBookmarkGridDelegate({
   required double availableWidth,
+  bool plainText = false,
 }) {
   return desktopResponsiveCardGridDelegate(
     availableWidth: availableWidth,
     minCardWidth: 255,
     maxCardWidth: 345,
-    cardHeight: 108,
+    cardHeight: plainText ? 46 : 108,
     horizontalPadding: 28,
-    horizontalGap: 12,
-    verticalGap: 12,
+    horizontalGap: 16,
+    verticalGap: plainText ? 6 : 12,
+    minimumColumnCount: 1,
+    maximumColumnCount: 6,
   );
 }
