@@ -128,7 +128,7 @@ class _DesktopAccountCardState extends State<DesktopAccountCard> {
                             iconSize: 20,
                             style: desktopEllipsisButtonStyle(
                               context,
-                              diameter: 28,
+                              diameter: 24,
                             ),
                             icon: const Icon(Icons.more_horiz),
                             onOpened: widget.onMenuOpened,

@@ -730,7 +730,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
           hintStyle: const TextStyle(fontSize: 13),
           suffixIcon: IconButton(
             iconSize: 18,
-            style: desktopEllipsisButtonStyle(context, diameter: 30),
+            style: desktopEllipsisButtonStyle(context, diameter: 24),
             onPressed: () async {
               final file = await openFile();
               if (file != null && mounted) {

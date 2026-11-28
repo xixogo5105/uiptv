@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 /// the button, matching the desktop action affordances in JavaFX.
 ButtonStyle desktopEllipsisButtonStyle(
   BuildContext context, {
-  double diameter = 36,
+  double diameter = 24,
 }) {
   final theme = Theme.of(context);
   final dark = theme.brightness == Brightness.dark;

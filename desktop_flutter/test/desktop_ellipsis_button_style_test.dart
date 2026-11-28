@@ -23,6 +23,8 @@ void main() {
     final shape = style.shape!.resolve({})! as CircleBorder;
     expect(shape.side.color, Colors.white.withValues(alpha: 0.72));
     expect(shape.side.width, 1.15);
+    expect(style.minimumSize!.resolve({}), const Size.square(24));
+    expect(style.maximumSize!.resolve({}), const Size.square(24));
   });
 
   testWidgets(

@@ -3263,9 +3263,6 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                         children: [
                                                           Row(
                                                             children: [
-                                                              if (_playingBookmarkDbId ==
-                                                                  bookmark.dbId)
-                                                                const _PlayingCardIndicator(),
                                                               Expanded(
                                                                 child: Text(
                                                                   bookmark
@@ -3289,29 +3286,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                                   ),
                                                                 ),
                                                               ),
-                                                              if (isRecent &&
-                                                                  bookmark
-                                                                      .isBookmarked)
-                                                                const Padding(
-                                                                  padding:
-                                                                      EdgeInsets.only(
-                                                                        left: 4,
-                                                                      ),
-                                                                  child: Icon(
-                                                                    Icons
-                                                                        .favorite,
-                                                                    color: Color(
-                                                                      0xFFE03131,
-                                                                    ),
-                                                                    size: 16,
-                                                                  ),
-                                                                ),
                                                               DesktopHoverAction(
                                                                 visible:
                                                                     _hoveredBookmarkDbId ==
                                                                     bookmark
                                                                         .dbId,
-                                                                extent: 48,
+                                                                extent: 24,
                                                                 child: PopupMenuButton<String>(
                                                                   key: ValueKey(
                                                                     'bookmark-menu-${bookmark.dbId}',
@@ -3320,7 +3300,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                                       desktopEllipsisButtonStyle(
                                                                         context,
                                                                         diameter:
-                                                                            36,
+                                                                            24,
                                                                       ),
                                                                   tooltip:
                                                                       _bookmarkText(
@@ -3367,6 +3347,44 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                                       ),
                                                                 ),
                                                               ),
+                                                              if (_playingBookmarkDbId ==
+                                                                  bookmark.dbId)
+                                                                Padding(
+                                                                  padding:
+                                                                      const EdgeInsets.only(
+                                                                        left: 5,
+                                                                      ),
+                                                                  child: SizedBox(
+                                                                    width: 14,
+                                                                    height: 24,
+                                                                    child:
+                                                                        const _PlayingCardIndicator(),
+                                                                  ),
+                                                                ),
+                                                              if (isRecent &&
+                                                                  bookmark
+                                                                      .isBookmarked)
+                                                                Padding(
+                                                                  padding:
+                                                                      const EdgeInsets.only(
+                                                                        left: 5,
+                                                                      ),
+                                                                  child: SizedBox(
+                                                                    width: 16,
+                                                                    height: 24,
+                                                                    child: Center(
+                                                                      child: Icon(
+                                                                        Icons
+                                                                            .favorite,
+                                                                        color: Color(
+                                                                          0xFFE03131,
+                                                                        ),
+                                                                        size:
+                                                                            16,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                ),
                                                             ],
                                                           ),
                                                           const SizedBox(
@@ -3412,30 +3430,11 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                               ),
                                                             ),
                                                           ),
-                                                          if (_playingBookmarkDbId ==
-                                                              bookmark.dbId)
-                                                            const _PlayingCardIndicator(),
-                                                          if (isRecent &&
-                                                              bookmark
-                                                                  .isBookmarked)
-                                                            const Padding(
-                                                              padding:
-                                                                  EdgeInsets.only(
-                                                                    left: 8,
-                                                                  ),
-                                                              child: Icon(
-                                                                Icons.favorite,
-                                                                color: Color(
-                                                                  0xFFE03131,
-                                                                ),
-                                                                size: 16,
-                                                              ),
-                                                            ),
                                                           DesktopHoverAction(
                                                             visible:
                                                                 _hoveredBookmarkDbId ==
                                                                 bookmark.dbId,
-                                                            extent: 48,
+                                                            extent: 24,
                                                             child: PopupMenuButton<String>(
                                                               key: ValueKey(
                                                                 'bookmark-menu-${bookmark.dbId}',
@@ -3444,7 +3443,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                                   desktopEllipsisButtonStyle(
                                                                     context,
                                                                     diameter:
-                                                                        36,
+                                                                        24,
                                                                   ),
                                                               onSelected: (action) =>
                                                                   _handleBookmarkContextAction(
@@ -3467,6 +3466,43 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                               ),
                                                             ),
                                                           ),
+                                                          if (_playingBookmarkDbId ==
+                                                              bookmark.dbId)
+                                                            Padding(
+                                                              padding:
+                                                                  const EdgeInsets.only(
+                                                                    left: 5,
+                                                                  ),
+                                                              child: SizedBox(
+                                                                width: 14,
+                                                                height: 24,
+                                                                child:
+                                                                    const _PlayingCardIndicator(),
+                                                              ),
+                                                            ),
+                                                          if (isRecent &&
+                                                              bookmark
+                                                                  .isBookmarked)
+                                                            Padding(
+                                                              padding:
+                                                                  const EdgeInsets.only(
+                                                                    left: 5,
+                                                                  ),
+                                                              child: SizedBox(
+                                                                width: 16,
+                                                                height: 24,
+                                                                child: Center(
+                                                                  child: Icon(
+                                                                    Icons
+                                                                        .favorite,
+                                                                    color: Color(
+                                                                      0xFFE03131,
+                                                                    ),
+                                                                    size: 16,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
                                                         ],
                                                       ),
                                               ),
@@ -4889,11 +4925,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                   ],
                 ),
               ),
-              if (_playingChannelCardDbId == channel.dbId)
-                const _PlayingCardIndicator(),
               PopupMenuButton<String>(
                 tooltip: _bookmarkText('autoManage', 'Actions'),
-                style: desktopEllipsisButtonStyle(context, diameter: 36),
+                style: desktopEllipsisButtonStyle(context, diameter: 24),
                 icon: Icon(
                   Icons.more_vert,
                   color: DesktopChannelCardStyle.mutedForeground(
@@ -4904,6 +4938,15 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                 onSelected: onMenuSelected,
                 itemBuilder: (_) => menuItems,
               ),
+              if (_playingChannelCardDbId == channel.dbId)
+                const Padding(
+                  padding: EdgeInsets.only(left: 5),
+                  child: SizedBox(
+                    width: 14,
+                    height: 24,
+                    child: _PlayingCardIndicator(),
+                  ),
+                ),
             ],
           ),
         ),

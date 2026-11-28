@@ -16,14 +16,7 @@ class DesktopHoverAction extends StatelessWidget {
   final Key? opacityKey;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: extent,
-    height: extent,
-    child: AnimatedOpacity(
-      key: opacityKey,
-      opacity: visible ? 1 : 0,
-      duration: const Duration(milliseconds: 100),
-      child: IgnorePointer(ignoring: !visible, child: child),
-    ),
-  );
+  Widget build(BuildContext context) => visible
+      ? SizedBox(key: opacityKey, width: extent, height: extent, child: child)
+      : const SizedBox.shrink();
 }
