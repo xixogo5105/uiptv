@@ -8,6 +8,7 @@ void main() {
       DesktopPlayerStreamInfo.build(
         width: 1920,
         height: 1080,
+        frameRate: null,
         videoCodec: 'avc1.640028',
         audioCodec: 'aac',
       ),
@@ -17,6 +18,7 @@ void main() {
       DesktopPlayerStreamInfo.build(
         width: 3840,
         height: 2160,
+        frameRate: null,
         videoCodec: 'hevc',
         audioCodec: 'mp4a',
       ),
@@ -26,10 +28,44 @@ void main() {
       DesktopPlayerStreamInfo.build(
         width: 640,
         height: 480,
+        frameRate: null,
         videoCodec: '',
         audioCodec: '',
       ),
       '640x480',
+    );
+  });
+
+  test('stream details append the reported frame rate to the resolution', () {
+    expect(
+      DesktopPlayerStreamInfo.build(
+        width: 1280,
+        height: 720,
+        frameRate: 60,
+        videoCodec: 'hevc',
+        audioCodec: 'aac',
+      ),
+      '720p/60FPS · H.265/HEVC · AAC',
+    );
+    expect(
+      DesktopPlayerStreamInfo.build(
+        width: 1280,
+        height: 720,
+        frameRate: 59.94,
+        videoCodec: '',
+        audioCodec: '',
+      ),
+      '720p/59.94FPS',
+    );
+    expect(
+      DesktopPlayerStreamInfo.build(
+        width: 1280,
+        height: 720,
+        frameRate: double.nan,
+        videoCodec: '',
+        audioCodec: '',
+      ),
+      '720p',
     );
   });
 

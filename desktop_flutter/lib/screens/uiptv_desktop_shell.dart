@@ -2359,6 +2359,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final streamDetails = DesktopPlayerStreamInfo.build(
       width: _player.videoWidth,
       height: _player.videoHeight,
+      frameRate: _player.videoFrameRate,
       videoCodec: _player.videoCodec,
       audioCodec: _player.audioCodec,
     );
@@ -2992,6 +2993,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       _togglePlayerFullscreen();
     } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
       _togglePlayerMute();
+    } else if (event.logicalKey == LogicalKeyboardKey.keyI) {
+      unawaited(_player.showMpvStats());
     } else if (event.logicalKey == LogicalKeyboardKey.keyB) {
       _revealPlayerControls();
     } else if (event.logicalKey == LogicalKeyboardKey.escape &&

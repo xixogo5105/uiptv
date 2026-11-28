@@ -27,17 +27,33 @@ class DesktopPlayerStreamInfo {
   static String build({
     required int? width,
     required int? height,
+    required double? frameRate,
     required String videoCodec,
     required String audioCodec,
   }) {
     final details = <String>[];
     final resolution = _resolutionLabel(width, height);
-    if (resolution.isNotEmpty) details.add(resolution);
+    final fps = _frameRateLabel(frameRate);
+    if (resolution.isNotEmpty) {
+      details.add(fps.isEmpty ? resolution : '$resolution/$fps');
+    } else if (fps.isNotEmpty) {
+      details.add(fps);
+    }
     final videoLabel = normalizeCodec(videoCodec);
     if (videoLabel.isNotEmpty) details.add(videoLabel);
     final audioLabel = normalizeCodec(audioCodec);
     if (audioLabel.isNotEmpty) details.add(audioLabel);
     return details.join(' · ');
+  }
+
+  static String _frameRateLabel(double? frameRate) {
+    if (frameRate == null || !frameRate.isFinite || frameRate <= 0) {
+      return '';
+    }
+    final formatted = frameRate
+        .toStringAsFixed(2)
+        .replaceAll(RegExp(r'\.?0+$'), '');
+    return '${formatted}FPS';
   }
 
   static String guideSummary(Map<String, dynamic>? guide) {
