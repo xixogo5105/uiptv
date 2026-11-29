@@ -46,20 +46,27 @@ public class RemoteSyncClientService {
                                                     RemoteSyncOptions options,
                                                     RemoteSyncProgressListener progressListener) throws IOException, SQLException {
         String baseUrl = buildBaseUrl(host, port);
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Remote sync EXPORT: host=" + host + " port=" + port);        notifyProgress(progressListener, RemoteSyncProgressStep.CONNECTING, null);
+        AppLog.addInfoLog(RemoteSyncClientService.class, "Remote database export started");
+        notifyProgress(progressListener, RemoteSyncProgressStep.CONNECTING, null);
         httpClient.checkHealth(baseUrl);
-        String verificationCode = VerificationCodeGenerator.createFourDigitCode();
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Verification code created");        RemoteSyncSessionState session = httpClient.createSession(baseUrl, buildRequest(RemoteSyncDirection.EXPORT_TO_REMOTE, verificationCode, options));
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Creating session...");        awaitReadyState(baseUrl, session.sessionId(), RemoteSyncStatus.APPROVED, verificationCode, progressListener);
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Waiting for session approval...");        RemoteSyncOptions transferOptions = session.options();
+        String verificationCode = VerificationCodeGenerator.createTransferSecret();
+        RemoteSyncSessionState session = httpClient.createSession(
+                baseUrl,
+                buildRequest(RemoteSyncDirection.EXPORT_TO_REMOTE, verificationCode, options)
+        );
+        awaitReadyState(baseUrl, session.sessionId(), verificationCode,
+                RemoteSyncStatus.APPROVED, verificationCode, progressListener);
+        RemoteSyncOptions transferOptions = session.options();
 
         notifyProgress(progressListener, RemoteSyncProgressStep.CREATING_SNAPSHOT, null);
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Creating snapshot payload...");        Path payloadPath = createTransferPayload(SQLConnection.getDatabasePath(), transferOptions);
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Payload created");        Path uploadPath = prepareOutboundTransfer(payloadPath, session.sessionId(), verificationCode, transferOptions);
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Prepared outbound transfer");        try {
+        Path payloadPath = createTransferPayload(SQLConnection.getDatabasePath(), transferOptions);
+        Path uploadPath = prepareOutboundTransfer(payloadPath, session.sessionId(), verificationCode, transferOptions);
+        try {
             notifyProgress(progressListener, RemoteSyncProgressStep.UPLOADING, null);
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Uploading...");            RemoteSyncExecutionResult result = uploadSnapshotWithRemoteFailureContext(baseUrl, session.sessionId(), uploadPath);
-        AppLog.addInfoLog(RemoteSyncClientService.class, "Upload completed");            notifyProgress(progressListener, RemoteSyncProgressStep.FINISHED, null);
+            RemoteSyncExecutionResult result = uploadSnapshotWithRemoteFailureContext(
+                    baseUrl, session.sessionId(), verificationCode, uploadPath
+            );
+            notifyProgress(progressListener, RemoteSyncProgressStep.FINISHED, null);
             return result;
         } finally {
             Files.deleteIfExists(payloadPath);
@@ -71,11 +78,12 @@ public class RemoteSyncClientService {
 
     private RemoteSyncExecutionResult uploadSnapshotWithRemoteFailureContext(String baseUrl,
                                                                             String sessionId,
+                                                                            String transferSecret,
                                                                             Path uploadPath) throws IOException {
         try {
-            return httpClient.uploadSnapshot(baseUrl, sessionId, uploadPath);
+            return httpClient.uploadSnapshot(baseUrl, sessionId, transferSecret, uploadPath);
         } catch (IOException uploadFailure) {
-            RemoteSyncSessionState remoteState = readRemoteStateAfterUploadFailure(baseUrl, sessionId);
+            RemoteSyncSessionState remoteState = readRemoteStateAfterUploadFailure(baseUrl, sessionId, transferSecret);
             if (remoteState != null && remoteState.status() == RemoteSyncStatus.FAILED
                     && remoteState.message() != null && !remoteState.message().isBlank()) {
                 throw new IOException(remoteState.message(), uploadFailure);
@@ -84,9 +92,9 @@ public class RemoteSyncClientService {
         }
     }
 
-    private RemoteSyncSessionState readRemoteStateAfterUploadFailure(String baseUrl, String sessionId) {
+    private RemoteSyncSessionState readRemoteStateAfterUploadFailure(String baseUrl, String sessionId, String transferSecret) {
         try {
-            return httpClient.getSessionState(baseUrl, sessionId);
+            return httpClient.getSessionState(baseUrl, sessionId, transferSecret);
         } catch (IOException _) {
             return null;
         }
@@ -100,16 +108,16 @@ public class RemoteSyncClientService {
         notifyProgress(progressListener, RemoteSyncProgressStep.CONNECTING, null);
         httpClient.checkHealth(baseUrl);
 
-        String verificationCode = VerificationCodeGenerator.createFourDigitCode();
+        String verificationCode = VerificationCodeGenerator.createTransferSecret();
         RemoteSyncSessionState session = httpClient.createSession(baseUrl, buildRequest(RemoteSyncDirection.IMPORT_FROM_REMOTE, verificationCode, options));
-        AutoCloseable keepAlive = httpClient.openKeepAlive(baseUrl, session.sessionId());
+        AutoCloseable keepAlive = httpClient.openKeepAlive(baseUrl, session.sessionId(), verificationCode);
         Path downloadedTransfer = null;
         Path payloadPath = null;
         Path downloadedSnapshot = null;
         try {
-            awaitReadyState(baseUrl, session.sessionId(), RemoteSyncStatus.READY_FOR_DOWNLOAD, verificationCode, progressListener);
+            awaitReadyState(baseUrl, session.sessionId(), verificationCode, RemoteSyncStatus.READY_FOR_DOWNLOAD, verificationCode, progressListener);
             notifyProgress(progressListener, RemoteSyncProgressStep.DOWNLOADING, null);
-            downloadedTransfer = httpClient.downloadSnapshot(baseUrl, session.sessionId());
+            downloadedTransfer = httpClient.downloadSnapshot(baseUrl, session.sessionId(), verificationCode);
             payloadPath = prepareInboundPayload(downloadedTransfer, session.sessionId(), verificationCode, session.options());
             downloadedSnapshot = extractTransferSnapshot(payloadPath, session.options());
             notifyProgress(progressListener, RemoteSyncProgressStep.APPLYING_SYNC, null);
@@ -121,7 +129,7 @@ public class RemoteSyncClientService {
                     null
             );
             notifyProgress(progressListener, RemoteSyncProgressStep.COMPLETING_REMOTE, null);
-            httpClient.completeSession(baseUrl, session.sessionId(), true, REMOTE_SYNC_COMPLETED_MESSAGE);
+            httpClient.completeSession(baseUrl, session.sessionId(), verificationCode, true, REMOTE_SYNC_COMPLETED_MESSAGE);
             notifyProgress(progressListener, RemoteSyncProgressStep.FINISHED, null);
             return new RemoteSyncExecutionResult(report, REMOTE_SYNC_COMPLETED_MESSAGE);
         } catch (IOException | SQLException ex) {
@@ -129,7 +137,7 @@ public class RemoteSyncClientService {
                     RemoteSyncClientService.class,
                     "Remote database sync failed while applying downloaded snapshot: " + ex.getMessage()
             );
-            httpClient.completeSession(baseUrl, session.sessionId(), false, REMOTE_SYNC_FAILED_MESSAGE);
+            httpClient.completeSession(baseUrl, session.sessionId(), verificationCode, false, REMOTE_SYNC_FAILED_MESSAGE);
             throw ex;
         } finally {
             try {
@@ -200,13 +208,14 @@ public class RemoteSyncClientService {
 
     private void awaitReadyState(String baseUrl,
                                  String sessionId,
+                                 String transferSecret,
                                  RemoteSyncStatus expectedStatus,
                                  String verificationCode,
                                  RemoteSyncProgressListener progressListener) throws IOException {
         long deadline = System.nanoTime() + STATUS_TIMEOUT.toNanos();
         notifyProgress(progressListener, RemoteSyncProgressStep.WAITING_FOR_APPROVAL, verificationCode);
         while (System.nanoTime() < deadline) {
-            RemoteSyncSessionState state = httpClient.getSessionState(baseUrl, sessionId);
+            RemoteSyncSessionState state = httpClient.getSessionState(baseUrl, sessionId, transferSecret);
             if (state.status() == expectedStatus || state.status() == RemoteSyncStatus.COMPLETED) {
                 return;
             }

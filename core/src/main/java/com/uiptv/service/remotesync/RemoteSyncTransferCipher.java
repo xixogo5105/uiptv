@@ -20,10 +20,10 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 
 final class RemoteSyncTransferCipher {
-    private static final byte[] MAGIC = "UIPTVRS1".getBytes(StandardCharsets.US_ASCII);
-    private static final String KEY_ALGORITHM = "PBKDF2WithHmacSHA1";
+    private static final byte[] MAGIC = "UIPTVRS2".getBytes(StandardCharsets.US_ASCII);
+    private static final String KEY_ALGORITHM = "PBKDF2WithHmacSHA256";
     private static final String CIPHER_ALGORITHM = "AES/GCM/NoPadding";
-    private static final int ITERATIONS = 120_000;
+    private static final int ITERATIONS = 210_000;
     private static final int KEY_BITS = 256;
     private static final int SALT_BYTES = 16;
     private static final int NONCE_BYTES = 12;
@@ -34,8 +34,13 @@ final class RemoteSyncTransferCipher {
     }
 
     static void encrypt(Path source, Path destination, String verificationCode, String sessionId) throws IOException {
-        byte[] salt = randomBytes(SALT_BYTES);
-        byte[] nonce = randomBytes(NONCE_BYTES);
+        encrypt(source, destination, verificationCode, sessionId, SECURE_RANDOM);
+    }
+
+    static void encrypt(Path source, Path destination, String verificationCode, String sessionId,
+                        SecureRandom random) throws IOException {
+        byte[] salt = randomBytes(SALT_BYTES, random);
+        byte[] nonce = randomBytes(NONCE_BYTES, random);
         Cipher cipher = initCipher(Cipher.ENCRYPT_MODE, verificationCode, sessionId, salt, nonce);
         try (OutputStream fileOutput = Files.newOutputStream(destination);
              BufferedOutputStream bufferedOutput = new BufferedOutputStream(fileOutput)) {
@@ -67,8 +72,12 @@ final class RemoteSyncTransferCipher {
     }
 
     private static byte[] randomBytes(int size) {
+        return randomBytes(size, SECURE_RANDOM);
+    }
+
+    private static byte[] randomBytes(int size, SecureRandom random) {
         byte[] bytes = new byte[size];
-        SECURE_RANDOM.nextBytes(bytes);
+        random.nextBytes(bytes);
         return bytes;
     }
 
@@ -86,7 +95,13 @@ final class RemoteSyncTransferCipher {
                                      byte[] salt,
                                      byte[] nonce) throws IOException {
         try {
-            SecretKeySpec key = new SecretKeySpec(deriveKey(verificationCode, sessionId, salt), "AES");
+            byte[] keyBytes = deriveKey(verificationCode, sessionId, salt);
+            SecretKeySpec key;
+            try {
+                key = new SecretKeySpec(keyBytes, "AES");
+            } finally {
+                Arrays.fill(keyBytes, (byte) 0);
+            }
             Cipher cipher = Cipher.getInstance(CIPHER_ALGORITHM);
             cipher.init(mode, key, new GCMParameterSpec(TAG_BITS, nonce));
             return cipher;
@@ -97,10 +112,11 @@ final class RemoteSyncTransferCipher {
 
     private static byte[] deriveKey(String verificationCode, String sessionId, byte[] salt) throws GeneralSecurityException {
         char[] password = passwordChars(verificationCode, sessionId);
+        PBEKeySpec spec = new PBEKeySpec(password, salt, ITERATIONS, KEY_BITS);
         try {
-            PBEKeySpec spec = new PBEKeySpec(password, salt, ITERATIONS, KEY_BITS);
             return SecretKeyFactory.getInstance(KEY_ALGORITHM).generateSecret(spec).getEncoded();
         } finally {
+            spec.clearPassword();
             Arrays.fill(password, '\0');
         }
     }

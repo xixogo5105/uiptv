@@ -12,23 +12,18 @@ import java.io.IOException
 import java.io.File
 import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.net.URL
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HostnameVerifier
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 class AndroidRemoteSyncClient : RemoteSyncClient {
     override suspend fun health(baseUrl: String): Boolean {
-        val json = withContext(Dispatchers.IO) { executeJson("$baseUrl/remote-sync/health", "GET") }
+        val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
+        val json = withContext(Dispatchers.IO) { executeJson("$safeBaseUrl/remote-sync/health", "GET") }
         if (!json.optString("status").equals("ok", ignoreCase = true)) {
             throw IOException("Remote sync server did not respond with OK status.")
         }
@@ -36,6 +31,7 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
     }
 
     override suspend fun request(baseUrl: String, request: RemoteSyncRequest): RemoteSyncSessionState {
+        val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
         val body = JSONObject()
             .put("direction", request.direction.name)
             .put("verificationCode", request.verificationCode)
@@ -47,58 +43,52 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             .put("encryptedTransfer", request.options.encryptedTransfer)
             .toString()
         return withContext(Dispatchers.IO) {
-            executeJson("$baseUrl/remote-sync/request", "POST", body).toSessionState()
+            executeJson("$safeBaseUrl/remote-sync/request", "POST", body).toSessionState()
         }
     }
 
-    override suspend fun status(baseUrl: String, sessionId: String): RemoteSyncSessionState =
+    override suspend fun status(baseUrl: String, sessionId: String, transferSecret: String): RemoteSyncSessionState =
         withContext(Dispatchers.IO) {
-            executeJson("$baseUrl/remote-sync/status?sessionId=${sessionId.urlQueryValue()}", "GET").toSessionState()
+            val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
+            executeJson("$safeBaseUrl/remote-sync/status?sessionId=${sessionId.urlQueryValue()}", "GET", sessionSecret = transferSecret).toSessionState()
         }
 
-    override suspend fun download(baseUrl: String, sessionId: String): ByteArray =
+    override suspend fun download(baseUrl: String, sessionId: String, transferSecret: String): ByteArray =
         withContext(Dispatchers.IO) {
-            executeBytes("$baseUrl/remote-sync/download?sessionId=${sessionId.urlQueryValue()}", "GET")
+            val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
+            executeBytes("$safeBaseUrl/remote-sync/download?sessionId=${sessionId.urlQueryValue()}", "GET", sessionSecret = transferSecret)
         }
 
-    suspend fun downloadToFile(baseUrl: String, sessionId: String, destination: File): Long =
+    suspend fun downloadToFile(baseUrl: String, sessionId: String, transferSecret: String, destination: File): Long =
         withContext(Dispatchers.IO) {
-            executeToFile("$baseUrl/remote-sync/download?sessionId=${sessionId.urlQueryValue()}", destination)
+            val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
+            executeToFile("$safeBaseUrl/remote-sync/download?sessionId=${sessionId.urlQueryValue()}", transferSecret, destination)
         }
 
-    override suspend fun complete(baseUrl: String, sessionId: String, success: Boolean, message: String) {
+    override suspend fun complete(baseUrl: String, sessionId: String, transferSecret: String, success: Boolean, message: String) {
+        val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
         val body = JSONObject()
             .put("sessionId", sessionId)
             .put("success", success)
             .put("message", message)
             .toString()
         withContext(Dispatchers.IO) {
-            executeJson("$baseUrl/remote-sync/complete", "POST", body)
+            executeJson("$safeBaseUrl/remote-sync/complete", "POST", body, transferSecret)
         }
     }
 
-    suspend fun openKeepAlive(baseUrl: String, sessionId: String): AutoCloseable = withContext(Dispatchers.IO) {
-        val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
-        }
-        val client = OkHttpClient.Builder()
-            .sslSocketFactory(sslContext.socketFactory, trustManager)
-            .hostnameVerifier { _, _ -> true }
-            .build()
+    suspend fun openKeepAlive(baseUrl: String, sessionId: String, transferSecret: String): AutoCloseable = withContext(Dispatchers.IO) {
+        val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
+        val client = OkHttpClient.Builder().build()
         val websocketBase = when {
-            baseUrl.startsWith("https://") -> "wss://${baseUrl.removePrefix("https://")}"
-            else -> "ws://${baseUrl.removePrefix("http://")}"
+            safeBaseUrl.startsWith("https://", ignoreCase = true) -> "wss://${safeBaseUrl.substringAfter("://")}"
+            else -> "ws://${safeBaseUrl.substringAfter("://")}"
         }
         val url = "$websocketBase/remote-sync/keepalive?sessionId=" +
                 java.net.URLEncoder.encode(sessionId, Charsets.UTF_8.name())
         val opened = CountDownLatch(1)
         val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
-        val socket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+        val socket = client.newWebSocket(Request.Builder().url(url).header(REMOTE_SYNC_SESSION_SECRET_HEADER, transferSecret).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 opened.countDown()
             }
@@ -124,19 +114,20 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
         }
     }
 
-    private fun executeJson(url: String, method: String, body: String? = null): JSONObject {
-        val response = executeBytes(url, method, body).toString(Charsets.UTF_8)
+    private fun executeJson(url: String, method: String, body: String? = null, sessionSecret: String? = null): JSONObject {
+        val response = executeBytes(url, method, body, sessionSecret).toString(Charsets.UTF_8)
         return if (response.isBlank()) JSONObject() else JSONObject(response)
     }
 
-    private fun executeBytes(url: String, method: String, body: String? = null): ByteArray {
+    private fun executeBytes(url: String, method: String, body: String? = null, sessionSecret: String? = null): ByteArray {
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                trustDesktopLocalHttpsCertificate()
+                instanceFollowRedirects = false
                 requestMethod = method
                 connectTimeout = 10_000
                 readTimeout = 120_000
+                if (sessionSecret != null) setRequestProperty(REMOTE_SYNC_SESSION_SECRET_HEADER, sessionSecret)
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -165,14 +156,15 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
         }
     }
 
-    private fun executeToFile(url: String, destination: File): Long {
+    private fun executeToFile(url: String, sessionSecret: String, destination: File): Long {
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                trustDesktopLocalHttpsCertificate()
+                instanceFollowRedirects = false
                 requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 120_000
+                setRequestProperty(REMOTE_SYNC_SESSION_SECRET_HEADER, sessionSecret)
             }
 
             val status = connection.responseCode
@@ -207,7 +199,7 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             sessionId = optString("sessionId"),
             direction = optEnum("direction", RemoteSyncDirection.IMPORT_FROM_REMOTE),
             status = optEnum("status", RemoteSyncStatus.FAILED),
-            verificationCode = optString("verificationCode"),
+            verificationCode = "",
             requesterName = optString("requesterName"),
             requesterAddress = optString("requesterAddress"),
             options = RemoteSyncOptions(
@@ -236,27 +228,19 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             "${parsed.host}:$port"
         }.getOrElse { this }
 
-    private fun HttpURLConnection.trustDesktopLocalHttpsCertificate() {
-        if (this is HttpsURLConnection) {
-            sslSocketFactory = DesktopLocalHttpsTrust.sslSocketFactory
-            hostnameVerifier = DesktopLocalHttpsTrust.hostnameVerifier
-        }
+}
+
+internal fun validateRemoteSyncBaseUrl(baseUrl: String): String {
+    val input = baseUrl.trim().trimEnd('/')
+    val uri = runCatching { URI(input) }.getOrElse { throw IOException("Remote sync host URL is invalid.") }
+    if (uri.host.isNullOrBlank() || uri.userInfo != null || uri.rawQuery != null || uri.rawFragment != null
+        || !uri.rawPath.isNullOrEmpty() && uri.rawPath != "/") {
+        throw IOException("Remote sync host URL is invalid.")
     }
-
-    private object DesktopLocalHttpsTrust {
-        private val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-
-        val sslSocketFactory = SSLContext.getInstance("TLS").apply {
-            // The desktop app generates a local self-signed certificate for its HTTPS listener.
-            init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
-        }.socketFactory
-
-        val hostnameVerifier = HostnameVerifier { _, _ -> true }
-    }
+    if (uri.scheme.equals("https", ignoreCase = true)) return uri.scheme.lowercase() + ":" + input.substringAfter(':')
+    val host = uri.host.removePrefix("[").removeSuffix("]")
+    val isLoopback = host.equals("localhost", ignoreCase = true)
+            || host.matches(Regex("[0-9.]+|[0-9A-Fa-f:]+")) && runCatching { java.net.InetAddress.getByName(host).isLoopbackAddress }.getOrDefault(false)
+    if (uri.scheme.equals("http", ignoreCase = true) && isLoopback) return uri.scheme.lowercase() + ":" + input.substringAfter(':')
+    throw IOException("Remote sync requires HTTPS for non-loopback hosts.")
 }

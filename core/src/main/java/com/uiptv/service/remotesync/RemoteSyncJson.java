@@ -65,7 +65,6 @@ public final class RemoteSyncJson {
                 .put("sessionId", state.sessionId())
                 .put(DIRECTION, state.direction().name())
                 .put("status", state.status().name())
-                .put(VERIFICATION_CODE, state.verificationCode())
                 .put(REQUESTER_NAME, state.requesterName())
                 .put("requesterAddress", state.requesterAddress())
                 .put(SYNC_CONFIGURATION, state.options().syncConfiguration())

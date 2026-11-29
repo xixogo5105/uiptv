@@ -38,13 +38,6 @@ class RemoteSyncContractsTest {
     }
 
     @Test
-    fun createFourDigitVerificationCodePadsAndBoundsRandomValue() {
-        assertEquals("0000", createFourDigitVerificationCode { -1 })
-        assertEquals("0007", createFourDigitVerificationCode { 7 })
-        assertEquals("9999", createFourDigitVerificationCode { 15_000 })
-    }
-
-    @Test
     fun remoteSyncPullResultCarriesReportAndMessage() {
         val report = DatabaseSyncReport(listOf(TableSyncResult("Account", 2)))
         val result = RemoteSyncPullResult(report, "done")
@@ -154,7 +147,7 @@ class RemoteSyncContractsTest {
             )
         }
 
-        override suspend fun status(baseUrl: String, sessionId: String): RemoteSyncSessionState =
+        override suspend fun status(baseUrl: String, sessionId: String, transferSecret: String): RemoteSyncSessionState =
             RemoteSyncSessionState(
                 sessionId = sessionId,
                 direction = RemoteSyncDirection.IMPORT_FROM_REMOTE,
@@ -163,10 +156,10 @@ class RemoteSyncContractsTest {
                 requesterName = "UIPTV Android"
             )
 
-        override suspend fun download(baseUrl: String, sessionId: String): ByteArray =
+        override suspend fun download(baseUrl: String, sessionId: String, transferSecret: String): ByteArray =
             byteArrayOf(1, 2, 3)
 
-        override suspend fun complete(baseUrl: String, sessionId: String, success: Boolean, message: String) {
+        override suspend fun complete(baseUrl: String, sessionId: String, transferSecret: String, success: Boolean, message: String) {
             completedSuccess = success
             completedMessage = message
         }

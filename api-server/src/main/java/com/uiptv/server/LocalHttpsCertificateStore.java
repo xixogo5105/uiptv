@@ -11,8 +11,10 @@ import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
@@ -22,6 +24,8 @@ import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.cert.Certificate;
@@ -31,10 +35,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.Collection;
-import java.util.LinkedHashSet;
-import java.util.Set;
 import java.util.EnumSet;
+import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 final class LocalHttpsCertificateStore {
@@ -62,14 +67,45 @@ final class LocalHttpsCertificateStore {
         }
     }
 
+    static String fingerprint(Collection<String> bindHosts) throws IOException {
+        try {
+            char[] protection = loadOrCreateKeyStoreProtection();
+            KeyStore keyStore = loadOrCreateKeyStore(bindHosts, protection);
+            Certificate certificate = keyStore.getCertificate(KEY_ALIAS);
+            if (certificate == null) {
+                throw new IOException("The local HTTPS certificate is missing.");
+            }
+            return HexFormat.ofDelimiter(":").withUpperCase()
+                    .formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));
+        } catch (GeneralSecurityException error) {
+            throw new IOException("Unable to read the local HTTPS certificate fingerprint", error);
+        }
+    }
+
     private static KeyStore loadOrCreateKeyStore(Collection<String> bindHosts, char[] protection)
             throws IOException, GeneralSecurityException {
         Path keyStorePath = keyStorePath();
         KeyStore keyStore = KeyStore.getInstance("PKCS12");
         if (Files.exists(keyStorePath)) {
             restrictToOwner(keyStorePath);
-            try (var input = Files.newInputStream(keyStorePath)) {
-                keyStore.load(input, protection);
+            try {
+                try (var input = Files.newInputStream(keyStorePath)) {
+                    keyStore.load(input, protection);
+                }
+                Certificate certificate = keyStore.getCertificate(KEY_ALIAS);
+                Set<String> requiredHosts = certificateHosts(bindHosts);
+                if (!(certificate instanceof X509Certificate x509)) {
+                    throw new IOException("The existing local HTTPS keystore has no usable certificate.");
+                }
+                if (!containsSubjectAltNames(x509, requiredHosts)) {
+                    if (!(keyStore.getKey(KEY_ALIAS, protection) instanceof PrivateKey privateKey)) {
+                        throw new GeneralSecurityException("The existing local HTTPS private key is missing.");
+                    }
+                    KeyPair existingKeyPair = new KeyPair(x509.getPublicKey(), privateKey);
+                    X509Certificate updatedCertificate = generateCertificate(existingKeyPair, requiredHosts);
+                    keyStore.setKeyEntry(KEY_ALIAS, privateKey, protection, new Certificate[]{updatedCertificate});
+                    storeKeyStoreAtomically(keyStore, protection, keyStorePath);
+                }
                 return keyStore;
             } catch (IOException | GeneralSecurityException ex) {
                 throw new IOException("The existing local HTTPS keystore could not be opened; it was preserved at "
@@ -89,6 +125,28 @@ final class LocalHttpsCertificateStore {
         }
         restrictToOwner(keyStorePath);
         return keyStore;
+    }
+
+    private static void storeKeyStoreAtomically(KeyStore keyStore, char[] protection, Path destination)
+            throws IOException, GeneralSecurityException {
+        Path temporary = Files.createTempFile(destination.getParent(), KEYSTORE_BASENAME + "-", ".tmp");
+        try {
+            restrictToOwner(temporary);
+            try (OutputStream output = Files.newOutputStream(temporary,
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                    java.nio.file.StandardOpenOption.WRITE)) {
+                keyStore.store(output, protection);
+            }
+            restrictToOwner(temporary);
+            try {
+                Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException _) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+            restrictToOwner(destination);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     private static char[] loadOrCreateKeyStoreProtection() throws IOException {
@@ -171,6 +229,43 @@ final class LocalHttpsCertificateStore {
             // Hostname SANs are best-effort; loopback and bound IPs are enough for local HTTPS.
         }
         return hosts;
+    }
+
+    private static boolean containsSubjectAltNames(X509Certificate certificate, Set<String> requiredHosts)
+            throws GeneralSecurityException {
+        Collection<List<?>> names = certificate.getSubjectAlternativeNames();
+        if (names == null) return false;
+        Set<String> present = new LinkedHashSet<>();
+        for (List<?> entry : names) {
+            if (entry.size() < 2 || !(entry.get(0) instanceof Integer type)) {
+                continue;
+            }
+            Object rawValue = entry.get(1);
+            if (type == 2) {
+                if (rawValue instanceof String value) {
+                    present.add(value.toLowerCase(java.util.Locale.ROOT));
+                }
+            } else if (type == 7 && rawValue instanceof String value) {
+                present.add(normalizedIp(value));
+            } else if (type == 7 && rawValue instanceof byte[] value) {
+                present.add(HexFormat.of().formatHex(value));
+            }
+        }
+        for (String required : requiredHosts) {
+            String normalized = isIpLiteral(required)
+                    ? normalizedIp(required)
+                    : required.toLowerCase(java.util.Locale.ROOT);
+            if (!present.contains(normalized)) return false;
+        }
+        return true;
+    }
+
+    private static String normalizedIp(String value) {
+        try {
+            return HexFormat.of().formatHex(InetAddress.getByName(value).getAddress());
+        } catch (Exception _) {
+            return value.toLowerCase(java.util.Locale.ROOT);
+        }
     }
 
     private static X509Certificate generateCertificate(KeyPair keyPair, Set<String> hosts)

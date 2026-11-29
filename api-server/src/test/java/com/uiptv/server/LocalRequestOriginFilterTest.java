@@ -41,6 +41,22 @@ class LocalRequestOriginFilterTest {
     }
 
     @Test
+    void rejectsLanHostWhenServerIsConfiguredForLoopbackOnly() throws Exception {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        FilterChain chain = mock(FilterChain.class);
+        when(request.getScheme()).thenReturn("http");
+        when(request.getHeader("Host")).thenReturn("192.168.1.20:8080");
+        when(request.getServerPort()).thenReturn(8080);
+        when(request.getHeader("Origin")).thenReturn("http://192.168.1.20:8080");
+
+        new LocalRequestOriginFilter().doFilter(request, response, chain);
+
+        verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+        verifyNoInteractions(chain);
+    }
+
+    @Test
     void permitsSameOriginRequestToLoopback() throws Exception {
         HttpServletRequest request = mock(HttpServletRequest.class);
         HttpServletResponse response = mock(HttpServletResponse.class);

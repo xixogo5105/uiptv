@@ -1,9 +1,8 @@
 (function () {
     // Both packages must use the same Mediabunny instance (see the import map).
-    const AC3_URL = 'https://cdn.jsdelivr.net/npm/@mediabunny/ac3@1.62.1/dist/bundles/mediabunny-ac3.min.mjs';
     let library, ac3;
     const loadLibrary = () => library || (library = import('mediabunny').catch(error => { library = null; throw error; }));
-    const loadAc3 = () => ac3 || (ac3 = import(AC3_URL).then(module => module.registerAc3Decoder()).catch(error => { ac3 = null; throw error; }));
+    const loadAc3 = () => ac3 || (ac3 = import('mediabunny-ac3').then(module => module.registerAc3Decoder()).catch(error => { ac3 = null; throw error; }));
     const aborted = () => new DOMException('Playback superseded', 'AbortError');
     const covers = (ranges, time) => {
         for (let i = 0; i < ranges.length; i++) {

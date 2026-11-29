@@ -82,6 +82,10 @@ async function processFile(absFile) {
   const relative = path.relative(srcRoot, absFile);
   const outFile = path.join(outRoot, relative);
   await ensureDir(path.dirname(outFile));
+  if (relative.split(path.sep).includes("vendor")) {
+    await fs.copyFile(absFile, outFile);
+    return;
+  }
   const ext = path.extname(absFile).toLowerCase();
 
   if (ext === ".js") {

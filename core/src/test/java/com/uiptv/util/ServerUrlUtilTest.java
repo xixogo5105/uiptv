@@ -4,6 +4,7 @@ import static org.mockito.Mockito.mockStatic;
 import com.uiptv.service.ConfigurationService;
 import com.uiptv.model.Configuration;
 import com.uiptv.server.UIptvServer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -22,10 +23,21 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class ServerUrlUtilTest {
+    private MockedStatic<LanAccessSettings> mockedLanSettings;
+    private LanAccessSettings lanSettings;
 
     @BeforeEach
     void resetFakeServer() {
         UIptvServer.reset();
+        lanSettings = mock(LanAccessSettings.class);
+        when(lanSettings.isEnabled()).thenReturn(false);
+        mockedLanSettings = mockStatic(LanAccessSettings.class);
+        mockedLanSettings.when(LanAccessSettings::getInstance).thenReturn(lanSettings);
+    }
+
+    @AfterEach
+    void closeLanAccessSettingsMock() {
+        mockedLanSettings.close();
     }
 
     @Test
@@ -94,10 +106,28 @@ class ServerUrlUtilTest {
 
     @Test
     void serverBindAddresses_includePublishedHostAndLoopbackOnly() {
+        assertEquals("127.0.0.1", ServerUrlUtil.getPublishedServerHost());
+        assertEquals(java.util.List.of("127.0.0.1"), ServerUrlUtil.getServerBindAddresses());
         assertTrue(ServerUrlUtil.getServerBindAddresses().contains(ServerUrlUtil.getPublishedServerHost()));
         assertTrue(ServerUrlUtil.isLocalServerHost(ServerUrlUtil.getPublishedServerHost()));
         assertFalse(ServerUrlUtil.isLocalServerHost("203.0.113.10"));
         assertFalse(ServerUrlUtil.getServerBindAddresses().contains("0.0.0.0"));
+    }
+
+    @Test
+    void httpBindRemainsLoopbackWhenLanAccessIsEnabled() {
+        when(lanSettings.isEnabled()).thenReturn(true);
+
+        assertEquals(java.util.List.of("127.0.0.1"), ServerUrlUtil.getHttpServerBindAddresses());
+        assertTrue(ServerUrlUtil.getServerBindAddresses().contains("127.0.0.1"));
+        assertTrue(ServerUrlUtil.getServerBindAddresses().stream().allMatch(address -> {
+            try {
+                java.net.InetAddress parsed = java.net.InetAddress.getByName(address);
+                return parsed.isLoopbackAddress() || parsed.isSiteLocalAddress();
+            } catch (java.net.UnknownHostException error) {
+                return false;
+            }
+        }));
     }
 
     @Test

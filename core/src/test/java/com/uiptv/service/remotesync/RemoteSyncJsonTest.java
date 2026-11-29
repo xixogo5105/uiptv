@@ -12,7 +12,7 @@ class RemoteSyncJsonTest {
     void requestJsonRoundTripsAndroidPortableConfigurationProfile() {
         RemoteSyncRequest request = new RemoteSyncRequest(
                 RemoteSyncDirection.IMPORT_FROM_REMOTE,
-                "1234",
+                "AAAAAAAAAAAAAAAAAAAAAA",
                 "UIPTV Android",
                 new RemoteSyncOptions(true, false, ConfigurationSyncProfile.ANDROID_PORTABLE)
         );
@@ -31,7 +31,7 @@ class RemoteSyncJsonTest {
     void requestJsonDefaultsUnknownConfigurationProfileToDesktopFull() {
         RemoteSyncRequest parsed = RemoteSyncJson.toRequest(new JSONObject()
                 .put("direction", RemoteSyncDirection.IMPORT_FROM_REMOTE.name())
-                .put("verificationCode", "1234")
+                .put("verificationCode", "AAAAAAAAAAAAAAAAAAAAAA")
                 .put("requesterName", "UIPTV Android")
                 .put("syncConfiguration", true)
                 .put("syncExternalPlayerPaths", false)
@@ -40,5 +40,23 @@ class RemoteSyncJsonTest {
         assertEquals(ConfigurationSyncProfile.DESKTOP_FULL, parsed.options().configurationProfile());
         assertFalse(parsed.options().archiveTransfer());
         assertFalse(parsed.options().encryptedTransfer());
+    }
+
+    @Test
+    void sessionStatusDoesNotExposeTransferSecret() {
+        RemoteSyncSessionState state = new RemoteSyncSessionState(
+                "session-id",
+                RemoteSyncDirection.IMPORT_FROM_REMOTE,
+                RemoteSyncStatus.PENDING_APPROVAL,
+                "high-entropy-secret",
+                "UIPTV Android",
+                "127.0.0.1",
+                new RemoteSyncOptions(false, false),
+                "Waiting for approval"
+        );
+
+        JSONObject json = RemoteSyncJson.toJson(state);
+        assertFalse(json.has("verificationCode"));
+        assertEquals("", RemoteSyncJson.toSessionState(json).verificationCode());
     }
 }
