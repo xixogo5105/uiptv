@@ -57,7 +57,7 @@ public class ImdbMetadataService {
             Integer.getInteger("uiptv.imdb.http.maxBodyChars", 2 * 1024 * 1024));
     private static final int MAX_METADATA_CACHE_ENTRIES = Integer.getInteger("uiptv.imdb.cache.max.entries", 1_000);
     private static final long METADATA_CACHE_SUCCESS_MS = Long.getLong("uiptv.imdb.cache.success.ms", 12L * 60L * 60L * 1000L);
-    private static final long METADATA_CACHE_EMPTY_MS = Long.getLong("uiptv.imdb.cache.empty.ms", 10L * 60L * 1000L);
+    private static final long METADATA_CACHE_EMPTY_MS = Long.getLong("uiptv.imdb.cache.empty.ms", 60L * 1000L);
     private static final Map<String, MetadataCacheEntry> METADATA_CACHE = Collections.synchronizedMap(
             new LinkedHashMap<String, MetadataCacheEntry>(256, 0.75f, true) {
                 @Override
@@ -192,15 +192,14 @@ public class ImdbMetadataService {
         if (isBlank(cacheKey) || details == null) {
             return;
         }
-        JSONArray episodesMeta = details.optJSONArray(KEY_EPISODES_META);
-        boolean hasEpisodeMetadata = episodesMeta != null && !episodesMeta.isEmpty();
         boolean hasUsefulHeaderMetadata = details.keySet().stream()
                 .filter(key -> !key.equals("tmdb") && !key.equals(KEY_IMDB_URL) && !key.equals(KEY_EPISODES_META))
                 .map(details::opt)
                 .anyMatch(value -> value != null && value != JSONObject.NULL && !value.toString().isBlank());
-        boolean completeMetadata = moviePreferred
-                ? hasUsefulHeaderMetadata
-                : hasEpisodeMetadata;
+        boolean hasSeriesHeaderMetadata = isNotBlank(details.optString(KEY_COVER, ""))
+                && (isNotBlank(details.optString(KEY_NAME, ""))
+                || isNotBlank(details.optString(KEY_PLOT, "")));
+        boolean completeMetadata = moviePreferred ? hasUsefulHeaderMetadata : hasSeriesHeaderMetadata;
         long ttl = completeMetadata
                 ? METADATA_CACHE_SUCCESS_MS
                 : METADATA_CACHE_EMPTY_MS;

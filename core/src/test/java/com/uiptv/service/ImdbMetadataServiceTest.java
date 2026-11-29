@@ -60,7 +60,8 @@ class ImdbMetadataServiceTest {
         JSONObject incomplete = new JSONObject()
                 .put("tmdb", "tt1234567")
                 .put("imdbUrl", "https://www.imdb.com/title/tt1234567/")
-                .put("name", "Example Show");
+                .put("name", "Example Show")
+                .put("episodesMeta", new JSONArray().put(new JSONObject().put("title", "Pilot")));
         invoke("writeMetadataCache", new Class[]{String.class, JSONObject.class, boolean.class},
                 "incomplete-series", incomplete, false);
         assertCacheExpiryMatches("incomplete-series", "METADATA_CACHE_EMPTY_MS");
@@ -68,6 +69,8 @@ class ImdbMetadataServiceTest {
         service.clearCache();
         JSONObject complete = new JSONObject()
                 .put("name", "Example Show")
+                .put("cover", "https://img/example-show.jpg")
+                .put("plot", "An example series.")
                 .put("episodesMeta", new JSONArray().put(new JSONObject().put("title", "Pilot")));
         invoke("writeMetadataCache", new Class[]{String.class, JSONObject.class, boolean.class},
                 "complete-series", complete, false);

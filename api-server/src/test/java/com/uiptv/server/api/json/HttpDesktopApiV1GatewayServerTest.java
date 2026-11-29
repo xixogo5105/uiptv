@@ -23,6 +23,7 @@ import com.uiptv.service.BookmarkService;
 import com.uiptv.service.CategoryService;
 import com.uiptv.service.ConfigurationService;
 import com.uiptv.service.HandshakeService;
+import com.uiptv.service.ImdbMetadataService;
 import com.uiptv.testsupport.DbBackedTest;
 import com.uiptv.util.AccountType;
 import com.uiptv.util.FetchAPI;
@@ -50,6 +51,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class HttpDesktopApiV1GatewayServerTest extends DbBackedTest {
@@ -857,6 +859,45 @@ class HttpDesktopApiV1GatewayServerTest extends DbBackedTest {
 
         assertEquals(404, removal.getResponseCode());
         assertFalse(removal.getResponseBodyText().contains("provider"));
+    }
+
+    @Test
+    void watchingNowSeriesDetailsLoadsMetadataWithoutAccountOrProviderCalls() throws Exception {
+        String playbackId = DesktopWatchingNowPlaybackStore.getInstance().register(
+                new WatchingNowSeriesRow(
+                        "missing-account", "", AccountType.XTREME_API.name(),
+                        "provider-category", "local-category", "provider-series", "provider-episode",
+                        "Episode One", "1", 1, "Dark", "https://images.test/provider-poster.png", 123L));
+        ImdbMetadataService metadataService = mock(ImdbMetadataService.class);
+        JSONObject metadata = new JSONObject()
+                .put("name", "Dark")
+                .put("cover", "https://images.test/tmdb-poster.png")
+                .put("plot", "A family mystery unfolds across time.")
+                .put("rating", "8.7")
+                .put("genre", "Drama")
+                .put("releaseDate", "2017-12-01")
+                .put("episodesMeta", new JSONArray().put(new JSONObject().put("title", "Secrets")));
+
+        try (MockedStatic<ImdbMetadataService> imdb = mockStatic(ImdbMetadataService.class);
+             MockedStatic<HandshakeService> handshake = mockStatic(HandshakeService.class);
+             MockedStatic<FetchAPI> fetchApi = mockStatic(FetchAPI.class)) {
+            imdb.when(ImdbMetadataService::getInstance).thenReturn(metadataService);
+            when(metadataService.findBestEffortDetails(eq("Dark"), eq(""), any())).thenReturn(metadata);
+
+            StubHttpExchange exchange = new StubHttpExchange(
+                    "/api/v1/watching-now/details?playbackId=" + playbackId, "GET");
+            new HttpDesktopApiV1GatewayServer().handle(exchange);
+
+            assertEquals(200, exchange.getResponseCode());
+            JSONObject response = new JSONObject(exchange.getResponseBodyText());
+            assertEquals("Dark", response.getString("name"));
+            assertEquals("https://images.test/tmdb-poster.png", response.getString("poster"));
+            assertEquals("A family mystery unfolds across time.", response.getString("plot"));
+            assertEquals("Secrets", response.getJSONArray("episodesMeta").getJSONObject(0).getString("title"));
+            verify(metadataService).findBestEffortDetails(eq("Dark"), eq(""), any());
+            handshake.verifyNoInteractions();
+            fetchApi.verifyNoInteractions();
+        }
     }
 
     @Test

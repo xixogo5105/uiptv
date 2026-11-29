@@ -305,6 +305,16 @@ public class CatalogApplicationService {
         return new CatalogSeriesDetailsResult(seasonInfo, episodes, episodesMeta == null ? new JSONArray() : episodesMeta);
     }
 
+    /** Loads only external series metadata; it does not connect to the IPTV account or fetch provider episodes. */
+    public JSONObject getSeriesMetadata(String seriesName) {
+        if (isBlank(seriesName)) {
+            return new JSONObject();
+        }
+        String title = safe(seriesName);
+        List<String> hints = buildFuzzyHints(title, new JSONObject(), new JSONArray());
+        return ImdbMetadataService.getInstance().findBestEffortDetails(title, "", hints);
+    }
+
     private void persistSeriesEpisodes(Account account, String categoryId, String seriesId,
                                        SeriesProviderDetails providerDetails, List<Channel> enriched) {
         if (!account.isCacheEnabled() || enriched.isEmpty() || !isNotBlank(seriesId)) return;

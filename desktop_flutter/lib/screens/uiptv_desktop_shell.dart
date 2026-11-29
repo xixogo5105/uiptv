@@ -19,6 +19,7 @@ import '../player/desktop_playback_recovery_policy.dart';
 import '../player/desktop_channel_queue.dart';
 import '../player/desktop_bookmark_queue.dart';
 import '../player/desktop_pip_window_placement.dart';
+import '../player/desktop_player_hover_policy.dart';
 import '../player/desktop_player_layout.dart';
 import '../player/desktop_player_launcher.dart';
 import '../player/desktop_player_shortcuts.dart';
@@ -3612,13 +3613,18 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   }
 
   void _handlePlayerPointerActivity([Offset? globalPosition]) {
-    if (!_showPlayer || _playerControlsHidden) return;
-    _playerIdleTimer?.cancel();
+    if (!_showPlayer) return;
     if (globalPosition != null) {
       _playerControlsHovered = _playerControlsContain(globalPosition);
     }
-    if (_playerControlsHovered) return;
+    final activity = DesktopPlayerHoverPolicy.onPointerActivity(
+      controlsManuallyHidden: _playerControlsHidden,
+      pointerOverControls: _playerControlsHovered,
+    );
+    if (!activity.revealControls) return;
+    _playerIdleTimer?.cancel();
     if (!_playerHovered) setState(() => _playerHovered = true);
+    if (!activity.scheduleIdleHide) return;
     _playerIdleTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted || _playerControlsHidden || _playerControlsHovered) return;
       setState(() => _playerHovered = false);
@@ -3640,7 +3646,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
 
   void _handlePlayerControlsEnter() {
     _playerControlsHovered = true;
-    _playerIdleTimer?.cancel();
+    _handlePlayerPointerActivity();
   }
 
   void _handlePlayerControlsExit() {

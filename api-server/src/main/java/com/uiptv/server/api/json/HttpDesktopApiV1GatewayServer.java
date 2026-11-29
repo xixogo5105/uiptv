@@ -983,10 +983,7 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
         }
 
         try {
-            var details = CatalogApplicationService.getInstance().getSeriesDetails(
-                    new com.uiptv.application.CatalogSeriesDetailsQuery(
-                            series.accountId(), series.categoryId(), series.seriesId(), series.seriesTitle()));
-            JSONObject info = details.seasonInfo() == null ? new JSONObject() : details.seasonInfo();
+            JSONObject info = CatalogApplicationService.getInstance().getSeriesMetadata(series.seriesTitle());
             String name = info.optString("name", "").trim();
             String poster = info.optString("cover", "").trim();
             JSONObject response = new JSONObject()
@@ -996,8 +993,8 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
                     .put("rating", info.optString("rating", ""))
                     .put("genre", info.optString("genre", ""))
                     .put("releaseDate", info.optString("releaseDate", ""))
-                    .put("episodesMeta", details.episodesMeta() == null ? new JSONArray() : details.episodesMeta())
-                    .put("episodesCount", details.episodes() == null ? 0 : details.episodes().length());
+                    .put("episodesMeta", info.optJSONArray("episodesMeta") == null
+                            ? new JSONArray() : info.optJSONArray("episodesMeta"));
             generateJsonResponse(exchange, response.toString());
         } catch (RuntimeException error) {
             com.uiptv.util.AppLog.addErrorLog(HttpDesktopApiV1GatewayServer.class,
