@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -9,18 +12,19 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
   MediaKit.ensureInitialized();
-  windowManager.waitUntilReadyToShow(
-    const WindowOptions(
-      size: Size(1440, 900),
-      minimumSize: Size(640, 640),
-      center: true,
-      title: 'Favourite - UIPTV',
-    ),
-    () async {
-      await windowManager.maximize();
-      await windowManager.show();
-      await windowManager.focus();
-    },
-  );
+  await windowManager.setTitle('Favourite - UIPTV');
+  await windowManager.setMinimumSize(const Size(640, 640));
+  // The macOS runner sets its frame before Dart starts. Linux can be
+  // maximized while its top-level window is still hidden. Windows reveals the
+  // first frame maximized from its native runner.
+  if (Platform.isLinux) await windowManager.maximize();
   runApp(const UiptvDesktopApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_showInitialWindow());
+  });
+}
+
+Future<void> _showInitialWindow() async {
+  await windowManager.show();
+  await windowManager.focus();
 }
