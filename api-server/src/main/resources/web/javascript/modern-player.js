@@ -1,11 +1,9 @@
 (function () {
-    // Keep the UI and adapters on one release: their shared chunks carry state.
-    const CDN = 'https://cdn.jsdelivr.net/npm/@videojs/cdn@10.1.0/';
     let loading;
     const ready = () => loading || (loading = Promise.all([
-        import(CDN + 'video.js'),
-        import(CDN + 'media/hlsjs-video.js'),
-        import(CDN + 'media/dash-video.js')
+        import('/javascript/vendor/videojs/video.js'),
+        import('/javascript/vendor/videojs/media/hlsjs-video.js'),
+        import('/javascript/vendor/videojs/media/dash-video.js')
     ]));
 
     const syncControls = (media) => {

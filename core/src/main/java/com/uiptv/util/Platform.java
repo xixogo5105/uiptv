@@ -15,9 +15,11 @@ public class Platform {
 
     public static void executeCommand(String command, String args) {
         try {
-            new CmdLineRunner().exec(command + " " + args);
+            new CmdLineRunner().exec(ExternalPlayerCommand.forPlayback(command, args).arguments(), null);
         } catch (CmdLineRunner.CmdLineException e) {
             com.uiptv.util.AppLog.addErrorLog(Platform.class, "Error occurred while executing commands. Error Description: " + e.getMessage());
+        } catch (IllegalArgumentException e) {
+            com.uiptv.util.AppLog.addErrorLog(Platform.class, "External player command or media URL is invalid.");
         }
     }
 

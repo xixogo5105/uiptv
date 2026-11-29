@@ -15,6 +15,7 @@ import com.uiptv.ui.util.ImageCacheManager;
 import com.uiptv.ui.util.UiI18n;
 import com.uiptv.ui.util.UiServerUrlUtil;
 import com.uiptv.util.I18n;
+import com.uiptv.util.LanAccessSettings;
 import com.uiptv.util.ServerUrlUtil;
 import com.uiptv.widget.*;
 import javafx.animation.Animation;
@@ -137,6 +138,7 @@ public class ConfigurationUI extends VBox {
     private final VBox filterAdminControls = new VBox(10);
     private final SwitchToggle autoRunServerOnStartupSwitch = new SwitchToggle();
     private final SwitchToggle webPlaybackProxyEnabledSwitch = new SwitchToggle();
+    private final SwitchToggle lanAccessSwitch = new SwitchToggle();
     private final CheckBox enableThumbnailsCheckBox = new CheckBox(I18n.tr("configEnableThumbnails"));
     private final CheckBox wideViewCheckBox = new CheckBox(I18n.tr("configWideView"));
     private final Hyperlink wideViewHelpLink = new Hyperlink("(?)");
@@ -201,6 +203,7 @@ public class ConfigurationUI extends VBox {
     private boolean syncingPasswordProtectionSelector;
     private boolean syncingFilterLockStateSwitch;
     private boolean syncingConfigurationToForm;
+    private boolean httpsPortAutoFilledForLanToggle;
     private boolean savingConfiguration;
     private boolean playerSelectionSaveDeferred;
     private boolean playerOptionSwitchesConfigured;
@@ -415,10 +418,24 @@ public class ConfigurationUI extends VBox {
         publishM3u8Button.setMaxWidth(Region.USE_PREF_SIZE);
         publishM3u8Button.setPrefWidth(Region.USE_COMPUTED_SIZE);
         httpsServerPort.textProperty().addListener((_, _, _) -> refreshServerStatusUI());
+        lanAccessSwitch.selectedProperty().addListener((_, _, enabled) -> {
+            if (enabled && !syncingConfigurationToForm
+                    && (httpsServerPort.getText() == null || httpsServerPort.getText().isBlank())) {
+                httpsServerPort.setText(ServerUrlUtil.DEFAULT_HTTPS_SERVER_PORT);
+                httpsPortAutoFilledForLanToggle = true;
+            } else if (!enabled && !syncingConfigurationToForm && httpsPortAutoFilledForLanToggle) {
+                if (ServerUrlUtil.DEFAULT_HTTPS_SERVER_PORT.equals(httpsServerPort.getText())) {
+                    httpsServerPort.setText("");
+                }
+                httpsPortAutoFilledForLanToggle = false;
+            }
+            refreshServerStatusUI();
+        });
         VBox serverGroup = new VBox(
                 10,
                 createServerPortRow("HTTP", serverPort, openServerLink),
                 createServerPortRow("HTTPS", httpsServerPort, openSecureServerLink),
+                createSettingSwitchRow("configEnableLanAccess", lanAccessSwitch),
                 createSettingSwitchRow("configAutoRunServerOnStartup", autoRunServerOnStartupSwitch),
                 createSettingSwitchRow("configWebPlaybackProxyEnabled", webPlaybackProxyEnabledSwitch),
                 createServerActionRow()
@@ -436,7 +453,7 @@ public class ConfigurationUI extends VBox {
                 new SettingsSection("filters", I18n.tr("configFilters"), filtersGroupStatusIcon, filtersGroup, filtersHelpLink, "filters parental lock categories channels censor hidden protected"),
                 new SettingsSection("appearance", I18n.tr("configDarkTheme"), null, themeOverridesGroup, themeHelpLink, "appearance theme language plain text thumbnails zoom counts cache expiry clear playback watching now recent"),
                 new SettingsSection("sync", I18n.tr("configDatabaseSyncTitle"), null, databaseSyncGroup, databaseSyncHelpLink, "database sync import export backup remote"),
-                new SettingsSection("server", I18n.tr("configWebServer"), null, serverGroup, webServerHelpLink, "web server https port m3u publish startup"),
+                new SettingsSection("server", I18n.tr("configWebServer"), null, serverGroup, webServerHelpLink, "web server https lan access port m3u publish startup"),
                 new SettingsSection("tmdb", I18n.tr("configTmdbMetadata"), null, tmdbConfigSection, tmdbMetadataHelpLink, "tmdb metadata api token")
         ));
         configureSettingsPillBar();
@@ -1808,6 +1825,7 @@ public class ConfigurationUI extends VBox {
                     : "");
             autoRunServerOnStartupSwitch.setSelected(configuration.isAutoRunServerOnStartup());
             webPlaybackProxyEnabledSwitch.setSelected(configuration.isWebPlaybackProxyEnabled());
+            lanAccessSwitch.setSelected(LanAccessSettings.getInstance().isEnabled());
             resolveChainAndDeepRedirectsCheckBox.setSelected(configuration.isResolveChainAndDeepRedirects());
             cacheExpiryDays.setText(String.valueOf(service.normalizeCacheExpiryDays(configuration.getCacheExpiryDays())));
             tmdbReadAccessToken.setText(configuration.getTmdbReadAccessToken());
@@ -1846,12 +1864,15 @@ public class ConfigurationUI extends VBox {
             savingConfiguration = true;
 
             Configuration previous = service.read();
+            boolean previousLanAccessEnabled = LanAccessSettings.getInstance().isEnabled();
+            boolean lanAccessEnabled = lanAccessSwitch.isSelected();
+            boolean lanAccessChanged = previousLanAccessEnabled != lanAccessEnabled;
             boolean wasAlreadyUnlocked = wasFilterAlreadyUnlocked();
             if (!ensureFilterAccessForPendingSave()) {
                 return false;
             }
             Configuration newConfiguration = buildConfigurationToSave(previous);
-            if (Objects.equals(previous, newConfiguration)) {
+            if (Objects.equals(previous, newConfiguration) && !lanAccessChanged) {
                 updatePersistedFilterState(newConfiguration);
                 refreshConfigurationBlockTitles();
                 refreshHeaderActions();
@@ -1860,8 +1881,26 @@ public class ConfigurationUI extends VBox {
                 }
                 return true; // No changes, but treat as successful save (no-op)
             }
-            saveConfiguration(newConfiguration);
-            applyPostSaveEffects(previous, newConfiguration);
+            if (!Objects.equals(previous, newConfiguration)) {
+                saveConfiguration(newConfiguration);
+                applyPostSaveEffects(previous, newConfiguration);
+            }
+            String issuedLanAccessKey = null;
+            IOException serverRestartFailure = null;
+            if (lanAccessChanged) {
+                if (lanAccessEnabled) {
+                    issuedLanAccessKey = LanAccessSettings.getInstance().enableAndCreateAccessKey();
+                } else {
+                    LanAccessSettings.getInstance().disable();
+                }
+                if (ServerUrlUtil.isServerRunning()) {
+                    try {
+                        ServerUrlUtil.startServerChecked();
+                    } catch (IOException restartError) {
+                        serverRestartFailure = restartError;
+                    }
+                }
+            }
             updatePersistedFilterState(newConfiguration);
             refreshConfigurationBlockTitles();
             refreshHeaderActions();
@@ -1873,6 +1912,22 @@ public class ConfigurationUI extends VBox {
             if (showRestartMessage && restartRequired(previous, newConfiguration)) {
                 showMessageAlert(I18n.tr(CONFIG_EMBED_PLAYER_RESTART_NEEDED));
             }
+            if (issuedLanAccessKey != null) {
+                try {
+                    List<String> lanUrls = ServerUrlUtil.getLanSecureServerUrls();
+                    showLanAccessKey(issuedLanAccessKey,
+                            ServerUrlUtil.getHttpsCertificateFingerprint(),
+                            lanUrls.isEmpty()
+                                    ? I18n.tr("configLanAccessAddressesUnavailable")
+                                    : String.join("\n", lanUrls));
+                } catch (IOException certificateError) {
+                    showErrorAlert(I18n.tr("configLanAccessEnableFailed", certificateError.getMessage()));
+                }
+            }
+            if (serverRestartFailure != null) {
+                showErrorAlert(I18n.tr("configLanAccessEnableFailed", serverRestartFailure.getMessage()));
+            }
+            httpsPortAutoFilledForLanToggle = false;
             return true;
         } catch (Exception _) {
             showErrorAlert(I18n.tr("configFailedToSave"));
@@ -1919,7 +1974,7 @@ public class ConfigurationUI extends VBox {
         configuration.setUiZoomPercent(String.valueOf(getSelectedThemeZoomPercent()));
         configuration.setAutoRunServerOnStartup(autoRunServerOnStartupSwitch.isSelected());
         configuration.setWebPlaybackProxyEnabled(webPlaybackProxyEnabledSwitch.isSelected());
-        configuration.setHttpsServerEnabled(isHttpsServerConfigured());
+        configuration.setHttpsServerEnabled(isHttpsServerConfigured() || lanAccessSwitch.isSelected());
         configuration.setHttpsServerPort(httpsServerPort.getText() == null ? "" : httpsServerPort.getText().trim());
         configuration.setResolveChainAndDeepRedirects(resolveChainAndDeepRedirectsCheckBox.isSelected());
         configuration.setVlcNetworkCachingMs(vlcNetworkCachingMs);
@@ -1938,6 +1993,27 @@ public class ConfigurationUI extends VBox {
         // Persists the three-state selection; mirrors the legacy darkTheme flag as part of the write.
         configuration.applyThemeMode(getSelectedThemeMode());
         return configuration;
+    }
+
+    private void showLanAccessKey(String accessKey, String certificateFingerprint, String secureUrls) {
+        TextArea details = new TextArea(I18n.tr("configLanAccessKeyIssued", accessKey, certificateFingerprint, secureUrls));
+        details.setEditable(false);
+        details.setWrapText(true);
+        details.setPrefRowCount(9);
+        details.setPrefColumnCount(60);
+        details.setMinWidth(520);
+        details.setMaxWidth(720);
+
+        ButtonType closeButton = new ButtonType(I18n.tr(I18N_COMMON_CLOSE), ButtonBar.ButtonData.OK_DONE);
+        Alert alert = new Alert(Alert.AlertType.INFORMATION, "", closeButton);
+        alert.setTitle(I18n.tr("configWebServer"));
+        alert.setHeaderText(I18n.tr("configEnableLanAccess"));
+        alert.getDialogPane().setContent(details);
+        javafx.stage.Window ownerWindow = getScene() == null
+                ? ThemedDialogSupport.activeOwnerWindow()
+                : getScene().getWindow();
+        ThemedDialogSupport.prepare(alert, ownerWindow, "uiptv-alert-dialog");
+        ThemedDialogSupport.showAndWait(alert, ownerWindow);
     }
 
     private boolean wasFilterAlreadyUnlocked() {

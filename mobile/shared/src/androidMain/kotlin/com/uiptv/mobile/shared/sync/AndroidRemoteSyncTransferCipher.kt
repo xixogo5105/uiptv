@@ -2,6 +2,7 @@ package com.uiptv.mobile.shared.sync
 
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.security.SecureRandom
 import java.io.File
 import java.util.Arrays
 import javax.crypto.Cipher
@@ -11,15 +12,39 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 internal object AndroidRemoteSyncTransferCipher {
-    private val magic = "UIPTVRS1".toByteArray(Charsets.US_ASCII)
-    private const val keyAlgorithm = "PBKDF2WithHmacSHA1"
+    private val magic = "UIPTVRS2".toByteArray(Charsets.US_ASCII)
+    private const val keyAlgorithm = "PBKDF2WithHmacSHA256"
     private const val cipherAlgorithm = "AES/GCM/NoPadding"
-    private const val iterations = 120_000
+    private const val iterations = 210_000
     private const val keyBits = 256
     private const val saltBytes = 16
     private const val nonceBytes = 12
     private const val tagBits = 128
     private const val bufferBytes = 256 * 1024
+
+    fun encrypt(source: File, destination: File, verificationCode: String, sessionId: String) {
+        encrypt(source, destination, verificationCode, sessionId, SecureRandom())
+    }
+
+    internal fun encrypt(
+        source: File,
+        destination: File,
+        verificationCode: String,
+        sessionId: String,
+        random: SecureRandom
+    ) {
+        val salt = ByteArray(saltBytes).also(random::nextBytes)
+        val nonce = ByteArray(nonceBytes).also(random::nextBytes)
+        val cipher = initCipher(Cipher.ENCRYPT_MODE, verificationCode, sessionId, salt, nonce)
+        BufferedOutputStream(destination.outputStream()).use { output ->
+            output.write(magic)
+            output.write(salt)
+            output.write(nonce)
+            javax.crypto.CipherOutputStream(output, cipher).use { encryptedOutput ->
+                BufferedInputStream(source.inputStream()).use { input -> input.copyTo(encryptedOutput) }
+            }
+        }
+    }
 
     fun decrypt(source: File, destination: File, verificationCode: String, sessionId: String) {
         BufferedInputStream(source.inputStream()).use { input ->
@@ -64,7 +89,12 @@ internal object AndroidRemoteSyncTransferCipher {
         salt: ByteArray,
         nonce: ByteArray
     ): Cipher {
-        val key = SecretKeySpec(deriveKey(verificationCode, sessionId, salt), "AES")
+        val keyBytes = deriveKey(verificationCode, sessionId, salt)
+        val key = try {
+            SecretKeySpec(keyBytes, "AES")
+        } finally {
+            keyBytes.fill(0)
+        }
         return Cipher.getInstance(cipherAlgorithm).apply {
             init(mode, key, GCMParameterSpec(tagBits, nonce))
         }
@@ -72,10 +102,11 @@ internal object AndroidRemoteSyncTransferCipher {
 
     private fun deriveKey(verificationCode: String, sessionId: String, salt: ByteArray): ByteArray {
         val password = "$verificationCode:$sessionId".toCharArray()
+        val spec = PBEKeySpec(password, salt, iterations, keyBits)
         return try {
-            val spec = PBEKeySpec(password, salt, iterations, keyBits)
             SecretKeyFactory.getInstance(keyAlgorithm).generateSecret(spec).encoded
         } finally {
+            spec.clearPassword()
             password.fill('\u0000')
         }
     }

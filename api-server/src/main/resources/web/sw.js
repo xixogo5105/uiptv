@@ -1,4 +1,4 @@
-const CACHE_NAME = 'uiptv-cache-v129';
+const CACHE_NAME = 'uiptv-cache-v131';
 const urlsToCache = [
   '/',
   '/index.html',
@@ -11,21 +11,25 @@ const urlsToCache = [
   '/icon-maskable-512.png',
   '/css/shared-player.css',
   '/css/spa.css',
+  '/css/vendor/bootstrap-icons.min.css',
+  '/css/vendor/videojs-global.css',
+  '/css/vendor/fonts/bootstrap-icons.woff2',
+  '/css/vendor/fonts/bootstrap-icons.woff',
   '/javascript/playback-utils.js',
   '/javascript/player-controls.js',
   '/javascript/shared-player.js',
   '/javascript/bookmark-watch-utils.js',
   '/javascript/spa.js',
-  'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.css',
-  'https://cdn.jsdelivr.net/npm/@videojs/cdn@10.1.0/global.css',
-  'https://unpkg.com/vue@3.5.44/dist/vue.global.prod.js',
-  'https://cdn.jsdelivr.net/npm/shaka-player@5.2.14/dist/shaka-player.compiled.js',
-  'https://cdn.jsdelivr.net/npm/mpegts.js@1.8.2/dist/mpegts.min.js',
+  '/javascript/vendor/vue.global.prod.js',
+  '/javascript/vendor/shaka-player.compiled.js',
+  '/javascript/vendor/mpegts.min.js',
+  '/javascript/vendor/mediabunny.min.mjs',
+  '/javascript/vendor/mediabunny-ac3.min.mjs',
+  '/javascript/vendor/videojs/video.js',
+  '/javascript/vendor/videojs/media/hlsjs-video.js',
+  '/javascript/vendor/videojs/media/dash-video.js',
   '/javascript/modern-player.js',
-  '/javascript/mkv-player.js',
-  'https://cdn.jsdelivr.net/npm/@videojs/cdn@10.1.0/video.js',
-  'https://cdn.jsdelivr.net/npm/@videojs/cdn@10.1.0/media/hlsjs-video.js',
-  'https://cdn.jsdelivr.net/npm/@videojs/cdn@10.1.0/media/dash-video.js'
+  '/javascript/mkv-player.js'
 ];
 
 const urlsToCacheSet = new Set();
@@ -131,10 +135,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Video.js 10 entries import version-matched shared chunks and adapters.
-  const isPlayerModule = requestUrl.origin === 'https://cdn.jsdelivr.net'
-    && requestUrl.pathname.startsWith('/npm/@videojs/cdn@10.1.0/');
-  if (isPrecachedRequest(requestUrl) || isVersionedStaticAsset(requestUrl) || isPlayerModule) {
+  if (isPrecachedRequest(requestUrl) || isVersionedStaticAsset(requestUrl)) {
     event.respondWith(cacheFirst(event.request, requestUrl));
   }
 });

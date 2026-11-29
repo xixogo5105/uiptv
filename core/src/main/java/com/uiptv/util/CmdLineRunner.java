@@ -8,8 +8,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Utility class to run command line commands.
@@ -17,8 +15,6 @@ import java.util.regex.Pattern;
 public final class CmdLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(CmdLineRunner.class);
-
-    private static final Pattern CMD_PATTERN = Pattern.compile("\"([^\"]*)\"|\\S+");
 
     public static class CmdLineException extends Exception {
 
@@ -39,11 +35,11 @@ public final class CmdLineRunner {
     public void exec(List<String> cmd, Map<String, String> env) throws CmdLineException {
         try {
             ProcessBuilder processBuilder = createProcessBuilder(cmd, env);
-            log.debug("Executing command: {} with ENV={}", cmd, processBuilder.environment());
+            log.debug("Launching external player process");
             Process process = processBuilder.start();
             closeChildInput(process);
         } catch (Exception e) {
-            throw new CmdLineException("error executing command \"" + cmd + "\"", e);
+            throw new CmdLineException("error executing external player process", e);
         }
     }
 
@@ -70,13 +66,48 @@ public final class CmdLineRunner {
             throw new IllegalArgumentException("Command cannot be null or empty");
         }
         List<String> result = new ArrayList<>();
-        Matcher matcher = CMD_PATTERN.matcher(cmd);
-        while (matcher.find()) {
-            if (matcher.group(1) != null) {
-                result.add(matcher.group(1)); // Quoted argument
-            } else {
-                result.add(matcher.group()); // Unquoted argument
+        StringBuilder token = new StringBuilder();
+        char quote = 0;
+        boolean tokenStarted = false;
+        for (int i = 0; i < cmd.length(); i++) {
+            char current = cmd.charAt(i);
+            if (quote == 0 && Character.isWhitespace(current)) {
+                if (tokenStarted) {
+                    result.add(token.toString());
+                    token.setLength(0);
+                    tokenStarted = false;
+                }
+                continue;
             }
+            if (current == '\\' && i + 1 < cmd.length()) {
+                char next = cmd.charAt(i + 1);
+                if (next == quote || quote == 0 && (next == '\'' || next == '"')) {
+                    token.append(next);
+                    i++;
+                    tokenStarted = true;
+                    continue;
+                }
+            }
+            if (current == '\'' || current == '"') {
+                if (quote == 0) {
+                    quote = current;
+                    tokenStarted = true;
+                    continue;
+                }
+                if (quote == current) {
+                    quote = 0;
+                    tokenStarted = true;
+                    continue;
+                }
+            }
+            token.append(current);
+            tokenStarted = true;
+        }
+        if (quote != 0) {
+            throw new IllegalArgumentException("Command contains an unmatched quote");
+        }
+        if (tokenStarted) {
+            result.add(token.toString());
         }
         return result;
     }

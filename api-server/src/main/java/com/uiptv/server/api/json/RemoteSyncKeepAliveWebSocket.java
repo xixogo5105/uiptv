@@ -1,6 +1,8 @@
 package com.uiptv.server.api.json;
 
 import com.uiptv.application.RemoteSyncApplicationService;
+import com.uiptv.service.remotesync.RemoteSyncHttpClient;
+import com.uiptv.service.remotesync.RemoteSyncSessionService;
 import com.uiptv.service.remotesync.RemoteSyncStatus;
 import com.uiptv.util.AppLog;
 import org.eclipse.jetty.ee9.websocket.api.Session;
@@ -27,6 +29,8 @@ public final class RemoteSyncKeepAliveWebSocket extends JettyWebSocketServlet {
             List<String> sessionIds = request.getParameterMap().get("sessionId");
             if (sessionIds == null || sessionIds.isEmpty() || sessionIds.getFirst().isBlank()) return null;
             String sessionId = sessionIds.getFirst();
+            if (!RemoteSyncSessionService.getInstance().isSessionSecretValid(
+                    sessionId, request.getHeader(RemoteSyncHttpClient.SESSION_SECRET_HEADER))) return null;
             try {
                 RemoteSyncStatus status = RemoteSyncApplicationService.getInstance()
                         .getSessionState(sessionId).status();

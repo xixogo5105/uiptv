@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RemoteSyncSessionServiceTest extends DbBackedTest {
     private static final long STATUS_POLL_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(10);
+    private static final String TEST_TRANSFER_SECRET = "AAAAAAAAAAAAAAAAAAAAAA";
 
     private final DatabaseSnapshotService snapshotService = new DatabaseSnapshotService();
 
@@ -45,11 +46,33 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
                 new RecordingNotifier()
         );
         RemoteSyncRequest request = new RemoteSyncRequest(
-                RemoteSyncDirection.EXPORT_TO_REMOTE, "1234", "remote", new RemoteSyncOptions(false, false));
+                RemoteSyncDirection.EXPORT_TO_REMOTE, TEST_TRANSFER_SECRET, "remote", new RemoteSyncOptions(false, false));
 
         for (int i = 0; i < 5; i++) service.createSession(request, "10.0.0.8");
 
         assertThrows(IllegalStateException.class, () -> service.createSession(request, "10.0.0.8"));
+    }
+
+    @Test
+    void sessionCapabilityMustMatchTheGeneratedTransferSecret() {
+        RemoteSyncSessionService service = new RemoteSyncSessionService(
+                snapshotService,
+                DatabaseSyncService.getInstance(),
+                Clock.systemUTC(),
+                (request, decisionConsumer) -> { },
+                new RecordingNotifier()
+        );
+        String sessionId = service.createSession(new RemoteSyncRequest(
+                RemoteSyncDirection.EXPORT_TO_REMOTE,
+                TEST_TRANSFER_SECRET,
+                "remote",
+                new RemoteSyncOptions(false, false)
+        ), "10.0.0.8").sessionId();
+
+        assertTrue(service.isSessionSecretValid(sessionId, TEST_TRANSFER_SECRET));
+        assertFalse(service.isSessionSecretValid(sessionId, "BBBBBBBBBBBBBBBBBBBBBB"));
+        assertFalse(service.isSessionSecretValid(sessionId, null));
+        assertFalse(service.isSessionSecretValid("missing-session", TEST_TRANSFER_SECRET));
     }
 
     @Test
@@ -66,7 +89,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
                 new RecordingNotifier()
         );
         String sessionId = withDatabase(database, () -> service.createSession(
-                new RemoteSyncRequest(RemoteSyncDirection.EXPORT_TO_REMOTE, "1234", "remote",
+                new RemoteSyncRequest(RemoteSyncDirection.EXPORT_TO_REMOTE, TEST_TRANSFER_SECRET, "remote",
                         new RemoteSyncOptions(false, false)), "10.0.0.8").sessionId());
         InputStream blockedBody = new InputStream() {
             @Override public int read() throws IOException { return read(new byte[1], 0, 1); }
@@ -136,7 +159,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
             RemoteSyncSessionState created = service.createSession(
                 new RemoteSyncRequest(
                         RemoteSyncDirection.EXPORT_TO_REMOTE,
-                        "1234",
+                        TEST_TRANSFER_SECRET,
                         "machine-a",
                         new RemoteSyncOptions(true, false)
                 ),
@@ -150,7 +173,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
 
         Path sourceArchive = snapshotService.createSnapshotArchive(sourceDb.toString());
         Path encryptedUpload = tempDir.resolve("source-upload.bin");
-        RemoteSyncTransferCipher.encrypt(sourceArchive, encryptedUpload, "1234", sessionId);
+        RemoteSyncTransferCipher.encrypt(sourceArchive, encryptedUpload, TEST_TRANSFER_SECRET, sessionId);
         try (InputStream snapshotStream = Files.newInputStream(encryptedUpload)) {
             withDatabase(remoteDb, () -> {
                 try {
@@ -202,7 +225,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
         String sessionId = withDatabase(remoteDb, () -> service.createSession(
                 new RemoteSyncRequest(
                         RemoteSyncDirection.EXPORT_TO_REMOTE,
-                        "2468",
+                        TEST_TRANSFER_SECRET,
                         "machine-a",
                         new RemoteSyncOptions(false, false)
                 ),
@@ -211,7 +234,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
 
         Path sourceArchive = snapshotService.createSnapshotArchive(sourceDb.toString());
         Path encryptedUpload = tempDir.resolve("source-config-excluded-upload.bin");
-        RemoteSyncTransferCipher.encrypt(sourceArchive, encryptedUpload, "2468", sessionId);
+        RemoteSyncTransferCipher.encrypt(sourceArchive, encryptedUpload, TEST_TRANSFER_SECRET, sessionId);
         try (InputStream snapshotStream = Files.newInputStream(encryptedUpload)) {
             withDatabase(remoteDb, () -> {
                 try {
@@ -254,7 +277,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
         String sessionId = withDatabase(remoteDb, () -> service.createSession(
                 new RemoteSyncRequest(
                         RemoteSyncDirection.EXPORT_TO_REMOTE,
-                        "2222",
+                        TEST_TRANSFER_SECRET,
                         "machine-a",
                         new RemoteSyncOptions(true, false)
                 ),
@@ -264,7 +287,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
         Path invalidSnapshot = tempDir.resolve("invalid-upload.db");
         Path encryptedInvalidSnapshot = tempDir.resolve("invalid-upload.bin");
         Files.writeString(invalidSnapshot, "not a sqlite database");
-        RemoteSyncTransferCipher.encrypt(invalidSnapshot, encryptedInvalidSnapshot, "2222", sessionId);
+        RemoteSyncTransferCipher.encrypt(invalidSnapshot, encryptedInvalidSnapshot, TEST_TRANSFER_SECRET, sessionId);
 
         Exception failure;
         try (InputStream snapshotStream = Files.newInputStream(encryptedInvalidSnapshot)) {
@@ -298,7 +321,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
         String sessionId = withDatabase(remoteDb, () -> service.createSession(
                 new RemoteSyncRequest(
                         RemoteSyncDirection.EXPORT_TO_REMOTE,
-                        "3333",
+                        TEST_TRANSFER_SECRET,
                         "machine-a",
                         new RemoteSyncOptions(true, false)
                 ),
@@ -342,7 +365,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
         String sessionId = withDatabase(remoteDb, () -> service.createSession(
                 new RemoteSyncRequest(
                         RemoteSyncDirection.IMPORT_FROM_REMOTE,
-                        "5678",
+                        TEST_TRANSFER_SECRET,
                         "machine-a",
                         new RemoteSyncOptions(true, true)
                 ),
@@ -355,7 +378,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
         Path encryptedDownload = service.getDownloadSnapshot(sessionId);
         assertTrue(Files.exists(encryptedDownload));
         Path downloadArchive = tempDir.resolve("download.zip");
-        RemoteSyncTransferCipher.decrypt(encryptedDownload, downloadArchive, "5678", sessionId);
+        RemoteSyncTransferCipher.decrypt(encryptedDownload, downloadArchive, TEST_TRANSFER_SECRET, sessionId);
         Path downloadSnapshot = snapshotService.extractSnapshotDatabase(downloadArchive);
 
         try {
@@ -407,7 +430,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
             sessionId = service.createSession(
                     new RemoteSyncRequest(
                             RemoteSyncDirection.IMPORT_FROM_REMOTE,
-                            "1357",
+                        TEST_TRANSFER_SECRET,
                             "machine-a",
                             new RemoteSyncOptions(true, true)
                     ),
@@ -454,12 +477,12 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
                 IllegalArgumentException.class,
                 () -> service.createSession(invalidRequest, "10.0.0.8")
         );
-        assertTrue(invalidCode.getMessage().contains("four digit"));
+        assertTrue(invalidCode.getMessage().contains("128-bit"));
 
         String sessionId = service.createSession(
                 new RemoteSyncRequest(
                         RemoteSyncDirection.EXPORT_TO_REMOTE,
-                        "1234",
+                        TEST_TRANSFER_SECRET,
                         "machine-a",
                         new RemoteSyncOptions(false, false)
                 ),
@@ -482,7 +505,7 @@ class RemoteSyncSessionServiceTest extends DbBackedTest {
                 new RecordingNotifier()
         );
         String sessionId = withDatabase(remoteDb, () -> service.createSession(
-                new RemoteSyncRequest(RemoteSyncDirection.IMPORT_FROM_REMOTE, "4321", "mobile",
+                new RemoteSyncRequest(RemoteSyncDirection.IMPORT_FROM_REMOTE, TEST_TRANSFER_SECRET, "mobile",
                         new RemoteSyncOptions(false, false)),
                 "10.0.0.9").sessionId());
 
