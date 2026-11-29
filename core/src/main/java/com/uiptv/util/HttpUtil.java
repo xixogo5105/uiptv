@@ -53,7 +53,7 @@ import java.util.stream.Collectors;
 @SuppressWarnings("java:S1874")
 public class HttpUtil {
     private static final int MAX_LOG_BODY_CHARS = Integer.getInteger("uiptv.http.log.max.body.chars", 4000);
-    private static final List<String> SENSITIVE_HEADERS = List.of("authorization", "cookie", "set-cookie", "proxy-authorization");
+    private static final List<String> SENSITIVE_HEADERS = List.of("authorization", "cookie", "set-cookie", "proxy-authorization", "x-uiptv-remote-sync-secret");
     private static final Set<String> SENSITIVE_QUERY_KEYS = Set.of(
             "authorization", "auth", "cookie", "key", "mac", "pass", "password", "play_token",
             "pwd", "secret", "session", "sessionid", "signature", "token", "user", "username"

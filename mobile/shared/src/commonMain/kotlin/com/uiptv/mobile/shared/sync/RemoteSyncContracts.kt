@@ -3,6 +3,8 @@ package com.uiptv.mobile.shared.sync
 import com.uiptv.mobile.shared.db.DatabaseSyncReport
 import kotlinx.coroutines.delay
 
+const val REMOTE_SYNC_SESSION_SECRET_HEADER = "X-UIPTV-Remote-Sync-Secret"
+
 enum class RemoteSyncDirection {
     EXPORT_TO_REMOTE,
     IMPORT_FROM_REMOTE
@@ -78,11 +80,11 @@ interface RemoteSyncClient {
 
     suspend fun request(baseUrl: String, request: RemoteSyncRequest): RemoteSyncSessionState
 
-    suspend fun status(baseUrl: String, sessionId: String): RemoteSyncSessionState
+    suspend fun status(baseUrl: String, sessionId: String, transferSecret: String): RemoteSyncSessionState
 
-    suspend fun download(baseUrl: String, sessionId: String): ByteArray
+    suspend fun download(baseUrl: String, sessionId: String, transferSecret: String): ByteArray
 
-    suspend fun complete(baseUrl: String, sessionId: String, success: Boolean, message: String)
+    suspend fun complete(baseUrl: String, sessionId: String, transferSecret: String, success: Boolean, message: String)
 }
 
 enum class RemoteSyncProgressStep {
@@ -138,17 +140,17 @@ class PullFromDesktopSyncUseCase(
             sessionId = session.sessionId
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.WAITING_FOR_APPROVAL, verificationCode))
 
-            val readySession = waitForDownload(baseUrl, sessionId)
+            val readySession = waitForDownload(baseUrl, sessionId, verificationCode)
             sessionId = readySession.sessionId.ifBlank { sessionId }
 
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.DOWNLOADING, verificationCode))
-            val snapshot = client.download(baseUrl, sessionId)
+            val snapshot = client.download(baseUrl, sessionId, verificationCode)
 
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.APPLYING_SYNC, verificationCode))
             val report = snapshotApplier.apply(snapshot)
 
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.COMPLETING_REMOTE, verificationCode))
-            client.complete(baseUrl, sessionId, success = true, message = "Remote database sync completed.")
+            client.complete(baseUrl, sessionId, transferSecret = verificationCode, success = true, message = "Remote database sync completed.")
 
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.FINISHED, verificationCode))
             return RemoteSyncPullResult(report, "Remote database sync completed.")
@@ -158,6 +160,7 @@ class PullFromDesktopSyncUseCase(
                     client.complete(
                         baseUrl,
                         sessionId,
+                        transferSecret = verificationCode,
                         success = false,
                         message = ex.message ?: "Remote sync failed."
                     )
@@ -167,9 +170,9 @@ class PullFromDesktopSyncUseCase(
         }
     }
 
-    private suspend fun waitForDownload(baseUrl: String, sessionId: String): RemoteSyncSessionState {
+    private suspend fun waitForDownload(baseUrl: String, sessionId: String, transferSecret: String): RemoteSyncSessionState {
         repeat(180) {
-            val state = client.status(baseUrl, sessionId)
+            val state = client.status(baseUrl, sessionId, transferSecret)
             when (state.status) {
                 RemoteSyncStatus.READY_FOR_DOWNLOAD,
                 RemoteSyncStatus.COMPLETED -> return state
@@ -201,9 +204,6 @@ fun buildRemoteSyncBaseUrl(host: String, port: Int): String {
     require(normalizedHost.isNotBlank()) { "Host is required." }
     return "$scheme://$normalizedHost:$port"
 }
-
-fun createFourDigitVerificationCode(randomInt: (Int) -> Int): String =
-    randomInt(10_000).coerceIn(0, 9_999).toString().padStart(4, '0')
 
 private fun String.withoutPort(): String {
     if (startsWith("[") && contains("]")) {

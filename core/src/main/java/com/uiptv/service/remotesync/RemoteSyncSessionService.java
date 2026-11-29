@@ -11,7 +11,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -98,6 +100,24 @@ public class RemoteSyncSessionService {
         synchronized (session.monitor) {
             expireIfNeeded(session);
             return session.toPublicState();
+        }
+    }
+
+    /** Constant-time validation for the short-lived secret attached to a sync session. */
+    public boolean isSessionSecretValid(String sessionId, String candidateSecret) {
+        if (candidateSecret == null || candidateSecret.isBlank()) return false;
+        SessionState session = sessions.get(blankToFallback(sessionId, ""));
+        if (session == null) return false;
+        synchronized (session.monitor) {
+            expireIfNeeded(session);
+            byte[] expected = session.verificationCode.getBytes(StandardCharsets.UTF_8);
+            byte[] candidate = candidateSecret.getBytes(StandardCharsets.UTF_8);
+            try {
+                return MessageDigest.isEqual(expected, candidate);
+            } finally {
+                java.util.Arrays.fill(expected, (byte) 0);
+                java.util.Arrays.fill(candidate, (byte) 0);
+            }
         }
     }
 
@@ -365,8 +385,8 @@ public class RemoteSyncSessionService {
             throw new IllegalArgumentException("options are required");
         }
         String code = blankToFallback(request.verificationCode(), "");
-        if (!code.matches("\\d{4}")) {
-            throw new IllegalArgumentException("verificationCode must be a four digit code");
+        if (!code.matches("[A-Za-z0-9_-]{22}")) {
+            throw new IllegalArgumentException("verificationCode must be a 128-bit URL-safe transfer secret");
         }
     }
 

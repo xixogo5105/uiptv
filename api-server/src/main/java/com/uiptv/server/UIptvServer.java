@@ -90,9 +90,9 @@ public class UIptvServer {
         httpConfig.setRequestHeaderSize(8192);
         httpConfig.setResponseHeaderSize(8192);
 
-        List<String> bindAddresses = getServerBindAddresses();
+        List<String> httpBindAddresses = getHttpServerBindAddresses();
         if (includePublicListeners) {
-            for (String bindAddress : bindAddresses) {
+            for (String bindAddress : httpBindAddresses) {
                 ServerConnector httpConnector = new ServerConnector(httpServer,
                         new HttpConnectionFactory(httpConfig));
                 httpConnector.setHost(bindAddress);
@@ -110,13 +110,14 @@ public class UIptvServer {
         httpServer.addConnector(desktopApiConnector);
 
         if (includePublicListeners && httpsEnabled) {
-            var sslContext = LocalHttpsCertificateStore.sslContext(bindAddresses);
+            List<String> httpsBindAddresses = getServerBindAddresses();
+            var sslContext = LocalHttpsCertificateStore.sslContext(httpsBindAddresses);
             HttpConfiguration httpsConfig = new HttpConfiguration(httpConfig);
             httpsConfig.addCustomizer(new SecureRequestCustomizer());
             SslContextFactory.Server sslContextFactory = new SslContextFactory.Server();
             sslContextFactory.setSslContext(sslContext);
             
-            for (String bindAddress : bindAddresses) {
+            for (String bindAddress : httpsBindAddresses) {
                 ServerConnector httpsConnector = new ServerConnector(httpServer,
                         new SslConnectionFactory(sslContextFactory, "http/1.1"),
                         new HttpConnectionFactory(httpsConfig));
@@ -139,6 +140,8 @@ public class UIptvServer {
         context.addFilter(new FilterHolder(new LocalRequestOriginFilter()), "/*", null);
         context.addFilter(new FilterHolder(new DesktopApiSecurityFilter(DESKTOP_API_TOKEN)),
                 "/api/v1/*", null);
+        context.addFilter(new FilterHolder(new LanAccessAuthenticationFilter()), "/*", null);
+        context.addFilter(new FilterHolder(new RemoteSyncSessionAuthenticationFilter()), "/remote-sync/*", null);
 
         // SPA routes
         addServlet(context, "/", new HttpSpaHtmlServer());
@@ -304,6 +307,10 @@ public class UIptvServer {
 
     public static synchronized boolean isRunning() {
         return httpServer != null && httpServer.isRunning();
+    }
+
+    public static String getHttpsCertificateFingerprint() throws IOException {
+        return LocalHttpsCertificateStore.fingerprint(getServerBindAddresses());
     }
 
     private static void addServerStartedLog(boolean publicListenersStarted) {

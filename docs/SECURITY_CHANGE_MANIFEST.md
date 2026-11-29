@@ -1,0 +1,151 @@
+# Security hardening change manifest
+
+Complete inventory of files changed for this task on `main`. The pre-existing
+untracked `desktop_flutter/` directory is intentionally excluded.
+
+## Modified tracked files
+
+- `api-server/src/main/java/com/uiptv/server/LocalHttpsCertificateStore.java`
+- `api-server/src/main/java/com/uiptv/server/HttpCssServer.java`
+- `api-server/src/main/java/com/uiptv/server/UIptvServer.java`
+- `api-server/src/main/java/com/uiptv/server/api/json/RemoteSyncKeepAliveWebSocket.java`
+- `api-server/src/main/resources/web/index.html`
+- `api-server/src/main/resources/web/javascript/mkv-player.js`
+- `api-server/src/main/resources/web/javascript/modern-player.js`
+- `api-server/src/main/resources/web/scripts/build-web-assets.mjs`
+- `api-server/src/main/resources/web/sw.js`
+- `api-server/src/test/java/com/uiptv/server/LocalRequestOriginFilterTest.java`
+- `core/src/main/java/com/uiptv/service/remotesync/RemoteSyncClientService.java`
+- `core/src/main/java/com/uiptv/service/remotesync/RemoteSyncHttpClient.java`
+- `core/src/main/java/com/uiptv/service/remotesync/RemoteSyncJson.java`
+- `core/src/main/java/com/uiptv/service/remotesync/RemoteSyncSessionService.java`
+- `core/src/main/java/com/uiptv/service/remotesync/RemoteSyncTransferCipher.java`
+- `core/src/main/java/com/uiptv/service/remotesync/VerificationCodeGenerator.java`
+- `core/src/main/java/com/uiptv/util/CmdLineRunner.java`
+- `core/src/main/java/com/uiptv/util/HttpUtil.java`
+- `core/src/main/java/module-info.java`
+- `core/src/main/java/com/uiptv/util/Platform.java`
+- `core/src/main/java/com/uiptv/util/ServerUrlUtil.java`
+- `core/src/test/java/com/uiptv/application/RemoteSyncApplicationServiceTest.java`
+- `core/src/test/java/com/uiptv/service/remotesync/RemoteSyncClientServiceTest.java`
+- `core/src/test/java/com/uiptv/service/remotesync/RemoteSyncHttpClientTest.java`
+- `core/src/test/java/com/uiptv/service/remotesync/RemoteSyncJsonTest.java`
+- `core/src/test/java/com/uiptv/service/remotesync/RemoteSyncSessionServiceTest.java`
+- `core/src/test/java/com/uiptv/util/CmdLineRunnerTest.java`
+- `core/src/test/java/com/uiptv/util/HttpUtilTest.java`
+- `core/src/test/java/com/uiptv/util/ServerUrlUtilTest.java`
+- `core/src/main/resources/i18n/messages_*.properties` (27 language bundles)
+- `javafx-app/src/main/java/com/uiptv/ui/ConfigurationUI.java`
+- `mobile/shared/src/androidMain/kotlin/com/uiptv/mobile/shared/sync/AndroidRemoteSyncClient.kt`
+- `mobile/shared/src/androidMain/kotlin/com/uiptv/mobile/shared/sync/AndroidRemoteSyncPullService.kt`
+- `mobile/shared/src/androidMain/kotlin/com/uiptv/mobile/shared/sync/AndroidRemoteSyncTransferCipher.kt`
+- `mobile/shared/src/commonMain/kotlin/com/uiptv/mobile/shared/sync/RemoteSyncContracts.kt`
+- `mobile/shared/src/commonTest/kotlin/com/uiptv/mobile/shared/sync/RemoteSyncContractsTest.kt`
+
+## Added source, tests and documentation
+
+- `api-server/src/main/java/com/uiptv/server/RemoteSyncSessionAuthenticationFilter.java`
+- `api-server/src/main/java/com/uiptv/server/LanAccessAuthenticationFilter.java`
+- `api-server/src/test/java/com/uiptv/server/LanAccessAuthenticationFilterTest.java`
+- `api-server/src/test/java/com/uiptv/server/HttpCssServerTest.java`
+- `api-server/src/test/java/com/uiptv/server/LocalHttpsCertificateStoreTest.java`
+- `api-server/src/test/java/com/uiptv/server/RemoteSyncSessionAuthenticationFilterTest.java`
+- `api-server/src/test/java/com/uiptv/server/WebVendorAssetsTest.java`
+- `core/src/main/java/com/uiptv/util/ExternalPlayerCommand.java`
+- `core/src/main/java/com/uiptv/util/LanAccessSettings.java`
+- `core/src/test/java/com/uiptv/util/LanAccessSettingsTest.java`
+- `core/src/test/java/com/uiptv/service/remotesync/RemoteSyncTransferCipherInteropTest.java`
+- `core/src/test/java/com/uiptv/service/remotesync/VerificationCodeGeneratorTest.java`
+- `docs/SECURITY_HARDENING.md`
+- `docs/SECURITY_TESTING.md`
+- `docs/VLC_WORKER_PROCESS_PROPOSAL.md`
+- `mobile/shared/src/androidHostTest/kotlin/com/uiptv/mobile/shared/sync/AndroidRemoteSyncTransferCipherTest.kt`
+
+## Added packaged web assets and notices
+
+- `api-server/src/main/resources/web/css/vendor/bootstrap-icons.min.css`
+- `api-server/src/main/resources/web/css/vendor/fonts/bootstrap-icons.woff`
+- `api-server/src/main/resources/web/css/vendor/fonts/bootstrap-icons.woff2`
+- `api-server/src/main/resources/web/css/vendor/videojs-global.css`
+- `api-server/src/main/resources/web/javascript/vendor/mediabunny-ac3.min.mjs`
+- `api-server/src/main/resources/web/javascript/vendor/mediabunny.min.mjs`
+- `api-server/src/main/resources/web/javascript/vendor/mpegts.min.js`
+- `api-server/src/main/resources/web/javascript/vendor/shaka-player.compiled.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/i18n-BdP2ANgX.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/i18n-BfZDJOyu.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/i18n.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/media/dash-video.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/media/hlsjs-video.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/player-BdRyYiuB.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/airplay-button.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/audio-track-radio-group.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/buffering-indicator.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/captions-button.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/captions-radio-group.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/cast-button.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/container.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/controls-backdrop.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/controls-content.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/controls-group.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/controls.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/dialog-backdrop.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/dialog-close.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/dialog-description.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/dialog-popup.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/dialog-title.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/error-dialog.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/fullscreen-button.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/gesture.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/hotkey.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/menu-content.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/menu-item-indicator.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/menu-item.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/menu-radio-item.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/menu-separator.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/menu.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/mute-button.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/pip-button.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/play-button.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/playback-rate-radio-group.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/poster.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/quality-radio-group.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/seek-indicator-value.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/seek-indicator.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/slider-buffer.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/slider-fill.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/slider-preview.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/slider-thumb.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/slider-thumbnail.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/slider-track.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/slider-value.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/status-announcer.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/status-indicator-value.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/status-indicator.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/time-slider-chapter-title.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/time-slider-chapters.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/time-slider.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/time.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/title.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/tooltip-group.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/tooltip-label.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/tooltip-shortcut.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/tooltip.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/volume-indicator-fill.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/volume-indicator-value.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/volume-indicator.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/volume-popover.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/ui/volume-slider.js`
+- `api-server/src/main/resources/web/javascript/vendor/videojs/video.js`
+- `api-server/src/main/resources/web/javascript/vendor/vue.global.prod.js`
+- `api-server/src/main/resources/web/vendor/THIRD_PARTY_NOTICES.md`
+- `api-server/src/main/resources/web/vendor/licenses/bootstrap-icons-1.13.2-LICENSE.txt`
+- `api-server/src/main/resources/web/vendor/licenses/dashjs-embedded-LICENSE.txt`
+- `api-server/src/main/resources/web/vendor/licenses/mediabunny-1.62.1-LICENSE.txt`
+- `api-server/src/main/resources/web/vendor/licenses/mediabunny-ac3-1.62.1-LICENSE.txt`
+- `api-server/src/main/resources/web/vendor/licenses/mpegts-bundle-notices.txt`
+- `api-server/src/main/resources/web/vendor/licenses/mpegts.js-1.8.2-LICENSE.txt`
+- `api-server/src/main/resources/web/vendor/licenses/shaka-player-5.2.14-LICENSE.txt`
+- `api-server/src/main/resources/web/vendor/licenses/videojs-cdn-10.1.0-LICENSE.txt`
+- `api-server/src/main/resources/web/vendor/licenses/vue-3.5.44-LICENSE.txt`
+
+- `docs/SECURITY_CHANGE_MANIFEST.md` (this inventory)

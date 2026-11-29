@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.net.URI;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.file.Files;
@@ -16,8 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
+import java.util.Locale;
 
 public class RemoteSyncHttpClient {
+    public static final String SESSION_SECRET_HEADER = "X-UIPTV-Remote-Sync-Secret";
     private static final int DEFAULT_CONNECT_TIMEOUT_SECONDS = Integer.getInteger("uiptv.remote.sync.http.connect.timeout.seconds", 10);
     private static final int DEFAULT_CONNECTION_REQUEST_TIMEOUT_SECONDS = Integer.getInteger("uiptv.remote.sync.http.connection.request.timeout.seconds", 10);
     private static final int DEFAULT_RESPONSE_TIMEOUT_SECONDS = Integer.getInteger("uiptv.remote.sync.http.response.timeout.seconds", 120);
@@ -32,6 +36,7 @@ public class RemoteSyncHttpClient {
     private static final HttpClient KEEPALIVE_HTTP_CLIENT = createKeepAliveHttpClient();
 
     public void checkHealth(String baseUrl) throws IOException {
+        baseUrl = requireSecureBaseUrl(baseUrl);
         JSONObject json = executeJson(HttpUtil.sendRequest(baseUrl + "/remote-sync/health", null, "GET", null, REQUEST_OPTIONS));
         if (!"ok".equalsIgnoreCase(json.optString("status", ""))) {
             throw new IOException("Remote sync server did not respond with OK status");
@@ -39,6 +44,7 @@ public class RemoteSyncHttpClient {
     }
 
     public RemoteSyncSessionState createSession(String baseUrl, RemoteSyncRequest request) throws IOException {
+        baseUrl = requireSecureBaseUrl(baseUrl);
         JSONObject response = executeJson(HttpUtil.sendRequest(
                 baseUrl + "/remote-sync/request",
                 JSON_HEADERS,
@@ -49,10 +55,11 @@ public class RemoteSyncHttpClient {
         return RemoteSyncJson.toSessionState(response);
     }
 
-    public RemoteSyncSessionState getSessionState(String baseUrl, String sessionId) throws IOException {
+    public RemoteSyncSessionState getSessionState(String baseUrl, String sessionId, String transferSecret) throws IOException {
+        baseUrl = requireSecureBaseUrl(baseUrl);
         JSONObject response = executeJson(HttpUtil.sendRequest(
                 sessionUrl(baseUrl, "/remote-sync/status", sessionId),
-                null,
+                authenticatedHeaders(transferSecret),
                 "GET",
                 null,
                 REQUEST_OPTIONS
@@ -61,13 +68,15 @@ public class RemoteSyncHttpClient {
     }
 
     /** Opens a persistent guest connection; the host sends ping frames and renews its lease on pong. */
-    public AutoCloseable openKeepAlive(String baseUrl, String sessionId) throws IOException {
+    public AutoCloseable openKeepAlive(String baseUrl, String sessionId, String transferSecret) throws IOException {
+        baseUrl = requireSecureBaseUrl(baseUrl);
         String websocketBase = baseUrl.startsWith("https://")
                 ? "wss://" + baseUrl.substring("https://".length())
                 : "ws://" + baseUrl.substring("http://".length());
         URI uri = URI.create(sessionUrl(websocketBase, "/remote-sync/keepalive", sessionId));
         try {
             WebSocket socket = KEEPALIVE_HTTP_CLIENT.newWebSocketBuilder()
+                    .header(SESSION_SECRET_HEADER, transferSecret)
                     .buildAsync(uri, new WebSocket.Listener() {
                         @Override
                         public void onOpen(WebSocket webSocket) {
@@ -103,10 +112,11 @@ public class RemoteSyncHttpClient {
         }
     }
 
-    public RemoteSyncExecutionResult uploadSnapshot(String baseUrl, String sessionId, Path snapshotPath) throws IOException {
+    public RemoteSyncExecutionResult uploadSnapshot(String baseUrl, String sessionId, String transferSecret, Path snapshotPath) throws IOException {
+        baseUrl = requireSecureBaseUrl(baseUrl);
         return RemoteSyncJson.toExecutionResult(executeJson(HttpUtil.sendFileRequest(
                 sessionUrl(baseUrl, "/remote-sync/upload", sessionId),
-                null,
+                authenticatedHeaders(transferSecret),
                 "PUT",
                 snapshotPath,
                 ContentType.APPLICATION_OCTET_STREAM,
@@ -114,10 +124,11 @@ public class RemoteSyncHttpClient {
         )));
     }
 
-    public Path downloadSnapshot(String baseUrl, String sessionId) throws IOException {
+    public Path downloadSnapshot(String baseUrl, String sessionId, String transferSecret) throws IOException {
+        baseUrl = requireSecureBaseUrl(baseUrl);
         try (HttpUtil.StreamResult response = HttpUtil.openStream(
                 sessionUrl(baseUrl, "/remote-sync/download", sessionId),
-                null,
+                authenticatedHeaders(transferSecret),
                 "GET",
                 null,
                 REQUEST_OPTIONS
@@ -136,14 +147,15 @@ public class RemoteSyncHttpClient {
         }
     }
 
-    public void completeSession(String baseUrl, String sessionId, boolean success, String message) throws IOException {
+    public void completeSession(String baseUrl, String sessionId, String transferSecret, boolean success, String message) throws IOException {
+        baseUrl = requireSecureBaseUrl(baseUrl);
         JSONObject json = new JSONObject()
                 .put("sessionId", sessionId)
                 .put("success", success)
                 .put("message", message == null ? "" : message);
         executeJson(HttpUtil.sendRequest(
                 baseUrl + "/remote-sync/complete",
-                JSON_HEADERS,
+                mergeHeaders(JSON_HEADERS, authenticatedHeaders(transferSecret)),
                 "POST",
                 json.toString(),
                 REQUEST_OPTIONS
@@ -163,6 +175,72 @@ public class RemoteSyncHttpClient {
     private static String sessionUrl(String baseUrl, String path, String sessionId) {
         String encodedSessionId = URLEncoder.encode(sessionId == null ? "" : sessionId, StandardCharsets.UTF_8);
         return baseUrl + path + "?sessionId=" + encodedSessionId;
+    }
+
+    private static Map<String, String> authenticatedHeaders(String transferSecret) {
+        if (transferSecret == null || transferSecret.isBlank()) {
+            throw new IllegalArgumentException("Remote sync transfer secret is required");
+        }
+        return Map.of(SESSION_SECRET_HEADER, transferSecret);
+    }
+
+    private static Map<String, String> mergeHeaders(Map<String, String> first, Map<String, String> second) {
+        java.util.HashMap<String, String> merged = new java.util.HashMap<>(first);
+        merged.putAll(second);
+        return Map.copyOf(merged);
+    }
+
+    static String requireSecureBaseUrl(String baseUrl) throws IOException {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new IOException("Remote sync host is missing");
+        }
+        final URI uri;
+        try {
+            uri = URI.create(baseUrl.trim());
+        } catch (IllegalArgumentException _) {
+            throw new IOException("Remote sync host URL is invalid");
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (host == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath())) {
+            throw new IOException("Remote sync host URL is invalid");
+        }
+        if ("https".equalsIgnoreCase(scheme)) {
+            return trimTrailingSlash(uri.toString());
+        }
+        if ("http".equalsIgnoreCase(scheme) && isLoopbackHost(host)) {
+            return trimTrailingSlash(uri.toString());
+        }
+        throw new IOException("Remote sync requires HTTPS for non-loopback hosts");
+    }
+
+    private static String trimTrailingSlash(String value) {
+        int schemeEnd = value.indexOf(':');
+        if (schemeEnd > 0) {
+            value = value.substring(0, schemeEnd).toLowerCase(Locale.ROOT) + value.substring(schemeEnd);
+        }
+        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    private static boolean isLoopbackHost(String host) {
+        if ("localhost".equalsIgnoreCase(host)) return true;
+        String literal = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+        if (!literal.matches("[0-9.]+|[0-9A-Fa-f:]+")) return false;
+        try {
+            return InetAddress.getByName(literal).isLoopbackAddress();
+        } catch (UnknownHostException _) {
+            return false;
+        }
+    }
+
+    static boolean isSecureBaseUrl(String baseUrl) {
+        try {
+            requireSecureBaseUrl(baseUrl);
+            return true;
+        } catch (IOException _) {
+            return false;
+        }
     }
 
     private static HttpClient createKeepAliveHttpClient() {

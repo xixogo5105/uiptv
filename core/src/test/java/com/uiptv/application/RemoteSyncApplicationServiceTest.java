@@ -36,7 +36,7 @@ class RemoteSyncApplicationServiceTest {
         RemoteSyncApplicationService service = RemoteSyncApplicationService.getInstance();
         RemoteSyncRequest request = new RemoteSyncRequest(
                 RemoteSyncDirection.EXPORT_TO_REMOTE,
-                "1234",
+                "AAAAAAAAAAAAAAAAAAAAAA",
                 "Laptop",
                 new RemoteSyncOptions(true, false)
         );

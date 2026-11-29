@@ -8,8 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.SecureRandom
 import java.util.zip.ZipInputStream
-import kotlin.random.Random
+import android.util.Base64
 
 class AndroidRemoteSyncPullService(
     private val client: RemoteSyncClient,
@@ -35,7 +36,7 @@ class AndroidRemoteSyncPullService(
         var step = RemoteSyncProgressStep.CONNECTING
         val trackedProgress: (RemoteSyncProgress) -> Unit = { progress ->
             step = progress.step
-            AndroidAppLog.i(LOG_TAG, "Remote sync progress: ${progress.step}${progress.message.takeIf(String::isNotBlank)?.let { " ($it)" }.orEmpty()}")
+            AndroidAppLog.i(LOG_TAG, "Remote sync progress: ${progress.step}")
             onProgress(progress)
         }
         AndroidAppLog.i(LOG_TAG, "Starting remote database sync from ${buildRemoteSyncBaseUrl(host, port)}")
@@ -43,13 +44,13 @@ class AndroidRemoteSyncPullService(
             val result = if (client is AndroidRemoteSyncClient) {
                 pullFromDesktopStreaming(
                     baseUrl = buildRemoteSyncBaseUrl(host, port),
-                    verificationCode = createFourDigitVerificationCode { max -> Random.nextInt(max) },
+                    verificationCode = createTransferSecret(),
                     onProgress = trackedProgress
                 )
             } else {
                 PullFromDesktopSyncUseCase(client, snapshotApplier).pull(
                     baseUrl = buildRemoteSyncBaseUrl(host, port),
-                    verificationCode = createFourDigitVerificationCode { max -> Random.nextInt(max) },
+                    verificationCode = createTransferSecret(),
                     onProgress = trackedProgress
                 )
             }
@@ -61,6 +62,12 @@ class AndroidRemoteSyncPullService(
             AndroidAppLog.e(LOG_TAG, "Remote database sync failed during $step: ${ex.message ?: ex::class.java.simpleName}", ex)
             throw ex
         }
+    }
+
+    private fun createTransferSecret(): String {
+        val secret = ByteArray(16)
+        SecureRandom().nextBytes(secret)
+        return Base64.encodeToString(secret, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 
     private suspend fun pullFromDesktopStreaming(
@@ -87,14 +94,14 @@ class AndroidRemoteSyncPullService(
                 )
             )
             sessionId = session.sessionId
-            keepAlive = streamingClient.openKeepAlive(baseUrl, sessionId)
+            keepAlive = streamingClient.openKeepAlive(baseUrl, sessionId, verificationCode)
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.WAITING_FOR_APPROVAL, verificationCode))
 
-            val readySession = waitForDownload(baseUrl, sessionId)
+            val readySession = waitForDownload(baseUrl, sessionId, verificationCode)
             sessionId = readySession.sessionId.ifBlank { sessionId }
 
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.DOWNLOADING, verificationCode))
-            val transferBytes = streamingClient.downloadToFile(baseUrl, sessionId, transferFile)
+            val transferBytes = streamingClient.downloadToFile(baseUrl, sessionId, verificationCode, transferFile)
             AndroidAppLog.i(LOG_TAG, "Downloaded remote sync transfer: $transferBytes bytes")
             val transferOptions = readySession.options
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.APPLYING_SYNC, verificationCode, "Preparing backup"))
@@ -112,7 +119,7 @@ class AndroidRemoteSyncPullService(
             val report = snapshotApplier.applyFile(snapshotForSync, consumeSnapshotFile = true)
 
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.COMPLETING_REMOTE, verificationCode))
-            streamingClient.complete(baseUrl, sessionId, success = true, message = "Remote database sync completed.")
+            streamingClient.complete(baseUrl, sessionId, verificationCode, success = true, message = "Remote database sync completed.")
 
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.FINISHED, verificationCode))
             return RemoteSyncPullResult(report, "Remote database sync completed.")
@@ -122,6 +129,7 @@ class AndroidRemoteSyncPullService(
                     streamingClient.complete(
                         baseUrl,
                         sessionId,
+                        transferSecret = verificationCode,
                         success = false,
                         message = ex.message ?: "Remote sync failed."
                     )
@@ -181,9 +189,9 @@ class AndroidRemoteSyncPullService(
         }
     }
 
-    private suspend fun waitForDownload(baseUrl: String, sessionId: String): RemoteSyncSessionState {
+    private suspend fun waitForDownload(baseUrl: String, sessionId: String, transferSecret: String): RemoteSyncSessionState {
         repeat(180) {
-            val state = client.status(baseUrl, sessionId)
+            val state = client.status(baseUrl, sessionId, transferSecret)
             when (state.status) {
                 RemoteSyncStatus.READY_FOR_DOWNLOAD,
                 RemoteSyncStatus.COMPLETED -> return state

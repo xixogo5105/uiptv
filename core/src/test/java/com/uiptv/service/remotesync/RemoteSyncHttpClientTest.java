@@ -17,13 +17,25 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RemoteSyncHttpClientTest {
+    private static final String TRANSFER_SECRET = "AAAAAAAAAAAAAAAAAAAAAA";
     @TempDir
     Path tempDir;
 
     private HttpServer server;
+
+    @Test
+    void remoteSyncRejectsInsecureNonLoopbackTransport() {
+        assertFalse(RemoteSyncHttpClient.isSecureBaseUrl("http://192.168.1.20:8888"));
+        assertFalse(RemoteSyncHttpClient.isSecureBaseUrl("http://sync.example.test:8888"));
+        assertTrue(RemoteSyncHttpClient.isSecureBaseUrl("https://sync.example.test:8443"));
+        assertTrue(RemoteSyncHttpClient.isSecureBaseUrl("http://127.0.0.1:8888"));
+        assertThrows(IOException.class, () -> new RemoteSyncHttpClient().checkHealth("http://192.168.1.20:8888"));
+    }
 
     @AfterEach
     void tearDown() {
@@ -36,12 +48,18 @@ class RemoteSyncHttpClientTest {
     @Test
     void remoteSyncHttpClient_handlesJsonUploadAndDownloadRequests() throws Exception {
         AtomicBoolean completionCalled = new AtomicBoolean(false);
+        AtomicBoolean authenticatedSessionOperation = new AtomicBoolean(true);
         AtomicInteger uploadedBytes = new AtomicInteger();
         Path downloadSource = tempDir.resolve("download.db");
         Files.writeString(downloadSource, "snapshot-content", StandardCharsets.UTF_8);
 
         startServer(exchange -> {
             String path = exchange.getRequestURI().getPath();
+            if (path.startsWith("/remote-sync/status") || path.startsWith("/remote-sync/upload")
+                    || path.startsWith("/remote-sync/download") || path.startsWith("/remote-sync/complete")) {
+                authenticatedSessionOperation.compareAndSet(true,
+                        TRANSFER_SECRET.equals(exchange.getRequestHeaders().getFirst(RemoteSyncHttpClient.SESSION_SECRET_HEADER)));
+            }
             if ("/remote-sync/health".equals(path)) {
                 writeJson(exchange, 200, """
                         {"status":"ok"}
@@ -110,21 +128,24 @@ class RemoteSyncHttpClientTest {
                 new RemoteSyncOptions(true, false)
         ));
         assertEquals("session-1", created.sessionId());
+        assertEquals("", created.verificationCode());
 
-        RemoteSyncSessionState status = client.getSessionState(baseUrl, "session-1");
+        RemoteSyncSessionState status = client.getSessionState(baseUrl, "session-1", TRANSFER_SECRET);
         assertEquals(RemoteSyncStatus.APPROVED, status.status());
+        assertEquals("", status.verificationCode());
 
         Path uploadPath = tempDir.resolve("upload.db");
         Files.writeString(uploadPath, "upload-me", StandardCharsets.UTF_8);
-        RemoteSyncExecutionResult uploadResult = client.uploadSnapshot(baseUrl, "session-1", uploadPath);
+        RemoteSyncExecutionResult uploadResult = client.uploadSnapshot(baseUrl, "session-1", TRANSFER_SECRET, uploadPath);
         assertEquals("uploaded", uploadResult.message());
         assertTrue(uploadedBytes.get() > 0);
 
-        Path downloaded = client.downloadSnapshot(baseUrl, "session-1");
+        Path downloaded = client.downloadSnapshot(baseUrl, "session-1", TRANSFER_SECRET);
         assertEquals("snapshot-content", Files.readString(downloaded, StandardCharsets.UTF_8));
 
-        client.completeSession(baseUrl, "session-1", true, "done");
+        client.completeSession(baseUrl, "session-1", TRANSFER_SECRET, true, "done");
         assertTrue(completionCalled.get());
+        assertTrue(authenticatedSessionOperation.get());
     }
 
     private void startServer(Handler handler) throws IOException {

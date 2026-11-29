@@ -11,13 +11,10 @@ import java.lang.reflect.Method;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
-import java.net.SocketException;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
+import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 public class ServerUrlUtil {
     public static final String DEFAULT_HTTP_SERVER_PORT = "8888";
@@ -47,6 +44,14 @@ public class ServerUrlUtil {
         return "https://" + LOOPBACK_BROWSER_HOST + ":" + getConfiguredHttpsServerPort();
     }
 
+    public static List<String> getLanSecureServerUrls() {
+        String port = getConfiguredHttpsServerPort();
+        return getServerBindAddresses().stream()
+                .filter(address -> !LOOPBACK_BROWSER_HOST.equals(address))
+                .map(address -> "https://" + address + ":" + port)
+                .toList();
+    }
+
     public static String getConfiguredServerPort() {
         return configuredPort(DEFAULT_HTTP_SERVER_PORT, false);
     }
@@ -56,6 +61,9 @@ public class ServerUrlUtil {
     }
 
     public static boolean isHttpsServerEnabled() {
+        if (LanAccessSettings.getInstance().isEnabled()) {
+            return true;
+        }
         try {
             Configuration configuration = readConfiguration();
             return configuration != null && configuration.isHttpsServerEnabled();
@@ -86,15 +94,66 @@ public class ServerUrlUtil {
     }
 
     public static String getPublishedServerHost() {
-        List<String> lanAddresses = getLanAddresses();
-        return lanAddresses.isEmpty() ? InetAddress.getLoopbackAddress().getHostAddress() : lanAddresses.getFirst();
+        return LOOPBACK_BROWSER_HOST;
     }
 
+    /** HTTP stays on loopback; optional LAN access adds site-local IPv4 addresses for HTTPS only. */
     public static List<String> getServerBindAddresses() {
-        Set<String> addresses = new LinkedHashSet<>();
-        addresses.addAll(getLanAddresses());
-        addresses.add(InetAddress.getLoopbackAddress().getHostAddress());
+        List<String> addresses = new ArrayList<>();
+        addresses.add(LOOPBACK_BROWSER_HOST);
+        if (!LanAccessSettings.getInstance().isEnabled()) {
+            return List.copyOf(addresses);
+        }
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface networkInterface = interfaces.nextElement();
+                if (!networkInterface.isUp() || networkInterface.isLoopback() || networkInterface.isVirtual()) {
+                    continue;
+                }
+                Enumeration<InetAddress> interfaceAddresses = networkInterface.getInetAddresses();
+                while (interfaceAddresses.hasMoreElements()) {
+                    InetAddress address = interfaceAddresses.nextElement();
+                    if (address instanceof Inet4Address && address.isSiteLocalAddress()
+                            && !address.isLoopbackAddress() && !address.isLinkLocalAddress()) {
+                        String host = address.getHostAddress();
+                        if (!addresses.contains(host)) {
+                            addresses.add(host);
+                        }
+                    }
+                }
+            }
+        } catch (IOException _) {
+            // Keep the loopback listener available if interface enumeration fails.
+        }
         return List.copyOf(addresses);
+    }
+
+    /** Cleartext HTTP is always restricted to the loopback interface. */
+    public static List<String> getHttpServerBindAddresses() {
+        return List.of(LOOPBACK_BROWSER_HOST);
+    }
+
+    public static boolean isLanAccessEnabled() {
+        return LanAccessSettings.getInstance().isEnabled();
+    }
+
+    public static String getHttpsCertificateFingerprint() throws IOException {
+        try {
+            Object result = resolveServerMethod("getHttpsCertificateFingerprint").invoke(null);
+            if (result instanceof String fingerprint && !fingerprint.isBlank()) {
+                return fingerprint;
+            }
+            throw new IOException("The local HTTPS certificate fingerprint is unavailable.");
+        } catch (InvocationTargetException error) {
+            Throwable cause = error.getTargetException();
+            if (cause instanceof IOException ioException) {
+                throw ioException;
+            }
+            throw new IOException("Unable to read the local HTTPS certificate fingerprint", cause);
+        } catch (ReflectiveOperationException error) {
+            throw new IOException("Unable to access the local HTTPS certificate fingerprint", error);
+        }
     }
 
     public static boolean isLocalServerHost(String host) {
@@ -113,27 +172,6 @@ public class ServerUrlUtil {
             return true;
         }
         return isLiteralLoopbackAddress(normalized);
-    }
-
-    private static List<String> getLanAddresses() {
-        Set<String> addresses = new LinkedHashSet<>();
-        try {
-            List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
-            interfaces.sort(Comparator.comparing(NetworkInterface::getName));
-            for (NetworkInterface networkInterface : interfaces) {
-                if (!networkInterface.isUp() || networkInterface.isLoopback() || networkInterface.isVirtual()) {
-                    continue;
-                }
-                for (InetAddress address : Collections.list(networkInterface.getInetAddresses())) {
-                    if (address instanceof Inet4Address && address.isSiteLocalAddress()) {
-                        addresses.add(address.getHostAddress());
-                    }
-                }
-            }
-        } catch (SocketException _) {
-            // Fall back to loopback when the host network interfaces cannot be inspected.
-        }
-        return List.copyOf(addresses);
     }
 
     private static boolean isLiteralLoopbackAddress(String host) {

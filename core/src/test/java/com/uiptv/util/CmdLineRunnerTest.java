@@ -44,11 +44,47 @@ class CmdLineRunnerTest {
      */
     @Test
     void testParseCommandWithQuotedPath() {
-        String cmd = "\"C:\\Program Files\\Software\foo.exe\" -arg1 -arg2";
+        String cmd = "\"C:\\Program Files\\Software\\foo.exe\" -arg1 -arg2";
 
         List<String> cmdArray = CmdLineRunner.parse(cmd);
 
         assertEquals(3, cmdArray.size());
+        assertEquals("C:\\Program Files\\Software\\foo.exe", cmdArray.getFirst());
+    }
+
+    @Test
+    void parseCommand_preservesQuotedArgumentsAndEscapedQuotes() {
+        assertEquals(List.of("/Applications/My Player/player", "--title", "A title with spaces", "a\"b"),
+                CmdLineRunner.parse("\"/Applications/My Player/player\" --title 'A title with spaces' \"a\\\"b\""));
+    }
+
+    @Test
+    void externalPlayerArgumentsKeepCraftedUrlsInOneArgument() {
+        for (String url : List.of(
+                "https://provider.test/live/user/pass/channel name.m3u8?token=a&x=b",
+                "https://provider.test/live/\"quoted\"/index.m3u8",
+                "https://provider.test/live/--config=/tmp/evil.m3u8",
+                "https://provider.test/live/@name.m3u8",
+                "https://user:secret@provider.test/live/channel.m3u8?password=secret"
+        )) {
+            ExternalPlayerCommand command = ExternalPlayerCommand.forPlayback("\"C:\\Program Files\\mpv\\mpv.exe\" --title \"My Player\"", url);
+            assertEquals(List.of("C:\\Program Files\\mpv\\mpv.exe", "--title", "My Player", "--", url), command.arguments());
+        }
+    }
+
+    @Test
+    void externalPlayerArgumentsOnlyAddEndOfOptionsForKnownPlayers() {
+        assertEquals(List.of("open", "-a", "/Applications/Kodi.app/Contents/MacOS/Kodi", "--args", "https://provider.test/live/--title"),
+                ExternalPlayerCommand.forPlayback("open -a /Applications/Kodi.app/Contents/MacOS/Kodi --args",
+                        "https://provider.test/live/--title").arguments());
+    }
+
+    @Test
+    void externalPlayerCommandRejectsUnsupportedOrMalformedSchemes() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ExternalPlayerCommand.forPlayback("mpv", "--profile=evil"));
+        assertThrows(IllegalArgumentException.class,
+                () -> ExternalPlayerCommand.forPlayback("mpv", "javascript:alert(1)"));
     }
 
     @Test

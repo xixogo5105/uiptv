@@ -403,7 +403,7 @@ class RemoteSyncClientServiceTest extends DbBackedTest {
         }
 
         @Override
-        public AutoCloseable openKeepAlive(String baseUrl, String sessionId) {
+        public AutoCloseable openKeepAlive(String baseUrl, String sessionId, String transferSecret) {
             return () -> { };
         }
 
@@ -414,12 +414,12 @@ class RemoteSyncClientServiceTest extends DbBackedTest {
         }
 
         @Override
-        public RemoteSyncSessionState getSessionState(String baseUrl, String sessionId) {
+        public RemoteSyncSessionState getSessionState(String baseUrl, String sessionId, String transferSecret) {
             return statusResponses.remove(0);
         }
 
         @Override
-        public RemoteSyncExecutionResult uploadSnapshot(String baseUrl, String sessionId, Path snapshotPath) throws IOException {
+        public RemoteSyncExecutionResult uploadSnapshot(String baseUrl, String sessionId, String transferSecret, Path snapshotPath) throws IOException {
             if (uploadFailure != null) {
                 throw uploadFailure;
             }
@@ -430,7 +430,7 @@ class RemoteSyncClientServiceTest extends DbBackedTest {
         }
 
         @Override
-        public Path downloadSnapshot(String baseUrl, String sessionId) throws IOException {
+        public Path downloadSnapshot(String baseUrl, String sessionId, String transferSecret) throws IOException {
             Path copy = Files.createTempFile("remote-client-download-", ".db");
             Path transferSource = buildDownloadTransfer(sessionId);
             Files.copy(transferSource, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -464,7 +464,7 @@ class RemoteSyncClientServiceTest extends DbBackedTest {
         }
 
         @Override
-        public void completeSession(String baseUrl, String sessionId, boolean success, String message) {
+        public void completeSession(String baseUrl, String sessionId, String transferSecret, boolean success, String message) {
             completedSessionId = sessionId;
             completedSuccess = success;
             completedMessage = message;
