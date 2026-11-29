@@ -65,6 +65,7 @@ class DesktopCardKeyboardNavigator extends StatefulWidget {
     this.scrollController,
     this.itemExtent,
     this.mainAxisSpacing = 0,
+    this.leadingPadding = 0,
   });
 
   final Widget child;
@@ -79,6 +80,7 @@ class DesktopCardKeyboardNavigator extends StatefulWidget {
   final ScrollController? scrollController;
   final double? itemExtent;
   final double mainAxisSpacing;
+  final double leadingPadding;
 
   @override
   State<DesktopCardKeyboardNavigator> createState() =>
@@ -94,6 +96,7 @@ class _DesktopCardKeyboardNavigatorState
   @override
   void initState() {
     super.initState();
+    _scheduleReveal();
     _focusedIndex = _initialIndex;
     _anchorIndex = widget.selectedIndices.isEmpty
         ? _focusedIndex
@@ -105,11 +108,10 @@ class _DesktopCardKeyboardNavigatorState
   @override
   void didUpdateWidget(covariant DesktopCardKeyboardNavigator oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selectedIndex != oldWidget.selectedIndex &&
-        widget.selectedIndex >= 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _scrollIntoView(widget.selectedIndex);
-      });
+    if (widget.selectedIndex != oldWidget.selectedIndex ||
+        widget.crossAxisCount != oldWidget.crossAxisCount ||
+        widget.itemExtent != oldWidget.itemExtent) {
+      _scheduleReveal();
     }
     if (oldWidget.selectedIndex != widget.selectedIndex) {
       _focusedIndex = _initialIndex;
@@ -200,6 +202,15 @@ class _DesktopCardKeyboardNavigatorState
     return KeyEventResult.handled;
   }
 
+  void _scheduleReveal() {
+    if (widget.selectedIndex < 0 || widget.itemExtent == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.selectedIndex >= 0) {
+        _scrollIntoView(widget.selectedIndex);
+      }
+    });
+  }
+
   void _scrollIntoView(int index) {
     final controller = widget.scrollController;
     final extent = widget.itemExtent;
@@ -207,7 +218,8 @@ class _DesktopCardKeyboardNavigatorState
 
     final columns = widget.crossAxisCount < 1 ? 1 : widget.crossAxisCount;
     final row = index ~/ columns;
-    final itemTop = row * (extent + widget.mainAxisSpacing);
+    final itemTop =
+        widget.leadingPadding + row * (extent + widget.mainAxisSpacing);
     final position = controller.position;
     final visibleTop = position.pixels;
     final visibleBottom = visibleTop + position.viewportDimension;

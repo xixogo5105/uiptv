@@ -1,3 +1,5 @@
+import 'desktop_media_card.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -976,11 +978,17 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         return;
       }
       if (mounted) {
-        setState(() => _bookmarks = _loadFavouriteItems(_favouriteCategory));
+        final refreshedBookmarks = _loadFavouriteItems(_favouriteCategory);
+        setState(() {
+          _bookmarks = refreshedBookmarks;
+        });
       }
     } catch (error) {
       if (mounted && action == 'removeRecent') {
-        setState(() => _bookmarks = _loadFavouriteItems(_favouriteCategory));
+        final refreshedBookmarks = _loadFavouriteItems(_favouriteCategory);
+        setState(() {
+          _bookmarks = refreshedBookmarks;
+        });
       }
       _showMenuError(error);
     }
@@ -1289,7 +1297,10 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
             api: widget.api,
             onImported: (verificationAccountIds) {
               if (!mounted) return;
-              setState(() => _accounts = widget.api.accounts());
+              final refreshedAccounts = widget.api.accounts();
+              setState(() {
+                _accounts = refreshedAccounts;
+              });
               if (verificationAccountIds.isEmpty) return;
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (!mounted || !dialogContext.mounted) return;
@@ -3881,6 +3892,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                     visibleBookmarks,
                                   ),
                             scrollController: _bookmarkGridScrollController,
+                            leadingPadding: 14,
                             itemExtent: gridDelegate.mainAxisExtent,
                             mainAxisSpacing: gridDelegate.mainAxisSpacing,
                             onSelected: (index) => setState(
@@ -5145,11 +5157,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                             true)
                                         ? 108
                                         : 50),
-                              mainAxisSpacing:
-                                  (_menuSettings['enableThumbnails'] as bool? ??
-                                      true)
-                                  ? 12
-                                  : 6,
+                              mainAxisSpacing: 12,
                               onSelected: (index) => setState(
                                 () => _highlightedChannelDbId =
                                     visibleChannels[index].dbId,
@@ -5827,173 +5835,182 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final selected = _selectedChannelDbIds.contains(channel.dbId);
     final focused = _highlightedChannelDbId == channel.dbId;
     final colorScheme = Theme.of(context).colorScheme;
-    final card = Material(
-      key: Key('channel-card-${channel.dbId}'),
-      color: DesktopChannelCardStyle.background(
-        colorScheme,
-        selected: selected,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: selected
-              ? DesktopChannelCardStyle.border(colorScheme, selected: true)
-              : focused
-              ? colorScheme.primary
-              : DesktopChannelCardStyle.border(colorScheme, selected: false),
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: _selectedMode == 'series' ? playSelectedChannel : selectChannel,
-        onDoubleTap: _selectedMode == 'series' ? null : playSelectedChannel,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              if (_menuSettings['enableThumbnails'] as bool? ?? true) ...[
-                if (_selectedMode == 'itv')
-                  DesktopChannelLogo(
-                    logo: channel.logo,
-                    selected: selected,
-                    label: channel.name,
-                  )
-                else
-                  DesktopChannelLogo(
-                    logo: channel.logo,
-                    selected: selected,
-                    label: channel.name,
-                    poster: true,
-                    posterWidth: 176,
-                  ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final card = _selectedMode != 'itv'
+        ? DesktopMediaCard(
+            key: Key('channel-card-${channel.dbId}'),
+            title: channel.name,
+            accountName: account.accountName,
+            labels: [
+              _selectedMode == 'series'
+                  ? _bookmarkText('autoSeries', 'Series')
+                  : _bookmarkText('autoVod', 'VOD'),
+              if (_selectedMode == 'vod' && channel.description.isNotEmpty)
+                channel.description,
+            ],
+            poster: DesktopChannelLogo(
+              logo: channel.logo,
+              selected: selected,
+              label: channel.name,
+              poster: true,
+              posterWidth: 136,
+            ),
+            showPoster: _menuSettings['enableThumbnails'] as bool? ?? true,
+            selected: selected || focused,
+            actionLabel: _selectedMode == 'series'
+                ? _bookmarkText('autoViewEpisodes', 'View Episodes...')
+                : _bookmarkText('autoPlay', 'Play'),
+            onActivate: playSelectedChannel,
+            selectable: (child, _) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _selectedMode == 'series'
+                  ? playSelectedChannel
+                  : selectChannel,
+              onDoubleTap: _selectedMode == 'series'
+                  ? null
+                  : playSelectedChannel,
+              child: child,
+            ),
+            trailing: PopupMenuButton<String>(
+              tooltip: _bookmarkText('autoManage', 'Actions'),
+              style: desktopEllipsisButtonStyle(context, diameter: 24),
+              onSelected: onMenuSelected,
+              itemBuilder: (_) => menuItems,
+            ),
+          )
+        : Material(
+            key: Key('channel-card-${channel.dbId}'),
+            color: DesktopChannelCardStyle.background(
+              colorScheme,
+              selected: selected,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: selected
+                    ? DesktopChannelCardStyle.border(
+                        colorScheme,
+                        selected: true,
+                      )
+                    : focused
+                    ? colorScheme.primary
+                    : DesktopChannelCardStyle.border(
+                        colorScheme,
+                        selected: false,
+                      ),
+              ),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: _selectedMode == 'series'
+                  ? playSelectedChannel
+                  : selectChannel,
+              onDoubleTap: _selectedMode == 'series'
+                  ? null
+                  : playSelectedChannel,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
                   children: [
-                    Text(
-                      channel.name,
-                      maxLines:
-                          (_menuSettings['enableThumbnails'] as bool? ?? true)
-                          ? 2
-                          : 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: DesktopChannelCardStyle.foreground(
-                          colorScheme,
-                          selected: selected,
-                        ),
-                        fontWeight: FontWeight.w600,
+                    if (_menuSettings['enableThumbnails'] as bool? ?? true) ...[
+                      DesktopChannelLogo(
+                        logo: channel.logo,
+                        selected: selected,
+                        label: channel.name,
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            channel.name,
+                            maxLines:
+                                (_menuSettings['enableThumbnails'] as bool? ??
+                                    true)
+                                ? 2
+                                : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: DesktopChannelCardStyle.foreground(
+                                colorScheme,
+                                selected: selected,
+                              ),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (_menuSettings['enableThumbnails'] as bool? ??
+                              true)
+                            const SizedBox(height: 5),
+                          if (_menuSettings['enableThumbnails'] as bool? ??
+                              true)
+                            Text(
+                              channel.number.isEmpty
+                                  ? channel.description
+                                  : '${channel.number}  ${channel.description}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: DesktopChannelCardStyle.mutedForeground(
+                                  colorScheme,
+                                  selected: selected,
+                                ),
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    if (_selectedMode != 'itv' &&
-                        (_menuSettings['enableThumbnails'] as bool? ??
-                            true)) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        account.accountName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 10),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Chip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            _selectedMode == 'series'
-                                ? _bookmarkText('autoSeries', 'Series')
-                                : _bookmarkText('autoVod', 'VOD'),
-                          ),
+                    if (_playingChannelCardDbId == channel.dbId)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 5),
+                        child: SizedBox(
+                          width: 14,
+                          height: 24,
+                          child: _PlayingCardIndicator(),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton(
-                          onPressed: playSelectedChannel,
-                          child: Text(
-                            _selectedMode == 'series'
-                                ? _bookmarkText(
-                                    'autoViewEpisodes',
-                                    'View Episodes...',
-                                  )
-                                : _bookmarkText('autoPlay', 'Play'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                    DesktopHoverAction(
+                      visible: _hoveredChannelDbId == channel.dbId,
+                      extent: 24,
+                      child: PopupMenuButton<String>(
+                        tooltip: _bookmarkText('autoManage', 'Actions'),
+                        style: desktopEllipsisButtonStyle(
+                          context,
+                          diameter: 24,
                         ),
-                      ),
-                    ] else if (_menuSettings['enableThumbnails'] as bool? ??
-                        true)
-                      const SizedBox(height: 5),
-                    if (_selectedMode != 'series' &&
-                        (_menuSettings['enableThumbnails'] as bool? ?? true))
-                      Text(
-                        channel.number.isEmpty
-                            ? channel.description
-                            : '${channel.number}  ${channel.description}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        icon: Icon(
+                          Icons.more_horiz,
                           color: DesktopChannelCardStyle.mutedForeground(
                             colorScheme,
                             selected: selected,
                           ),
-                          fontSize: 12,
+                        ),
+                        onSelected: onMenuSelected,
+                        itemBuilder: (_) => menuItems,
+                      ),
+                    ),
+                    if (channel.isBookmarked)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 5),
+                        child: SizedBox(
+                          width: 16,
+                          height: 24,
+                          child: Center(
+                            child: Icon(
+                              Icons.favorite,
+                              color: Color(0xFFE03131),
+                              size: 16,
+                            ),
+                          ),
                         ),
                       ),
                   ],
                 ),
               ),
-              if (_playingChannelCardDbId == channel.dbId)
-                const Padding(
-                  padding: EdgeInsets.only(left: 5),
-                  child: SizedBox(
-                    width: 14,
-                    height: 24,
-                    child: _PlayingCardIndicator(),
-                  ),
-                ),
-              DesktopHoverAction(
-                visible: _hoveredChannelDbId == channel.dbId,
-                extent: 24,
-                child: PopupMenuButton<String>(
-                  tooltip: _bookmarkText('autoManage', 'Actions'),
-                  style: desktopEllipsisButtonStyle(context, diameter: 24),
-                  icon: Icon(
-                    Icons.more_horiz,
-                    color: DesktopChannelCardStyle.mutedForeground(
-                      colorScheme,
-                      selected: selected,
-                    ),
-                  ),
-                  onSelected: onMenuSelected,
-                  itemBuilder: (_) => menuItems,
-                ),
-              ),
-              if (channel.isBookmarked)
-                const Padding(
-                  padding: EdgeInsets.only(left: 5),
-                  child: SizedBox(
-                    width: 16,
-                    height: 24,
-                    child: Center(
-                      child: Icon(
-                        Icons.favorite,
-                        color: Color(0xFFE03131),
-                        size: 16,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+            ),
+          );
     return MouseRegion(
       onEnter: (_) => setState(() => _hoveredChannelDbId = channel.dbId),
       onExit: (_) {
@@ -6094,7 +6111,16 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           _playerChannelIndex = _playerChannelQueue.indexWhere(
             (channel) => channel.dbId == guideChannelDbId,
           );
-          _highlightedChannelDbId = guideChannelDbId;
+          if (_selectedAccount?.dbId == accountDbId &&
+              _selectedCategory?.dbId == categoryDbId &&
+              _selectedMode == mode &&
+              channelCardDbId != null) {
+            _highlightedChannelDbId = channelCardDbId;
+            _selectedChannelDbIds
+              ..clear()
+              ..add(channelCardDbId);
+            _channelSelectionAnchor = -1;
+          }
           _playerEpisodeQueue = const [];
           _playerEpisodeIndex = -1;
           _playerBookmarkQueue = const [];
@@ -6120,11 +6146,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
             save: true,
           );
           if (mounted) {
-            setState(
-              () => _watchingNow = widget.api.watchingNow(
-                search: _watchingSearch,
-              ),
+            final refreshedWatchingNow = widget.api.watchingNow(
+              search: _watchingSearch,
             );
+            setState(() {
+              _watchingNow = refreshedWatchingNow;
+            });
           }
         }
       }
@@ -6218,6 +6245,13 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final resolver = resolveBookmark;
     final isEmbeddedPlayer = playerPath == '__embedded_player__';
     final stopExistingEmbeddedPlayer = _showPlayer;
+    if (_section == _DesktopSection.favourites) {
+      _highlightedBookmarkDbId = bookmarkDbId;
+      _selectedBookmarkDbIds
+        ..clear()
+        ..add(bookmarkDbId);
+      _bookmarkSelectionAnchor = -1;
+    }
     _playingBookmarkDbId = bookmarkDbId;
     _playingChannelCardDbId = null;
     final generation = _beginPlaybackSource(
@@ -6550,7 +6584,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     if (confirmed != true || !mounted) return;
     try {
       await widget.api.removeWatchingNow(entry.playbackId);
-      if (mounted) setState(() => _watchingNow = widget.api.watchingNow());
+      if (mounted) {
+        final refreshedWatchingNow = widget.api.watchingNow();
+        setState(() {
+          _watchingNow = refreshedWatchingNow;
+        });
+      }
     } catch (error) {
       if (mounted) {
         final message = error is UiptvApiException
@@ -6562,22 +6601,28 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     }
   }
 
-  Future<void> _updateWatchingNowAction(String playbackId, bool save) async {
+  Future<bool> _updateWatchingNowAction(String playbackId, bool save) async {
     try {
       await widget.api.updateWatchingNowAction(
         playbackId: playbackId,
         save: save,
       );
       if (mounted) {
-        setState(
-          () => _watchingNow = widget.api.watchingNow(search: _watchingSearch),
+        final refreshedWatchingNow = widget.api.watchingNow(
+          search: _watchingSearch,
         );
+        setState(() {
+          _watchingNow = refreshedWatchingNow;
+          _activeWatchingPlaybackId = null;
+        });
       }
+      return true;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.toString())));
       }
+      return false;
     }
   }
 
@@ -6587,10 +6632,11 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     String playerPath,
   ) async {
     try {
-      final playlistUrl = await widget.api.createBingeWatchPlaylist(
+      final playlist = await widget.api.createBingeWatchPlaylist(
         playbackId: seriesPlaybackId,
         season: season,
       );
+      final playlistUrl = playlist.url;
       if (playlistUrl.isEmpty) {
         throw UiptvApiException(422, 'The season playlist did not resolve');
       }
@@ -6599,8 +6645,19 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         await _launchExternalPlayback(playerPath, playlistUrl);
         return;
       }
+      if (!mounted) return;
+      final episodeTitle = _seriesEpisodeDisplayTitle(
+        UiptvWatchingNowEpisode(
+          playbackId: playlist.firstEpisodePlaybackId,
+          title: playlist.firstEpisodeTitle,
+          season: season,
+          episodeNum: playlist.firstEpisodeNumber,
+          image: '',
+        ),
+      );
       Future<Map<String, dynamic>> resolvePlaylist() async => {
         'url': playlistUrl,
+        'title': episodeTitle,
       };
       final resolver = resolvePlaylist;
       final generation = _beginPlaybackSource(
@@ -6608,14 +6665,32 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         live: false,
         showEmbeddedPlayer: true,
       );
+      setState(() {
+        _activeWatchingPlaybackId = null;
+        _playingBookmarkDbId = null;
+        _playingChannelCardDbId = null;
+        _playerChannelMode = 'series';
+        _playerEpisodeQueue = const [];
+        _playerEpisodeIndex = -1;
+        _playerBookmarkQueue = const [];
+        _playerBookmarkIndex = -1;
+        _playerChannelQueue = const [];
+        _playerChannelIndex = -1;
+        _playerChannelAccountDbId = null;
+        _playerChannelCategoryDbId = null;
+        _playerGuideRequestGeneration++;
+        _playerGuideLoading = false;
+        _playerGuideContext = null;
+        _playerGuideBookmarkId = null;
+        _playerGuideChannelName = episodeTitle;
+        _playerGuide = null;
+      });
       await _player.stop();
       await _resolveAndPlaySource(resolver, generation);
       if (mounted && generation == _playbackGeneration) {
-        setState(() {
-          _playerChannelMode = 'series';
-          _playerChannelQueue = const [];
-          _playerChannelIndex = -1;
-        });
+        setState(
+          () => _activeWatchingPlaybackId = playlist.firstEpisodePlaybackId,
+        );
       }
     } catch (error) {
       if (!mounted) return;
@@ -6658,9 +6733,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           save: true,
         );
         if (mounted) {
+          final refreshedWatchingNow = widget.api.watchingNow(
+            search: _watchingSearch,
+          );
           setState(() {
             _activeWatchingPlaybackId = playbackId;
-            _watchingNow = widget.api.watchingNow(search: _watchingSearch);
+            _watchingNow = refreshedWatchingNow;
           });
         }
       } catch (error) {
@@ -6698,6 +6776,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       );
       if (!mounted || generation != _playbackGeneration) return;
       if (mounted) {
+        final refreshedWatchingNow = widget.api.watchingNow(
+          search: _watchingSearch,
+        );
         setState(() {
           _playerChannelMode = mode;
           _playerEpisodeQueue = episodeQueue;
@@ -6715,7 +6796,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
               : (playback['title'] as String? ?? '').trim();
           _playerGuide = null;
           _activeWatchingPlaybackId = playbackId;
-          _watchingNow = widget.api.watchingNow(search: _watchingSearch);
+          _watchingNow = refreshedWatchingNow;
         });
       }
     } catch (error) {

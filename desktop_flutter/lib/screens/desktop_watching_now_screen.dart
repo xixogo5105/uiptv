@@ -1,3 +1,5 @@
+import 'desktop_media_card.dart';
+
 import 'dart:async';
 
 // ignore: deprecated_member_use
@@ -71,7 +73,7 @@ class DesktopWatchingNowScreen extends StatefulWidget {
   onPlayWithPlayer;
   final Future<void> Function(String id, String season, String playerPath)?
   onBingeWatch;
-  final Future<void> Function(String playbackId, bool save)?
+  final Future<bool> Function(String playbackId, bool save)?
   onUpdateWatchingNow;
   final UiptvWatchingNowEntry? catalogueSeries;
   final String? catalogueCategoryTitle;
@@ -124,7 +126,19 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.activeEpisodePlaybackId != oldWidget.activeEpisodePlaybackId &&
         widget.activeEpisodePlaybackId != null) {
-      _highlightedEntryId = widget.activeEpisodePlaybackId;
+      final activePlaybackId = widget.activeEpisodePlaybackId!;
+      _highlightedEntryId = activePlaybackId;
+      if (_loadedEpisodes.any(
+        (episode) => episode.playbackId == activePlaybackId,
+      )) {
+        _loadedEpisodes = _loadedEpisodes
+            .map(
+              (episode) => episode.copyWith(
+                watched: episode.playbackId == activePlaybackId,
+              ),
+            )
+            .toList(growable: false);
+      }
     }
     if (widget.catalogueSeries == null &&
         widget.initialSelectedEntry?.playbackId != _selectedEntry?.playbackId &&
@@ -148,6 +162,8 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
     }
   }
 
+  int _episodeRevealGeneration = 0;
+
   void _selectActiveEpisode(String playbackId) {
     final matchIndex = _loadedEpisodes.indexWhere(
       (episode) => episode.playbackId == playbackId,
@@ -165,7 +181,18 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
       _selectedSeason = season;
       _highlightedEpisodeIndex = seasonIndex < 0 ? 0 : seasonIndex;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    final generation = ++_episodeRevealGeneration;
+    final entry = _selectedEntry;
+    var remainingSteps = seasonEpisodes.length;
+    void reveal(Duration _) {
+      if (!mounted ||
+          generation != _episodeRevealGeneration ||
+          _selectedEntry != entry ||
+          _selectedSeason != season ||
+          !_episodeScrollController.hasClients ||
+          remainingSteps-- <= 0) {
+        return;
+      }
       final cardContext = _episodeCardKeys[playbackId]?.currentContext;
       if (cardContext != null) {
         Scrollable.ensureVisible(
@@ -174,8 +201,23 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
         );
+        return;
       }
-    });
+      // Lazy episode cards do not have a context until the list reaches them.
+      final firstBuilt = seasonEpisodes.indexWhere(
+        (item) => _episodeCardKeys[item.playbackId]?.currentContext != null,
+      );
+      final position = _episodeScrollController.position;
+      final direction = firstBuilt >= 0 && seasonIndex < firstBuilt ? -1 : 1;
+      final next = (position.pixels + direction * position.viewportDimension)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      if (next == position.pixels) return;
+      position.jumpTo(next);
+      WidgetsBinding.instance.addPostFrameCallback(reveal);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback(reveal);
   }
 
   @override
@@ -206,6 +248,7 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
   }
 
   void _playEpisodeAt(List<UiptvWatchingNowEpisode> episodes, int index) {
+    _selectActiveEpisode(episodes[index].playbackId);
     if (widget.onPlayEpisodeQueue case final playQueue?) {
       playQueue(episodes, index);
     } else {
@@ -234,8 +277,20 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
         final details = await _details;
         final hydrated = _hydrateEpisodes(result, details);
         if (isCurrent()) {
-          setState(() => _loadedEpisodes = hydrated);
           final active = widget.activeEpisodePlaybackId;
+          setState(() {
+            _loadedEpisodes =
+                active == null ||
+                    !hydrated.any((episode) => episode.playbackId == active)
+                ? hydrated
+                : hydrated
+                      .map(
+                        (episode) => episode.copyWith(
+                          watched: episode.playbackId == active,
+                        ),
+                      )
+                      .toList(growable: false);
+          });
           if (active != null) _selectActiveEpisode(active);
         }
       }
@@ -550,116 +605,30 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
     child: _entryCardBody(entry),
   );
 
-  Widget _entryCardBody(UiptvWatchingNowEntry entry) {
-    return Card(
-      key: Key('watching-entry-card-${entry.playbackId}'),
-      clipBehavior: Clip.antiAlias,
-      color: _highlightedEntryId == entry.playbackId
-          ? Theme.of(context).colorScheme.primaryContainer
-          : null,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _selectableEntryContent(
-              entry,
-              _poster(entry.image, width: 136, height: 204),
-              'poster',
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _selectableEntryContent(
-                          entry,
-                          Text(
-                            entry.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          'title',
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: _text('autoRemove', 'Remove'),
-                        color: Theme.of(context).colorScheme.error,
-                        onPressed: () => widget.onRemove(entry),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                    ],
-                  ),
-                  _selectableEntryContent(
-                    entry,
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry.accountName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            _metadataChip(
-                              entry.isSeries
-                                  ? _text('autoSeries', 'Series')
-                                  : _text('autoVod', 'VOD'),
-                            ),
-                            if (entry.season.isNotEmpty)
-                              _metadataChip(
-                                _text(
-                                  'autoSeasonNumber',
-                                  'Season {0}',
-                                ).replaceAll('{0}', entry.season),
-                              ),
-                            if (entry.details.isNotEmpty)
-                              _metadataChip(entry.details),
-                          ],
-                        ),
-                      ],
-                    ),
-                    'details',
-                  ),
-                  const Spacer(),
-                  Align(
-                    alignment: Alignment.bottomLeft,
-                    child: entry.isSeries
-                        ? OutlinedButton(
-                            onPressed: () => _openSeries(entry),
-                            child: Text(
-                              _text('autoViewEpisodes', 'View Episodes...'),
-                            ),
-                          )
-                        : FilledButton.tonalIcon(
-                            onPressed: () => widget.onPlay(entry),
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(_text('autoPlay', 'Play')),
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _entryCardBody(UiptvWatchingNowEntry entry) => DesktopMediaCard(
+    key: Key('watching-entry-card-${entry.playbackId}'),
+    title: entry.title,
+    accountName: entry.accountName,
+    labels: [
+      entry.isSeries ? _text('autoSeries', 'Series') : _text('autoVod', 'VOD'),
+      if (entry.season.isNotEmpty)
+        _text('autoSeasonNumber', 'Season {0}').replaceAll('{0}', entry.season),
+      if (entry.details.isNotEmpty) entry.details,
+    ],
+    poster: _poster(entry.image, width: 136, height: 204),
+    selected: _highlightedEntryId == entry.playbackId,
+    actionLabel: entry.isSeries
+        ? _text('autoViewEpisodes', 'View Episodes...')
+        : _text('autoPlay', 'Play'),
+    onActivate: () => _activateEntry(entry),
+    selectable: (child, area) => _selectableEntryContent(entry, child, area),
+    trailing: IconButton(
+      tooltip: _text('autoRemove', 'Remove'),
+      color: Theme.of(context).colorScheme.error,
+      onPressed: () => widget.onRemove(entry),
+      icon: const Icon(Icons.delete_outline),
+    ),
+  );
 
   Widget _buildSeriesDetails(UiptvWatchingNowEntry entry) {
     final title = entry.title;
@@ -1074,7 +1043,13 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
       if (action == 'mark-watching' || action == 'remove-watching') {
         final update = widget.onUpdateWatchingNow;
         if (update != null) {
-          unawaited(update(episode.playbackId, action == 'mark-watching'));
+          unawaited(
+            _updateEpisodeWatchingNow(
+              episode,
+              update,
+              action == 'mark-watching',
+            ),
+          );
         }
       } else if (widget.onPlayWithPlayer case final play?) {
         if (action == '__embedded_player__') {
@@ -1230,6 +1205,29 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
     );
   }
 
+  Future<void> _updateEpisodeWatchingNow(
+    UiptvWatchingNowEpisode episode,
+    Future<bool> Function(String playbackId, bool save) update,
+    bool save,
+  ) async {
+    final series = _selectedEntry;
+    if (!await update(episode.playbackId, save) ||
+        !mounted ||
+        _selectedEntry != series ||
+        !_loadedEpisodes.any((item) => item.playbackId == episode.playbackId)) {
+      return;
+    }
+    setState(() {
+      _loadedEpisodes = _loadedEpisodes
+          .map(
+            (item) => item.copyWith(
+              watched: save && item.playbackId == episode.playbackId,
+            ),
+          )
+          .toList(growable: false);
+    });
+  }
+
   Widget _metadataLine(String text) => Padding(
     padding: const EdgeInsets.only(top: 5),
     child: Text(
@@ -1237,12 +1235,6 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
       style: Theme.of(context).textTheme.bodyMedium
           ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
-  );
-
-  Widget _metadataChip(String text) => Chip(
-    label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-    visualDensity: VisualDensity.compact,
-    padding: EdgeInsets.zero,
   );
 
   Widget _poster(

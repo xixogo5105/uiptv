@@ -1191,7 +1191,15 @@ class UiptvApiClient {
     );
   }
 
-  Future<String> createBingeWatchPlaylist({
+  Future<
+    ({
+      String url,
+      String firstEpisodePlaybackId,
+      String firstEpisodeTitle,
+      String firstEpisodeNumber,
+    })
+  >
+  createBingeWatchPlaylist({
     required String playbackId,
     required String season,
   }) async {
@@ -1200,7 +1208,13 @@ class UiptvApiClient {
       '/api/v1/series/binge-watch',
       body: {'playbackId': playbackId, 'season': season},
     ) as Map;
-    return response['playlistUrl'] as String? ?? '';
+    return (
+      url: response['playlistUrl'] as String? ?? '',
+      firstEpisodePlaybackId:
+          response['firstEpisodePlaybackId'] as String? ?? '',
+      firstEpisodeTitle: response['firstEpisodeTitle'] as String? ?? '',
+      firstEpisodeNumber: response['firstEpisodeNumber'] as String? ?? '',
+    );
   }
 
   Future<Map<String, dynamic>> resolveWatchingNowPlayback(

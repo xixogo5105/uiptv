@@ -28,6 +28,7 @@ void main() {
             onLoadMore: () {},
             loadingMore: false,
             hasMore: false,
+            onBingeWatch: (_, _, _) async {},
             catalogueSeries: _seriesEntry,
             catalogueCategoryTitle: '4K SERIES',
             onCatalogueBack: () {},
@@ -46,6 +47,63 @@ void main() {
     expect(find.byKey(const Key('account-series-back')), findsOneWidget);
     await tester.tap(find.byKey(const Key('account-series-close')));
     expect(closed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Watching Now badge follows the newly active episode', (
+    tester,
+  ) async {
+    await _setSize(tester, const Size(900, 900));
+    var episodeLoads = 0;
+
+    Widget screen(String activeEpisode) => MaterialApp(
+      home: Scaffold(
+        body: DesktopWatchingNowScreen(
+          entries: const [],
+          translations: _translations,
+          onPlay: (_) {},
+          onPlayEpisode: (_) {},
+          onRemove: (_) async {},
+          loadEpisodes: (_, onBatch) async {
+            episodeLoads++;
+            return [_episodes.first.copyWith(watched: true), _episodes.last];
+          },
+          loadDetails: (_) async => _seriesDetails,
+          onLoadMore: () {},
+          loadingMore: false,
+          hasMore: false,
+          catalogueSeries: _seriesEntry,
+          activeEpisodePlaybackId: activeEpisode,
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(screen('stale-episode-reference'));
+    await tester.pumpAndSettle();
+    final episodeOneCard = find.ancestor(
+      of: find.text('The Beginning'),
+      matching: find.byType(Card),
+    );
+    expect(
+      find.descendant(of: episodeOneCard, matching: find.text('Watching Now')),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(screen('episode-2'));
+    await tester.pumpAndSettle();
+    expect(episodeLoads, 1);
+    final episodeTwoCard = find.ancestor(
+      of: find.text('The Journey'),
+      matching: find.byType(Card),
+    );
+    expect(
+      find.descendant(of: episodeOneCard, matching: find.text('Watching Now')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: episodeTwoCard, matching: find.text('Watching Now')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

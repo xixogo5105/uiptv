@@ -4,6 +4,8 @@ import com.uiptv.application.WatchingNowSeriesRow;
 import com.uiptv.application.WatchingNowVodRow;
 import com.uiptv.model.Channel;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -16,6 +18,8 @@ final class DesktopWatchingNowPlaybackStore {
     private static final DesktopWatchingNowPlaybackStore INSTANCE = new DesktopWatchingNowPlaybackStore();
 
     private final LinkedHashMap<String, Selection> selections = new LinkedHashMap<>();
+
+    private final Map<String, Selection> seriesSelections = new HashMap<>();
 
     static DesktopWatchingNowPlaybackStore getInstance() {
         return INSTANCE;
@@ -65,7 +69,7 @@ final class DesktopWatchingNowPlaybackStore {
 
     synchronized Selection resolve(String id) {
         purgeExpired();
-        return selections.get(id);
+        return seriesSelections.getOrDefault(id, selections.get(id));
     }
 
     synchronized String registerEpisode(Selection series, Channel episode) {
@@ -87,6 +91,15 @@ final class DesktopWatchingNowPlaybackStore {
     }
 
     private String register(Selection selection) {
+        if ("series".equals(selection.mode())) {
+            // Keep series references for the backend session, like the open JavaFX episode list.
+            String identity = new org.json.JSONArray(java.util.List.of(safe(selection.accountId()), safe(selection.categoryId()),
+                    safe(selection.categoryDbId()), safe(selection.seriesId()), safe(selection.episodeId()),
+                    safe(selection.season()), selection.channel() != null)).toString();
+            String id = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
+            seriesSelections.put(id, selection);
+            return id;
+        }
         purgeExpired();
         while (selections.size() >= MAX_SELECTIONS) {
             Iterator<Map.Entry<String, Selection>> oldest = selections.entrySet().iterator();

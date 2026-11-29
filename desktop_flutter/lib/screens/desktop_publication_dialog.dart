@@ -146,7 +146,10 @@ class _DesktopPublicationDialogState extends State<DesktopPublicationDialog> {
       ),
       onExpansionChanged: (open) {
         if (open && !_playlists.containsKey(id)) {
-          setState(() => _playlists[id] = widget.api.publicationPlaylist(id));
+          final playlist = widget.api.publicationPlaylist(id);
+          setState(() {
+            _playlists[id] = playlist;
+          });
         }
       },
       children: [

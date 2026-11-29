@@ -902,13 +902,12 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             writeJsonResponse(exchange, 404, "{\"error\":\"Watching account not found\"}");
             return;
         }
-        List<Channel> seasonEpisodes = CatalogApplicationService.getInstance().listSeriesEpisodes(
+        List<Channel> seasonEpisodes = series.episodeId().isEmpty()
+                ? CatalogApplicationService.getInstance().listSeriesEpisodes(
                         new com.uiptv.application.CatalogSeriesEpisodesQuery(
                                 series.accountId(), series.categoryDbId(), series.seriesId()))
-                .stream()
-                .filter(episode -> season.equals(episode.getSeason() == null || episode.getSeason().isBlank()
-                        ? "1" : episode.getSeason()))
-                .toList();
+                : WatchingNowApplicationService.getInstance()
+                        .listSeriesEpisodes(series.accountId(), series.categoryId(), series.seriesId());
         if (seasonEpisodes.isEmpty()) {
             writeJsonResponse(exchange, 422, "{\"error\":\"No episodes were found for this season\"}");
             return;
@@ -922,8 +921,21 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             writeJsonResponse(exchange, 422, "{\"error\":\"Unable to prepare the season playlist\"}");
             return;
         }
+        var bingeWatch = com.uiptv.service.BingeWatchService.getInstance();
+        var first = bingeWatch.getPlaylistItems(token).getFirst();
+        String firstPlaybackId = seasonEpisodes.stream()
+                .filter(episode -> first.episodeId().equals(episode.getChannelId()))
+                .filter(episode -> first.season().equals(
+                        episode.getSeason() == null || episode.getSeason().isBlank()
+                                ? "1" : episode.getSeason().replaceFirst("^0+(?!$)", "")))
+                .findFirst()
+                .map(episode -> store.registerEpisode(series, episode))
+                .orElse("");
         writeJsonResponse(exchange, 200, new JSONObject()
-                .put("playlistUrl", com.uiptv.service.BingeWatchService.getInstance().buildPlaylistUrl(token))
+                .put("playlistUrl", bingeWatch.buildPlaylistUrl(token))
+                .put("firstEpisodePlaybackId", firstPlaybackId)
+                .put("firstEpisodeTitle", first.episodeName())
+                .put("firstEpisodeNumber", first.episodeNumber())
                 .toString());
     }
 
