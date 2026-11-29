@@ -3141,35 +3141,41 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                 SizedBox(
                                                   width: 84,
                                                   height: 28,
-                                                  child: SliderTheme(
-                                                    data:
-                                                        SliderTheme.of(
-                                                          context,
-                                                        ).copyWith(
-                                                          trackHeight: 3,
-                                                          thumbShape:
-                                                              const RoundSliderThumbShape(
-                                                                enabledThumbRadius:
-                                                                    5,
-                                                              ),
-                                                          overlayShape:
-                                                              SliderComponentShape
-                                                                  .noOverlay,
-                                                          activeTrackColor:
-                                                              Theme.of(context)
-                                                                  .colorScheme
-                                                                  .primary,
-                                                          thumbColor:
-                                                              Colors.white,
-                                                          inactiveTrackColor:
-                                                              Colors.white24,
-                                                        ),
-                                                    child: Slider(
-                                                      value: _volume,
-                                                      min: 0,
-                                                      max: 100,
-                                                      onChanged:
-                                                          _setPlayerVolume,
+                                                  child: Overlay.wrap(
+                                                    alwaysSizeToContent: true,
+                                                    clipBehavior: Clip.none,
+                                                    child: SliderTheme(
+                                                      data:
+                                                          SliderTheme.of(
+                                                            context,
+                                                          ).copyWith(
+                                                            trackHeight: 3,
+                                                            thumbShape:
+                                                                const RoundSliderThumbShape(
+                                                                  enabledThumbRadius:
+                                                                      5,
+                                                                ),
+                                                            overlayShape:
+                                                                SliderComponentShape
+                                                                    .noOverlay,
+                                                            activeTrackColor:
+                                                                Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .colorScheme
+                                                                    .primary,
+                                                            thumbColor:
+                                                                Colors.white,
+                                                            inactiveTrackColor:
+                                                                Colors.white24,
+                                                          ),
+                                                      child: Slider(
+                                                        value: _volume,
+                                                        min: 0,
+                                                        max: 100,
+                                                        onChanged:
+                                                            _setPlayerVolume,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
@@ -3317,24 +3323,28 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                     ),
                                                   ),
                                                   Expanded(
-                                                    child: Slider(
-                                                      value: currentMs
-                                                          .toDouble(),
-                                                      min: 0,
-                                                      max: totalMs > 0
-                                                          ? totalMs.toDouble()
-                                                          : 1,
-                                                      onChanged: totalMs <= 0
-                                                          ? null
-                                                          : (
-                                                              value,
-                                                            ) => _player.seek(
-                                                              Duration(
-                                                                milliseconds:
-                                                                    value
-                                                                        .round(),
+                                                    child: Overlay.wrap(
+                                                      alwaysSizeToContent: true,
+                                                      clipBehavior: Clip.none,
+                                                      child: Slider(
+                                                        value: currentMs
+                                                            .toDouble(),
+                                                        min: 0,
+                                                        max: totalMs > 0
+                                                            ? totalMs.toDouble()
+                                                            : 1,
+                                                        onChanged: totalMs <= 0
+                                                            ? null
+                                                            : (
+                                                                value,
+                                                              ) => _player.seek(
+                                                                Duration(
+                                                                  milliseconds:
+                                                                      value
+                                                                          .round(),
+                                                                ),
                                                               ),
-                                                            ),
+                                                      ),
                                                     ),
                                                   ),
                                                   Text(

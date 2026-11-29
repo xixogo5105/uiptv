@@ -234,6 +234,7 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
 
   void _openSeries(UiptvWatchingNowEntry entry, {bool notifyParent = true}) {
     final details = widget.loadDetails(entry);
+    final generation = _episodeLoadGeneration + 1;
     setState(() {
       _selectedEntry = entry;
       _loadedEpisodes = const [];
@@ -244,6 +245,20 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
       _selectedSeason = null;
       _highlightedEpisodeIndex = 0;
     });
+    unawaited(
+      details
+          .then((value) {
+            if (!mounted ||
+                generation != _episodeLoadGeneration ||
+                _selectedEntry?.playbackId != entry.playbackId) {
+              return;
+            }
+            setState(() {
+              _loadedEpisodes = _hydrateEpisodes(_loadedEpisodes, value);
+            });
+          })
+          .catchError((Object _) {}),
+    );
     if (notifyParent) widget.onSelectedEntryChanged?.call(entry);
   }
 
@@ -274,8 +289,7 @@ class _DesktopWatchingNowScreenState extends State<DesktopWatchingNowScreen> {
         setState(() => _loadedEpisodes = [..._loadedEpisodes, ...batch]);
       });
       if (isCurrent()) {
-        final details = await _details;
-        final hydrated = _hydrateEpisodes(result, details);
+        final hydrated = _hydrateEpisodes(result, null);
         if (isCurrent()) {
           final active = widget.activeEpisodePlaybackId;
           setState(() {

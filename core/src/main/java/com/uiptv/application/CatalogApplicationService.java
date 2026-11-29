@@ -253,7 +253,11 @@ public class CatalogApplicationService {
             return new CatalogSeriesDetailsResult(new JSONObject(), new JSONArray(), new JSONArray());
         }
         if (account.isNotConnected()) {
-            HandshakeService.getInstance().connect(account);
+            try {
+                HandshakeService.getInstance().connect(account);
+            } catch (RuntimeException ignored) {
+                // Account connectivity is independent of TMDB metadata lookup.
+            }
         }
 
         String seriesId = safe(query.seriesId());
@@ -275,7 +279,13 @@ public class CatalogApplicationService {
             episodesMeta = imdbFirst.optJSONArray(KEY_EPISODES_META);
         }
 
-        SeriesProviderDetails providerDetails = loadProviderSeriesDetails(account, seriesId, episodesMeta);
+        SeriesProviderDetails providerDetails;
+        try {
+            providerDetails = loadProviderSeriesDetails(account, seriesId, episodesMeta);
+        } catch (RuntimeException ignored) {
+            // A provider episode failure must not prevent the TMDB fallback below.
+            providerDetails = new SeriesProviderDetails(null, new JSONArray());
+        }
         mergeProviderSeasonInfo(seasonInfo, providerDetails.seasonInfo());
         if (providerDetails.episodes().length() > 0) {
             episodes = providerDetails.episodes();
