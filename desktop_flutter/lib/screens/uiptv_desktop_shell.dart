@@ -1104,7 +1104,60 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       _showAboutDialog();
       return;
     }
+    if (call.method == 'prepareForTermination') {
+      await _preparePlayerForTermination();
+      _allowWindowClose = true;
+      await windowManager.setPreventClose(false);
+      return;
+    }
     throw MissingPluginException('Unknown application menu action');
+  }
+
+  Future<void>? _playerShutdownFuture;
+  bool _allowWindowClose = false;
+
+  Future<void> _preparePlayerForTermination() {
+    return _playerShutdownFuture ??= _disposePlayerForTermination();
+  }
+
+  Future<void> _disposePlayerForTermination() async {
+    _playerIdleTimer?.cancel();
+    _playerStatsTimer?.cancel();
+    _playerStatsAutoHideTimer?.cancel();
+    _cancelPlaybackRecovery();
+    _playbackGeneration++;
+    _activePlaybackResolver = null;
+
+    try {
+      await _player.stop();
+    } catch (error, stackTrace) {
+      debugPrint('[UIPTV] Player stop failed during shutdown: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+
+    try {
+      await _player.dispose();
+    } catch (error, stackTrace) {
+      debugPrint('[UIPTV] Player disposal failed during shutdown: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+
+    // media_kit schedules mpv_terminate_destroy five seconds after dispose.
+    // Keep the process alive until its native playback thread has exited.
+    await Future<void>.delayed(const Duration(seconds: 6));
+  }
+
+  @override
+  void onWindowClose() {
+    if (_allowWindowClose) return;
+    unawaited(_closeWindowAfterPlayerShutdown());
+  }
+
+  Future<void> _closeWindowAfterPlayerShutdown() async {
+    await _preparePlayerForTermination();
+    await windowManager.setPreventClose(false);
+    _allowWindowClose = true;
+    await windowManager.close();
   }
 
   Future<void> _showBulkImportDialog() async {
@@ -1512,9 +1565,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     _playerIdleTimer?.cancel();
     _playerStatsTimer?.cancel();
     _playerStatsAutoHideTimer?.cancel();
-    _cancelPlaybackRecovery();
-    _playbackGeneration++;
-    _player.dispose();
+    unawaited(_preparePlayerForTermination());
     _playerFocusNode.dispose();
     _streamUrlController.dispose();
     _catalogueSearchController.dispose();

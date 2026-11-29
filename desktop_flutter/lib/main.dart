@@ -11,6 +11,7 @@ import 'app/uiptv_desktop_app.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
+  await windowManager.setPreventClose(true);
   MediaKit.ensureInitialized();
   await windowManager.setTitle('Favourite - UIPTV');
   await windowManager.setMinimumSize(const Size(640, 640));
