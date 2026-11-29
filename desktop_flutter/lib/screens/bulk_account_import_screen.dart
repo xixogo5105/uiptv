@@ -113,27 +113,30 @@ class _BulkAccountImportScreenState extends State<BulkAccountImportScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(
-                            value: 'stalker',
-                            label: Text('Stalker Portal'),
-                          ),
-                          ButtonSegment(value: 'xtreme', label: Text('Xtreme')),
-                          ButtonSegment(
-                            value: 'm3u',
-                            label: Text('M3U Playlists'),
-                          ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final (value, label) in [
+                            ('stalker', 'Stalker Portal'),
+                            ('xtreme', 'Xtreme'),
+                            ('m3u', 'M3U Playlists'),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: _sourceType == value,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              onSelected: (_) =>
+                                  setState(() => _sourceType = value),
+                            ),
                         ],
-                        selected: {_sourceType},
-                        onSelectionChanged: (selection) {
-                          setState(() => _sourceType = selection.first);
-                        },
                       ),
                       const SizedBox(height: 8),
                       if (showGroup)
                         SwitchListTile(
-                          dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text(labels[groupLabel] ?? ''),
                           value: _groupAccounts,
@@ -142,7 +145,6 @@ class _BulkAccountImportScreenState extends State<BulkAccountImportScreen> {
                         ),
                       if (_sourceType == 'm3u')
                         SwitchListTile(
-                          dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text(
                             labels['autoWherePossibleConvertM3UToXtreme'] ?? '',
@@ -153,7 +155,6 @@ class _BulkAccountImportScreenState extends State<BulkAccountImportScreen> {
                           }),
                         ),
                       SwitchListTile(
-                        dense: true,
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           labels['autoStartVerificationAfterParsing'] ??
@@ -205,8 +206,10 @@ class _BulkAccountImportScreenState extends State<BulkAccountImportScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           OutlinedButton(
                             onPressed: _importing
@@ -222,7 +225,6 @@ class _BulkAccountImportScreenState extends State<BulkAccountImportScreen> {
                                   },
                             child: Text(labels['autoClear'] ?? 'Clear'),
                           ),
-                          const SizedBox(width: 8),
                           FilledButton(
                             onPressed: _importing
                                 ? null

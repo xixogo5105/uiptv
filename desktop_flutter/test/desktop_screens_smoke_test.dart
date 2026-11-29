@@ -31,6 +31,64 @@ void main() {
     expect(find.text('Stalker Portal Accounts'), findsOneWidget);
   });
 
+  testWidgets('M3U selects both playlist types without hiding other accounts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pumpScreen(tester, DesktopCacheReloadScreen(api: _api()));
+    CheckboxListTile account(String name) => tester.widget<CheckboxListTile>(
+      find.widgetWithText(CheckboxListTile, name),
+    );
+    await tester.tap(find.widgetWithText(FilterChip, 'M3U'));
+    await tester.pumpAndSettle();
+
+    expect(account('Main account').value, isFalse);
+    expect(account('Remote playlist').value, isTrue);
+    expect(account('Local playlist').value, isTrue);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'M3U'));
+    await tester.pumpAndSettle();
+    expect(account('Remote playlist').value, isFalse);
+    expect(account('Local playlist').value, isFalse);
+  });
+
+  testWidgets('completed reload displays run totals and account results', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pumpScreen(
+      tester,
+      DesktopCacheReloadScreen(
+        api: _api(),
+        initialSelectedAccountIds: const ['account-1', 'remote'],
+      ),
+    );
+    await tester.tap(find.text('Start Cache Reload'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Run Summary'), findsOneWidget);
+    expect(find.text('Completed: 2/2'), findsOneWidget);
+    expect(find.text('Channels loaded: 7'), findsOneWidget);
+    expect(find.text('Bad accounts: Remote playlist'), findsOneWidget);
+    expect(find.widgetWithText(ExpansionTile, 'Main account'), findsOneWidget);
+    expect(find.text('Expiry date: 14 Apr 27'), findsWidgets);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Icon &&
+            widget.icon == Icons.circle &&
+            widget.color == const Color(0xFFF9A825),
+      ),
+      findsWidgets,
+    );
+  });
+
   testWidgets('settings screen renders responsive settings cards', (
     tester,
   ) async {
@@ -175,6 +233,12 @@ UiptvApiClient _api() {
         labels.addAll({
           'autoSettings': 'Settings',
           'autoReloadAccountsCache': 'Reload Accounts Cache',
+          'autoStartCacheReload': 'Start Cache Reload',
+          'autoRunSummary': 'Run Summary',
+          'manageAccountInfoExpireDate': 'Expiry date',
+          'reloadSummaryCompleted': 'Completed: {0}/{1}',
+          'reloadSummaryChannelsLoaded': 'Channels loaded: {0}',
+          'reloadSummaryBadAccounts': 'Bad accounts: {0}',
           'reloadStalkerPortalAccounts': 'Stalker Portal Accounts',
           'autoUiptvLogs': 'UIPTV Logs',
           'autoWebLogs': 'Web Logs',
@@ -188,6 +252,37 @@ UiptvApiClient _api() {
         });
         return http.Response(jsonEncode(labels), 200);
       }
+      if (path == '/api/v1/cache-reloads' ||
+          path == '/api/v1/cache-reloads/job-1') {
+        return http.Response(
+          jsonEncode({
+            'jobId': 'job-1',
+            'status': 'completed',
+            'completed': 2,
+            'total': 2,
+            'accounts': [
+              {
+                'dbId': 'account-1',
+                'accountName': 'Main account',
+                'status': 'done',
+                'channelCount': 20,
+                'fetchedChannelCount': 7,
+                'accountInfo': {
+                  'expiryDate': '14 Apr 27',
+                  'expiryState': 'warning',
+                },
+              },
+              {
+                'dbId': 'remote',
+                'accountName': 'Remote playlist',
+                'status': 'failed',
+                'channelCount': 0,
+              },
+            ],
+          }),
+          200,
+        );
+      }
       if (path == '/api/v1/cache-reloads/accounts') {
         return http.Response(
           jsonEncode([
@@ -198,6 +293,16 @@ UiptvApiClient _api() {
               'pinToTop': false,
               'cacheEnabled': true,
               'webPlaybackProxy': false,
+            },
+            {
+              'dbId': 'remote',
+              'accountName': 'Remote playlist',
+              'type': 'M3U8_URL',
+            },
+            {
+              'dbId': 'local',
+              'accountName': 'Local playlist',
+              'type': 'M3U8_LOCAL',
             },
           ]),
           200,

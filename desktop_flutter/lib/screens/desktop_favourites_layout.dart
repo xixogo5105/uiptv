@@ -11,10 +11,19 @@ ButtonStyle desktopBookmarkToolbarButtonStyle(BuildContext context) {
     backgroundColor: colorScheme.surfaceContainerLow,
     foregroundColor: colorScheme.onSurface,
     side: BorderSide(color: colorScheme.outlineVariant),
-    minimumSize: const Size(0, 38),
+    minimumSize: const Size(0, 50),
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+  );
+}
+
+BoxDecoration desktopBookmarkToolbarButtonDecoration(BuildContext context) {
+  final colorScheme = Theme.of(context).colorScheme;
+  return BoxDecoration(
+    color: colorScheme.surfaceContainerLow,
+    border: Border.all(color: colorScheme.outlineVariant),
+    borderRadius: BorderRadius.circular(10),
   );
 }
 

@@ -1,6 +1,37 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+class DesktopCircleCloseButton extends StatelessWidget {
+  const DesktopCircleCloseButton({
+    super.key,
+    required this.tooltip,
+    required this.onPressed,
+    this.buttonKey,
+  });
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Key? buttonKey;
+
+  @override
+  Widget build(BuildContext context) => IconButton.filledTonal(
+    key: buttonKey,
+    tooltip: tooltip,
+    onPressed: onPressed,
+    constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+    visualDensity: VisualDensity.compact,
+    style: IconButton.styleFrom(
+      fixedSize: const Size(24, 24),
+      minimumSize: const Size(24, 24),
+      maximumSize: const Size(24, 24),
+      shape: const CircleBorder(),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    icon: const Icon(Icons.close, size: 14),
+  );
+}
+
 class DesktopWindowDialogHeader extends StatelessWidget {
   const DesktopWindowDialogHeader({
     super.key,
@@ -38,12 +69,10 @@ class DesktopWindowDialogHeader extends StatelessWidget {
               child: title,
             ),
           ),
-          IconButton(
-            key: closeKey,
+          DesktopCircleCloseButton(
+            buttonKey: closeKey,
             tooltip: closeLabel,
             onPressed: onClose,
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
           ),
         ],
       ),

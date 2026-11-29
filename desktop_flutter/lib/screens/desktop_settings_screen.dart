@@ -6,8 +6,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../api/uiptv_api_client.dart';
-import '../widgets/desktop_ellipsis_button_style.dart';
 import '../widgets/desktop_window_dialog.dart';
+import 'desktop_publication_dialog.dart';
+import 'desktop_remote_sync_dialog.dart';
 
 Future<void> showDesktopSettingsDialog({
   required BuildContext context,
@@ -119,6 +120,15 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     'configEnableEpg',
     'configCacheExpiresInDays',
     'configCacheExpiryPrompt',
+    'configClearCache',
+    'configCacheClearConfirm',
+    'configCacheCleared',
+    'configCacheClearFailed',
+    'configClearWatchingNow',
+    'configWatchNowConfirm',
+    'configWatchNowCleared',
+    'configWatchNowClearFailed',
+
     'configDatabaseSyncTitle',
     'configDatabaseSyncDescription',
     'configExportDatabase',
@@ -130,9 +140,31 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     'configRestoreBackupConfirm',
     'configDatabaseRestoreSummary',
     'configDatabaseSyncInProgress',
+    'configDatabaseSyncModeRemote',
+    'configDatabaseSyncRemoteHost',
+    'configDatabaseSyncRemotePort',
+    'configSyncConfiguration',
+    'configSyncExternalPlayerPaths',
+    'configDatabaseSyncTestConnection',
+    'remoteSyncConnecting',
+    'remoteSyncWaitingForApproval',
+    'remoteSyncCreatingSnapshot',
+    'remoteSyncPreparingDownload',
+    'remoteSyncUploading',
+    'remoteSyncDownloading',
+    'remoteSyncApplyingSync',
+    'remoteSyncCompletingRemote',
+    'remoteSyncFinished',
+    'configDatabaseSyncRemoteHostRequired',
+    'configDatabaseSyncRemotePortInvalid',
+    'configDatabaseSyncConnectionSuccess',
+    'remoteSyncRemoteFailedMessage',
+
     'commonConfirm',
     'autoCancel',
     'configWebServer',
+    'configPublishM3u8',
+    'publishM3uCategoryModeLabel',
     'configServerPortPrompt',
     'configHttpsServerPortPrompt',
     'configAutoRunServerOnStartup',
@@ -212,6 +244,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   bool _filterSettingsInitialized = false;
   bool _filterRestrictionsActive = true;
   bool _backupBusy = false;
+  bool _clearDataBusy = false;
 
   @override
   void initState() {
@@ -728,9 +761,22 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
           isDense: true,
           hintText: _text(key, fallback),
           hintStyle: const TextStyle(fontSize: 13),
+          suffixIconConstraints: const BoxConstraints.tightFor(
+            width: 32,
+            height: 32,
+          ),
           suffixIcon: IconButton(
             iconSize: 18,
-            style: desktopEllipsisButtonStyle(context, diameter: 24),
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: const Size(32, 32),
+              maximumSize: const Size(32, 32),
+              fixedSize: const Size(32, 32),
+              shape: const RoundedRectangleBorder(),
+            ),
             onPressed: () async {
               final file = await openFile();
               if (file != null && mounted) {
@@ -1402,11 +1448,113 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
               ),
             ),
           ),
+          if (_clearDataBusy) const LinearProgressIndicator(),
+          for (final watching in [false, true])
+            _settingRow(
+              icon: Icons.delete_outline,
+              title: watching
+                  ? _text('configClearWatchingNow', 'Clear Watching Now')
+                  : _text('configClearCache', 'Clear Cache'),
+              trailing: OutlinedButton(
+                onPressed: _clearDataBusy
+                    ? null
+                    : () => _clearData(watching: watching),
+                child: Text(
+                  watching
+                      ? _text('configClearWatchingNow', 'Clear Watching Now')
+                      : _text('configClearCache', 'Clear Cache'),
+                ),
+              ),
+            ),
         ]),
       ),
       _saveActions(),
     ]);
   }
+
+  Future<void> _clearData({required bool watching}) async {
+    final title = watching
+        ? _text('configClearWatchingNow', 'Clear Watching Now')
+        : _text('configClearCache', 'Clear Cache');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => DesktopWindowAlertDialog(
+        title: Text(title),
+        content: Text(
+          watching
+              ? _text('configWatchNowConfirm', 'Clear Watching Now data?')
+              : _text('configCacheClearConfirm', 'Clear all cached data?'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(_text('autoCancel', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(title),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _clearDataBusy) return;
+    setState(() => _clearDataBusy = true);
+    try {
+      if (watching) {
+        await widget.api.clearWatchingNow();
+      } else {
+        await widget.api.clearCache();
+      }
+      if (!mounted) return;
+      widget.onRestored?.call();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            watching
+                ? _text('configWatchNowCleared', 'Watching Now data cleared')
+                : _text('configCacheCleared', 'Cache cleared'),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            watching
+                ? _text(
+                    'configWatchNowClearFailed',
+                    'Could not clear Watching Now',
+                  )
+                : _text('configCacheClearFailed', 'Could not clear cache'),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _clearDataBusy = false);
+    }
+  }
+
+  Future<void> _finishRemoteImport() async {
+    await _restoreSettings();
+    if (mounted) widget.onRestored?.call();
+  }
+
+  Widget _remoteSyncButton({required bool importing}) => TextButton(
+    onPressed: _backupBusy
+        ? null
+        : () => showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => DesktopRemoteSyncDialog(
+              api: widget.api,
+              text: _text,
+              importing: importing,
+              onImported: () => unawaited(_finishRemoteImport()),
+            ),
+          ),
+    child: Text(_text('configDatabaseSyncModeRemote', 'Remote')),
+  );
 
   Widget _backupCard() {
     final colors = Theme.of(context).colorScheme;
@@ -1429,9 +1577,15 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
           _settingRow(
             icon: Icons.upload_file,
             title: _text('configExportDatabase', 'Create Backup'),
-            trailing: OutlinedButton(
-              onPressed: _backupBusy ? null : _createBackup,
-              child: Text(_text('configExportDatabase', 'Create Backup')),
+            trailing: Wrap(
+              spacing: 6,
+              children: [
+                OutlinedButton(
+                  onPressed: _backupBusy ? null : _createBackup,
+                  child: Text(_text('configExportDatabase', 'Create Backup')),
+                ),
+                _remoteSyncButton(importing: false),
+              ],
             ),
           ),
         ),
@@ -1440,9 +1594,15 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
           _settingRow(
             icon: Icons.restore,
             title: _text('configImportDatabase', 'Restore Backup'),
-            trailing: OutlinedButton(
-              onPressed: _backupBusy ? null : _restoreBackup,
-              child: Text(_text('configImportDatabase', 'Restore Backup')),
+            trailing: Wrap(
+              spacing: 6,
+              children: [
+                OutlinedButton(
+                  onPressed: _backupBusy ? null : _restoreBackup,
+                  child: Text(_text('configImportDatabase', 'Restore Backup')),
+                ),
+                _remoteSyncButton(importing: true),
+              ],
             ),
           ),
         ),
@@ -1636,6 +1796,14 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
         ),
       ]),
       const SizedBox(height: 12),
+      OutlinedButton(
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (context) =>
+              DesktopPublicationDialog(api: widget.api, text: _text),
+        ),
+        child: Text(_text('configPublishM3u8', 'Publish M3U8')),
+      ),
       _anchor(
         'server-status',
         FutureBuilder<Map<String, dynamic>>(

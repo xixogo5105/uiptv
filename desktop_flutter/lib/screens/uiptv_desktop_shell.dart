@@ -29,7 +29,6 @@ import 'desktop_account_browser_layout.dart';
 import 'desktop_card_keyboard_navigation.dart';
 import 'desktop_account_card.dart';
 import 'desktop_account_mode_pill_bar.dart';
-import 'desktop_responsive_card_grid.dart';
 import 'desktop_account_type_filter.dart';
 import 'desktop_account_editor.dart';
 import 'desktop_channel_card_style.dart';
@@ -51,6 +50,35 @@ import '../widgets/desktop_window_dialog.dart';
 enum _DesktopSection { favourites, accounts, watchingNow, settings, logs }
 
 typedef _PlaybackResolver = Future<Map<String, dynamic>> Function();
+
+enum _FavouriteSort {
+  saved('autoSortDefault', 'Default'),
+  nameAscending('autoSortNameAscending', 'Name ascending'),
+  nameDescending('autoSortNameDescending', 'Name descending'),
+  accountAscending('autoSortAccountNameAscending', 'Account name ascending'),
+  accountDescending('autoSortAccountNameDescending', 'Account name descending');
+
+  const _FavouriteSort(this.labelKey, this.fallback);
+  final String labelKey;
+  final String fallback;
+
+  int compare(UiptvBookmarkSummary left, UiptvBookmarkSummary right) {
+    int compareText(String a, String b) {
+      final folded = a.toLowerCase().compareTo(b.toLowerCase());
+      return folded == 0 ? a.compareTo(b) : folded;
+    }
+
+    final byName = compareText(left.channelName, right.channelName);
+    final byAccount = compareText(left.accountName, right.accountName);
+    return switch (this) {
+      saved => 0,
+      nameAscending => byName == 0 ? byAccount : byName,
+      nameDescending => -(byName == 0 ? byAccount : byName),
+      accountAscending => byAccount == 0 ? byName : byAccount,
+      accountDescending => -(byAccount == 0 ? byName : byAccount),
+    };
+  }
+}
 
 class UiptvDesktopShell extends StatefulWidget {
   const UiptvDesktopShell({
@@ -80,6 +108,11 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   _DesktopSection _section = _DesktopSection.favourites;
   late final UiptvPlayer _player;
   final TextEditingController _streamUrlController = TextEditingController();
+  Timer? _remoteSyncPoll;
+  bool _checkingRemoteSync = false;
+  int _remoteSyncNotification = 0;
+  Timer? _categorySearchDebounce;
+  String _watchingSearch = '';
   final TextEditingController _catalogueSearchController =
       TextEditingController();
   final TextEditingController _accountSearchController =
@@ -121,6 +154,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   final List<UiptvChannelSummary> _additionalChannels = [];
   UiptvChannelPage? _lastChannelPage;
   bool _loadingMoreChannels = false;
+  bool _mediaCatalogueLoading = false;
   bool _loadingMoreWatchingNow = false;
   bool _checkingUpdates = false;
   bool _showPlayer = false;
@@ -145,7 +179,6 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   Map<String, String> _playerStats = const {};
   final FocusNode _playerFocusNode = FocusNode(debugLabel: 'UIPTV player');
   bool _playerControlsHidden = false;
-  bool _playerTrackSelectionInProgress = false;
   ({
     bool maximized,
     bool fullscreen,
@@ -177,6 +210,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   String? _playerGuideChannelName;
   List<UiptvChannelSummary> _playerChannelQueue = const [];
   int _playerChannelIndex = -1;
+  List<UiptvWatchingNowEpisode> _playerEpisodeQueue = const [];
+  int _playerEpisodeIndex = -1;
   List<UiptvBookmarkSummary> _playerBookmarkQueue = const [];
   int _playerBookmarkIndex = -1;
   bool _playerChannelNavigationBusy = false;
@@ -184,16 +219,23 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   String? _playerChannelCategoryDbId;
   String _playerChannelMode = 'itv';
   String _selectedMode = 'itv';
+  _FavouriteSort _favouriteSort = _FavouriteSort.saved;
+  UiptvWatchingNowEntry? _selectedWatchingSeries;
+  String? _activeWatchingPlaybackId;
   String _favouriteCategory = _recentBookmarkCategoryId;
   Map<String, String> _bookmarkTranslations = const {};
   Map<String, dynamic> _menuSettings = const {};
 
   int get _playerNavigationQueueLength => _playerBookmarkQueue.isNotEmpty
       ? _playerBookmarkQueue.length
+      : _playerEpisodeQueue.isNotEmpty
+      ? _playerEpisodeQueue.length
       : _playerChannelQueue.length;
 
   int get _playerNavigationIndex => _playerBookmarkQueue.isNotEmpty
       ? _playerBookmarkIndex
+      : _playerEpisodeQueue.isNotEmpty
+      ? _playerEpisodeIndex
       : _playerChannelIndex;
 
   void _refreshPlayerStatus() {
@@ -905,9 +947,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
               .toList(growable: false);
       if (action == 'removeFavorite') {
         if (_favouriteCategory == _recentBookmarkCategoryId) return;
-        for (final item in selected) {
-          await widget.api.deleteBookmark(item.dbId);
-        }
+        await _confirmAndDeleteBookmarks(selected);
+        return;
       } else if (action == 'removeRecent') {
         if (_favouriteCategory != _recentBookmarkCategoryId) return;
         for (final item in selected) {
@@ -918,7 +959,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           setState(() {
             _selectedBookmarkDbIds.removeAll(selected.map((item) => item.dbId));
             _bookmarkSelectionAnchor = -1;
-            _bookmarks = Future.value(refreshed);
+            if (_favouriteCategory == _recentBookmarkCategoryId) {
+              _bookmarks = Future.value(refreshed);
+            }
           });
         }
         return;
@@ -991,6 +1034,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     final selected = visibleBookmarks
         .where((bookmark) => _selectedBookmarkDbIds.contains(bookmark.dbId))
         .toList();
+    await _confirmAndDeleteBookmarks(selected);
+  }
+
+  Future<void> _confirmAndDeleteBookmarks(
+    List<UiptvBookmarkSummary> selected,
+  ) async {
     if (selected.isEmpty) return;
     final message =
         _bookmarkText(
@@ -1078,12 +1127,73 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     if (mounted) setState(() => _playerFullscreen = false);
   }
 
+  Future<void> _checkIncomingRemoteSync() async {
+    if (!mounted || _checkingRemoteSync) return;
+    _checkingRemoteSync = true;
+    try {
+      final response = await widget.api.remoteSyncStatus(incoming: true);
+      if (!mounted) return;
+      final notification = response['notification'] as Map?;
+      final sequence = notification?['sequence'] as int? ?? 0;
+      if (sequence > _remoteSyncNotification) {
+        _remoteSyncNotification = sequence;
+        if (notification?['success'] == true) {
+          _refreshAfterDatabaseRestore();
+          unawaited(
+            widget.api
+                .settings()
+                .then((settings) {
+                  if (mounted) _settingsSaved(settings);
+                })
+                .catchError((Object _) {}),
+          );
+        }
+        final message = notification?['message'] as String? ?? '';
+        if (message.isNotEmpty) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
+      }
+      final approval = response['approval'] as Map?;
+      if (approval == null || !mounted) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => DesktopWindowAlertDialog(
+          title: Text(
+            _bookmarkText('remoteSyncApprovalTitle', 'Remote Database Sync'),
+          ),
+          content: Text(approval['message'] as String? ?? ''),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(_bookmarkText('remoteSyncReject', 'Reject')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(_bookmarkText('remoteSyncAllow', 'Allow')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      await widget.api.remoteSyncAction({
+        'action': 'decision',
+        'sessionId': approval['sessionId'],
+        'approved': approved == true,
+      });
+    } catch (_) {
+      // The local backend can be unavailable during startup or shutdown.
+    } finally {
+      _checkingRemoteSync = false;
+    }
+  }
+
   void _refreshAfterDatabaseRestore() {
     setState(() {
       _accounts = widget.api.accounts();
       _bookmarkCategories = _loadBookmarkCategories();
       _bookmarks = _loadFavouriteItems(_favouriteCategory);
-      _watchingNow = widget.api.watchingNow();
+      _watchingNow = widget.api.watchingNow(search: _watchingSearch);
       _selectedAccount = null;
       _selectedCategory = null;
       _categories = null;
@@ -1235,6 +1345,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   }
 
   void _settingsSaved(Map<String, dynamic> settings) {
+    final languageChanged =
+        _menuSettings['languageLocale'] != settings['languageLocale'];
     final wasWideView = _wideView;
     final wasEpgEnabled = _menuSettings['epgEnabled'] as bool? ?? false;
     final wideView = settings['wideView'] as bool? ?? _wideView;
@@ -1258,6 +1370,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         }
       });
     }
+    if (languageChanged) _loadBookmarkTranslations();
     widget.onThemeModeChanged?.call(
       settings['themeMode'] as String? ?? 'system',
     );
@@ -1533,9 +1646,13 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     _accounts = widget.api.accounts();
     _bookmarkCategories = _loadBookmarkCategories();
     _bookmarks = _loadFavouriteItems(_favouriteCategory);
-    _watchingNow = widget.api.watchingNow();
+    _watchingNow = widget.api.watchingNow(search: _watchingSearch);
     _loadPlayerLayoutSettings();
     _loadBookmarkTranslations();
+    _remoteSyncPoll = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_checkIncomingRemoteSync()),
+    );
     if (widget.initialStreamUrl.isNotEmpty) {
       Future<Map<String, dynamic>> resolveInitialStream() async => {
         'url': widget.initialStreamUrl,
@@ -1568,6 +1685,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     unawaited(_preparePlayerForTermination());
     _playerFocusNode.dispose();
     _streamUrlController.dispose();
+    _remoteSyncPoll?.cancel();
+    _categorySearchDebounce?.cancel();
     _catalogueSearchController.dispose();
     _accountSearchController.dispose();
     _favouriteSearchController.dispose();
@@ -1678,6 +1797,14 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           'manageDeviceId2Prompt',
           'manageSignaturePrompt',
           'manageM3u8FilePathUrlPrompt',
+          'autoBrowse',
+          'remoteSyncAllow',
+          'remoteSyncReject',
+          'remoteSyncApprovalTitle',
+          'mobileAccountCredentialsLabel',
+          'configClearCache',
+          'manageClearAllCachedDataForThisAccount',
+          'autoCacheCleared',
           'manageHttpMethodPrompt',
           'manageTimezonePrompt',
           'manageAccountDisableCaching',
@@ -1710,6 +1837,11 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           'autoCancel',
           'filterLockStateToggleLabel',
           'autoInputCannotBeEmpty',
+          'autoSort',
+          'autoSortAccountNameAscending',
+          'autoSortAccountNameAscendingCompact',
+          'autoSortAccountNameDescending',
+          'autoSortAccountNameDescendingCompact',
           'autoSortDefault',
           'autoSortDefaultCompact',
           'autoSortNameAscending',
@@ -2019,17 +2151,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   }
 
   void _selectPlayerTrack(Future<void> Function() selectTrack) {
-    if (!mounted || _playerTrackSelectionInProgress) return;
-    setState(() => _playerTrackSelectionInProgress = true);
+    if (!mounted) return;
     unawaited(() async {
       try {
         await selectTrack();
       } catch (error) {
         _showMenuError(error);
-      } finally {
-        if (mounted) {
-          setState(() => _playerTrackSelectionInProgress = false);
-        }
       }
     }());
   }
@@ -2329,20 +2456,10 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                       ),
                     ),
                   ),
-                  IconButton(
+                  DesktopCircleCloseButton(
                     tooltip: _bookmarkText('commonClose', 'Close'),
                     onPressed: () =>
                         setState(() => _showPlayerGuideOverlay = false),
-                    icon: const Icon(
-                      Icons.close,
-                      color: Colors.white70,
-                      size: 18,
-                    ),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
-                    ),
-                    padding: EdgeInsets.zero,
                   ),
                 ],
               ),
@@ -2615,7 +2732,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
             onPointerDown: (event) =>
                 _handlePlayerPointerActivity(event.position),
             onPointerSignal: (event) {
-              if (event is PointerScrollEvent) {
+              if (event is PointerScrollEvent &&
+                  event.scrollDelta.dy.abs() >= 0.01) {
                 _adjustPlayerVolume(event.scrollDelta.dy < 0 ? 5 : -5);
                 _handlePlayerPointerActivity(event.position);
               }
@@ -3086,8 +3204,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                     'commonDisabled',
                                                     'Disabled',
                                                   ),
-                                                  selectionInProgress:
-                                                      _playerTrackSelectionInProgress,
+                                                  selectionInProgress: false,
                                                   audioTrackSelected:
                                                       _selectAudioTrack,
                                                   subtitleTrackSelected:
@@ -3134,6 +3251,32 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                             if (isOnDemand)
                                               Row(
                                                 children: [
+                                                  if (DesktopPlayerLayout.showsChannelNavigation(
+                                                    queueLength:
+                                                        _playerNavigationQueueLength,
+                                                  ))
+                                                    _playerActionButton(
+                                                      tooltip: _bookmarkText(
+                                                        'playerPreviousItem',
+                                                        'Previous episode',
+                                                      ),
+                                                      onPressed:
+                                                          DesktopPlayerLayout.canNavigateChannel(
+                                                            currentIndex:
+                                                                _playerNavigationIndex,
+                                                            queueLength:
+                                                                _playerNavigationQueueLength,
+                                                            next: false,
+                                                          )
+                                                          ? () =>
+                                                                _navigatePlayerChannel(
+                                                                  -1,
+                                                                )
+                                                          : null,
+                                                      icon: const Icon(
+                                                        Icons.skip_previous,
+                                                      ),
+                                                    ),
                                                   if (showSeekButtonsBesideTimeline)
                                                     _playerAssetButton(
                                                       icon:
@@ -3194,6 +3337,32 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                       fontSize: 10,
                                                     ),
                                                   ),
+                                                  if (DesktopPlayerLayout.showsChannelNavigation(
+                                                    queueLength:
+                                                        _playerNavigationQueueLength,
+                                                  ))
+                                                    _playerActionButton(
+                                                      tooltip: _bookmarkText(
+                                                        'playerNextItem',
+                                                        'Next episode',
+                                                      ),
+                                                      onPressed:
+                                                          DesktopPlayerLayout.canNavigateChannel(
+                                                            currentIndex:
+                                                                _playerNavigationIndex,
+                                                            queueLength:
+                                                                _playerNavigationQueueLength,
+                                                            next: true,
+                                                          )
+                                                          ? () =>
+                                                                _navigatePlayerChannel(
+                                                                  1,
+                                                                )
+                                                          : null,
+                                                      icon: const Icon(
+                                                        Icons.skip_next,
+                                                      ),
+                                                    ),
                                                 ],
                                               ),
                                           ],
@@ -3375,17 +3544,9 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                         fontSize: 13,
                       ),
                     ),
-                    IconButton(
+                    DesktopCircleCloseButton(
                       tooltip: _bookmarkText('commonClose', 'Close'),
                       onPressed: _hidePlayerStats,
-                      icon: const Icon(Icons.close, size: 18),
-                      color: Colors.white70,
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 32,
-                        height: 32,
-                      ),
-                      padding: EdgeInsets.zero,
                     ),
                   ],
                 ),
@@ -3532,12 +3693,55 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                           }),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       if (_favouriteCategory == _recentBookmarkCategoryId)
                         OutlinedButton(
                           key: const ValueKey('clear-recent-bookmarks'),
                           onPressed: _clearRecentBookmarks,
                           style: desktopBookmarkToolbarButtonStyle(context),
                           child: Text(_bookmarkText('autoClear', 'Clear')),
+                        )
+                      else
+                        PopupMenuButton<_FavouriteSort>(
+                          key: const ValueKey('favourite-sort'),
+                          tooltip: _bookmarkText('autoSort', 'Sort'),
+                          initialValue: _favouriteSort,
+                          onSelected: (sort) => setState(() {
+                            _favouriteSort = sort;
+                            _bookmarkSelectionAnchor = -1;
+                          }),
+                          itemBuilder: (_) => [
+                            for (final sort in _FavouriteSort.values)
+                              CheckedPopupMenuItem(
+                                value: sort,
+                                checked: sort == _favouriteSort,
+                                child: Text(
+                                  _bookmarkText(sort.labelKey, sort.fallback),
+                                ),
+                              ),
+                          ],
+                          child: Container(
+                            height: 50,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: desktopBookmarkToolbarButtonDecoration(
+                              context,
+                            ),
+                            child: Row(
+                              key: const ValueKey('favourite-sort-button'),
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.sort, size: 18),
+                                const SizedBox(width: 6),
+                                Text(
+                                  _bookmarkText(
+                                    '${_favouriteSort.labelKey}Compact',
+                                    _favouriteSort.fallback,
+                                  ),
+                                ),
+                                const Icon(Icons.arrow_drop_down, size: 18),
+                              ],
+                            ),
+                          ),
                         ),
                       const SizedBox(width: 6),
                       OutlinedButton.icon(
@@ -3612,13 +3816,29 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                 <String>[
                                   bookmark.channelName,
                                   bookmark.accountName,
-                                  bookmark.categoryTitle,
                                 ].any(
                                   (value) =>
                                       value.toLowerCase().contains(query),
                                 );
                           })
                           .toList(growable: false);
+                      if (visibleBookmarks.isEmpty) {
+                        return Center(
+                          child: Text(
+                            _bookmarkText(
+                              'autoNothingFoundFor',
+                              'Nothing found for {0}',
+                            ).replaceAll(
+                              '{0}',
+                              _favouriteSearchController.text.trim(),
+                            ),
+                          ),
+                        );
+                      }
+                      if (_favouriteCategory != _recentBookmarkCategoryId &&
+                          _favouriteSort != _FavouriteSort.saved) {
+                        visibleBookmarks.sort(_favouriteSort.compare);
+                      }
                       return LayoutBuilder(
                         builder: (context, constraints) {
                           final gridDelegate = desktopBookmarkGridDelegate(
@@ -3768,6 +3988,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                                                 DesktopChannelLogo(
                                                   logo: bookmark.logo,
                                                   selected: selected,
+                                                  label: bookmark.channelName,
                                                 ),
                                                 const SizedBox(width: 10),
                                               ],
@@ -4052,19 +4273,39 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         return FutureBuilder<UiptvWatchingNowSnapshot>(
           future: _watchingNow,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return _error(snapshot.error);
-            }
             final current = snapshot.data;
             return DesktopWatchingNowScreen(
+              key: GlobalObjectKey('watching-now-screen'),
+              initialSelectedEntry: _selectedWatchingSeries,
+              activeEpisodePlaybackId: _activeWatchingPlaybackId,
+              onSelectedEntryChanged: (entry) =>
+                  setState(() => _selectedWatchingSeries = entry),
               entries: current?.entries ?? const [],
+              loadingSearch:
+                  snapshot.connectionState == ConnectionState.waiting,
+              searchError: snapshot.error,
+              initialSearch: _watchingSearch,
+              onSearch: (query) => setState(() {
+                _watchingSearch = query;
+                _watchingNow = widget.api.watchingNow(search: query);
+              }),
               translations: _bookmarkTranslations,
               onPlay: _playWatchingNow,
               onPlayEpisode: _playWatchingEpisode,
+              onPlayEpisodeQueue: (episodes, index) =>
+                  _playWatchingEpisodeQueue(episodes, index),
+              onUpdateWatchingNow: _updateWatchingNowAction,
+              playerOptions: _configuredPlayerOptions(),
+              onPlayWithPlayer: (id, mode, path) =>
+                  _playWatchingReference(id, mode, playerPath: path),
+              onBingeWatch: _playBingeWatchSeason,
               onRemove: _removeWatchingNow,
+              reloadEpisodes: (entry, onBatch) =>
+                  widget.api.watchingNowEpisodes(
+                    entry.playbackId,
+                    onBatch: onBatch,
+                    reload: true,
+                  ),
               loadEpisodes: (entry, onBatch) => widget.api.watchingNowEpisodes(
                 entry.playbackId,
                 onBatch: onBatch,
@@ -4563,6 +4804,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     UiptvAccountSummary account,
     UiptvCategorySummary category,
   ) {
+    final mode = _selectedMode;
     setState(() {
       _selectedCategory = category;
       _highlightedCategoryDbId = category.dbId;
@@ -4574,12 +4816,52 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       _catalogueSearchController.clear();
       _additionalChannels.clear();
       _lastChannelPage = null;
+      _mediaCatalogueLoading = mode != 'itv';
       _channels = widget.api.channels(
         accountId: account.dbId,
         categoryDbId: category.dbId,
         mode: _selectedMode,
       );
     });
+    if (mode != 'itv') {
+      unawaited(_streamMediaCatalogue(_channels!, account, category, mode));
+    }
+  }
+
+  Future<void> _streamMediaCatalogue(
+    Future<UiptvChannelPage> firstPage,
+    UiptvAccountSummary account,
+    UiptvCategorySummary category,
+    String mode,
+  ) async {
+    bool current() => mounted && identical(_channels, firstPage);
+    try {
+      var page = await firstPage;
+      if (current()) _lastChannelPage = page;
+      while (current() && page.hasMore) {
+        final next = await widget.api.channels(
+          accountId: account.dbId,
+          categoryDbId: category.dbId,
+          mode: mode,
+          page: page.nextPage,
+          apiOffset: page.apiOffset,
+        );
+        if (!current()) return;
+        setState(() {
+          _additionalChannels.addAll(next.items);
+          _lastChannelPage = next;
+        });
+        if (next.nextPage == page.nextPage &&
+            next.apiOffset == page.apiOffset) {
+          break;
+        }
+        page = next;
+      }
+    } catch (error) {
+      if (current() && _lastChannelPage != null) _showMenuError(error);
+    } finally {
+      if (current()) setState(() => _mediaCatalogueLoading = false);
+    }
   }
 
   void _backToAccountCategories() {
@@ -4729,6 +5011,12 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   Widget _buildAccountCatalogContent({required bool singleColumn}) {
     final selectedAccount = _selectedAccount;
     final selectedCategory = _selectedCategory;
+    final series = _catalogueSeries;
+    if (series != null &&
+        _selectedMode == 'series' &&
+        identical(_catalogueSeriesCategory, selectedCategory)) {
+      return _catalogueSeriesDetails(series);
+    }
     if (selectedAccount != null && selectedCategory != null) {
       return Column(
         children: [
@@ -4739,19 +5027,28 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
             onBack: _backToAccountCategories,
             onClose: _closeAccountBrowser,
           ),
+          if (_selectedMode != 'itv' && _mediaCatalogueLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14),
+              child: LinearProgressIndicator(),
+            ),
           Expanded(
             child: FutureBuilder<UiptvChannelPage>(
               future: _channels,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
+                  return _selectedMode == 'itv'
+                      ? const Center(child: CircularProgressIndicator())
+                      : const SizedBox.shrink();
                 }
                 if (snapshot.hasError) {
                   return _error(snapshot.error);
                 }
                 final firstPage = snapshot.data;
                 if (firstPage == null ||
-                    firstPage.items.isEmpty && _additionalChannels.isEmpty) {
+                    firstPage.items.isEmpty &&
+                        _additionalChannels.isEmpty &&
+                        !_mediaCatalogueLoading) {
                   return const Center(child: Text('No channels'));
                 }
                 final channels = [...firstPage.items, ..._additionalChannels];
@@ -4786,96 +5083,142 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                       ),
                     ),
                     Expanded(
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: (notification) {
-                          if (notification.metrics.extentAfter < 300 &&
-                              page.hasMore &&
-                              !_loadingMoreChannels) {
-                            _loadMoreChannels(
-                              page,
-                              selectedAccount,
-                              selectedCategory,
-                            );
-                          }
-                          return false;
-                        },
-                        child: DesktopCardKeyboardNavigator(
-                          itemCount: visibleChannels.length,
-                          crossAxisCount: 1,
-                          selectedIndex: visibleChannels.indexWhere(
-                            (channel) =>
-                                channel.dbId == _highlightedChannelDbId,
-                          ),
-                          selectedIndices: {
-                            for (
-                              var index = 0;
-                              index < visibleChannels.length;
-                              index++
-                            )
-                              if (_selectedChannelDbIds.contains(
-                                visibleChannels[index].dbId,
-                              ))
-                                index,
-                          },
-                          onSelectionChanged: (indices) =>
-                              _updateChannelSelection(visibleChannels, indices),
-                          scrollController: _channelGridScrollController,
-                          itemExtent:
-                              (_menuSettings['enableThumbnails'] as bool? ??
-                                  true)
-                              ? 108
-                              : 50,
-                          mainAxisSpacing:
-                              (_menuSettings['enableThumbnails'] as bool? ??
-                                  true)
-                              ? 12
-                              : 6,
-                          onSelected: (index) => setState(
-                            () => _highlightedChannelDbId =
-                                visibleChannels[index].dbId,
-                          ),
-                          onActivate: (index) => _playChannel(
-                            selectedAccount.dbId,
-                            selectedCategory.dbId,
-                            visibleChannels[index].playbackId.isEmpty
-                                ? visibleChannels[index].dbId
-                                : visibleChannels[index].playbackId,
-                            mode: _selectedMode,
-                            channelCardDbId: visibleChannels[index].dbId,
-                            guideChannelDbId: visibleChannels[index].dbId,
-                            channelName: visibleChannels[index].name,
-                            channelLogo: visibleChannels[index].logo,
-                            channelQueue: playableChannels,
-                          ),
-                          child: GridView.builder(
-                            controller: _channelGridScrollController,
-                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                            gridDelegate: desktopChannelGridDelegate(
-                              plainText:
-                                  !(_menuSettings['enableThumbnails']
-                                          as bool? ??
-                                      true),
-                            ),
-                            itemCount:
-                                visibleChannels.length +
-                                (_loadingMoreChannels ? 1 : 0),
-                            itemBuilder: (context, index) {
-                              if (index >= visibleChannels.length) {
-                                return const Center(
-                                  child: CircularProgressIndicator(),
+                      child: LayoutBuilder(
+                        builder: (context, gridConstraints) {
+                          final hasThumbnails =
+                              _menuSettings['enableThumbnails'] as bool? ??
+                              true;
+                          final mediaCards =
+                              _selectedMode != 'itv' && hasThumbnails;
+                          final seriesColumns = !mediaCards
+                              ? 1
+                              : gridConstraints.maxWidth >= 1040
+                              ? 3
+                              : gridConstraints.maxWidth >= 690
+                              ? 2
+                              : 1;
+                          final seriesCardHeight = seriesColumns == 3
+                              ? 360.0
+                              : 340.0;
+                          return NotificationListener<ScrollNotification>(
+                            onNotification: (notification) {
+                              if (_selectedMode == 'itv' &&
+                                  notification.metrics.extentAfter < 300 &&
+                                  page.hasMore &&
+                                  !_loadingMoreChannels) {
+                                _loadMoreChannels(
+                                  page,
+                                  selectedAccount,
+                                  selectedCategory,
                                 );
                               }
-                              return _channelCard(
-                                visibleChannels[index],
-                                selectedAccount,
-                                selectedCategory,
-                                visibleChannels: visibleChannels,
-                                channelIndex: index,
-                                channelQueue: playableChannels,
-                              );
+                              return false;
                             },
-                          ),
-                        ),
+                            child: DesktopCardKeyboardNavigator(
+                              itemCount: visibleChannels.length,
+                              crossAxisCount: seriesColumns,
+                              selectedIndex: visibleChannels.indexWhere(
+                                (channel) =>
+                                    channel.dbId == _highlightedChannelDbId,
+                              ),
+                              selectedIndices: {
+                                for (
+                                  var index = 0;
+                                  index < visibleChannels.length;
+                                  index++
+                                )
+                                  if (_selectedChannelDbIds.contains(
+                                    visibleChannels[index].dbId,
+                                  ))
+                                    index,
+                              },
+                              onSelectionChanged: (indices) =>
+                                  _updateChannelSelection(
+                                    visibleChannels,
+                                    indices,
+                                  ),
+                              scrollController: _channelGridScrollController,
+                              itemExtent: mediaCards
+                                  ? seriesCardHeight
+                                  : ((_menuSettings['enableThumbnails']
+                                                as bool? ??
+                                            true)
+                                        ? 108
+                                        : 50),
+                              mainAxisSpacing:
+                                  (_menuSettings['enableThumbnails'] as bool? ??
+                                      true)
+                                  ? 12
+                                  : 6,
+                              onSelected: (index) => setState(
+                                () => _highlightedChannelDbId =
+                                    visibleChannels[index].dbId,
+                              ),
+                              onActivate: (index) {
+                                if (_selectedMode == 'series') {
+                                  _openCatalogueSeries(
+                                    visibleChannels[index],
+                                    selectedAccount,
+                                  );
+                                  return;
+                                }
+                                _playChannel(
+                                  selectedAccount.dbId,
+                                  selectedCategory.dbId,
+                                  visibleChannels[index].playbackId.isEmpty
+                                      ? visibleChannels[index].dbId
+                                      : visibleChannels[index].playbackId,
+                                  mode: _selectedMode,
+                                  channelCardDbId: visibleChannels[index].dbId,
+                                  guideChannelDbId: visibleChannels[index].dbId,
+                                  channelName: visibleChannels[index].name,
+                                  channelLogo: visibleChannels[index].logo,
+                                  channelQueue: playableChannels,
+                                );
+                              },
+                              child: GridView.builder(
+                                controller: _channelGridScrollController,
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  0,
+                                  14,
+                                  14,
+                                ),
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: seriesColumns,
+                                      mainAxisExtent: mediaCards
+                                          ? seriesCardHeight
+                                          : ((_menuSettings['enableThumbnails']
+                                                        as bool? ??
+                                                    true)
+                                                ? 108
+                                                : 50),
+                                      crossAxisSpacing: 12,
+                                      mainAxisSpacing: 12,
+                                    ),
+                                itemCount:
+                                    visibleChannels.length +
+                                    (_loadingMoreChannels ? 1 : 0),
+                                itemBuilder: (context, index) {
+                                  if (index >= visibleChannels.length) {
+                                    return const Center(
+                                      child: CircularProgressIndicator(),
+                                    );
+                                  }
+                                  return _channelCard(
+                                    visibleChannels[index],
+                                    selectedAccount,
+                                    selectedCategory,
+                                    visibleChannels: visibleChannels,
+                                    channelIndex: index,
+                                    channelQueue: playableChannels,
+                                  );
+                                },
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -4894,18 +5237,13 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
             padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
             child: Row(
               children: [
-                if (singleColumn)
-                  TextButton.icon(
-                    onPressed: _closeAccountBrowser,
-                    icon: const Icon(Icons.arrow_back),
-                    label: Text(_bookmarkText('autoBack', 'Back')),
-                  ),
                 Expanded(
-                  child: Text(
-                    selectedAccount.accountName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _accountModePills(
+                      selectedAccount,
+                      fillAvailable: singleColumn,
+                    ),
                   ),
                 ),
                 DesktopCatalogCloseButton(
@@ -4915,21 +5253,52 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
               ],
             ),
           ),
-          _accountModePills(selectedAccount, fillAvailable: singleColumn),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
             child: TextField(
               controller: _catalogueSearchController,
-              onChanged: (_) => setState(() {
-                _selectedCategoryDbIds.clear();
-                _highlightedCategoryDbId = null;
-                _categorySelectionAnchor = -1;
-              }),
+              onChanged: (value) {
+                _categorySearchDebounce?.cancel();
+                final mode = _selectedMode;
+                _categorySearchDebounce = Timer(
+                  const Duration(milliseconds: 180),
+                  () {
+                    if (!mounted ||
+                        _selectedCategory != null ||
+                        _selectedAccount?.dbId != selectedAccount.dbId ||
+                        _selectedMode != mode ||
+                        _catalogueSearchController.text != value) {
+                      return;
+                    }
+                    setState(() {
+                      _selectedCategoryDbIds.clear();
+                      _highlightedCategoryDbId = null;
+                      _categorySelectionAnchor = -1;
+                      _categories = widget.api.categories(
+                        accountId: selectedAccount.dbId,
+                        mode: mode,
+                        search: value.trim(),
+                      );
+                    });
+                  },
+                );
+              },
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
                 hintText: _bookmarkText('commonSearch', 'Search'),
                 isDense: true,
                 border: const OutlineInputBorder(),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${_bookmarkText('autoCategories', 'Categories')} - ${selectedAccount.accountName}',
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
           ),
@@ -4947,14 +5316,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                 final query = _catalogueSearchController.text
                     .trim()
                     .toLowerCase();
-                final visibleCategories = categories
-                    .where(
-                      (category) =>
-                          query.isEmpty ||
-                          category.title.toLowerCase().contains(query) ||
-                          category.alias.toLowerCase().contains(query),
-                    )
-                    .toList();
+                final visibleCategories = categories;
                 if (visibleCategories.isEmpty) {
                   final emptyTerm = categories.isEmpty
                       ? _bookmarkText('autoCategories', 'categories')
@@ -5307,6 +5669,63 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     }
   }
 
+  UiptvWatchingNowEntry? _catalogueSeries;
+  UiptvCategorySummary? _catalogueSeriesCategory;
+
+  void _openCatalogueSeries(
+    UiptvChannelSummary channel,
+    UiptvAccountSummary account,
+  ) {
+    if (channel.playbackId.isEmpty) return;
+    setState(() {
+      _catalogueSeriesCategory = _selectedCategory;
+      _catalogueSeries = UiptvWatchingNowEntry(
+        isSeries: true,
+        playbackId: channel.playbackId,
+        accountName: account.accountName,
+        title: channel.name,
+        image: channel.logo,
+        details: channel.description,
+        season: '',
+        updatedAt: 0,
+      );
+    });
+  }
+
+  Widget _catalogueSeriesDetails(UiptvWatchingNowEntry series) {
+    return DesktopWatchingNowScreen(
+      key: GlobalObjectKey('account-series-${series.playbackId}'),
+      catalogueSeries: series,
+      activeEpisodePlaybackId: _activeWatchingPlaybackId,
+      catalogueCategoryTitle: _catalogueSeriesCategory?.title,
+      onCatalogueBack: () => setState(() => _catalogueSeries = null),
+      onCatalogueClose: _closeAccountBrowser,
+      entries: const [],
+      translations: _bookmarkTranslations,
+      onPlay: (_) {},
+      onPlayEpisode: _playWatchingEpisode,
+      onPlayEpisodeQueue: (episodes, index) =>
+          _playWatchingEpisodeQueue(episodes, index),
+      onUpdateWatchingNow: _updateWatchingNowAction,
+      playerOptions: _configuredPlayerOptions(),
+      onPlayWithPlayer: (id, mode, path) =>
+          _playWatchingReference(id, mode, playerPath: path),
+      onBingeWatch: _playBingeWatchSeason,
+      onRemove: (_) async {},
+      reloadEpisodes: (entry, onBatch) => widget.api.watchingNowEpisodes(
+        entry.playbackId,
+        onBatch: onBatch,
+        reload: true,
+      ),
+      loadEpisodes: (entry, onBatch) =>
+          widget.api.watchingNowEpisodes(entry.playbackId, onBatch: onBatch),
+      loadDetails: (entry) => widget.api.watchingNowDetails(entry.playbackId),
+      onLoadMore: () {},
+      loadingMore: false,
+      hasMore: false,
+    );
+  }
+
   Widget _channelCard(
     UiptvChannelSummary channel,
     UiptvAccountSummary account,
@@ -5316,7 +5735,15 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     List<UiptvChannelSummary>? channelQueue,
   }) {
     final menuItems = <PopupMenuEntry<String>>[
-      for (final option in _configuredPlayerOptions())
+      if (_selectedMode == 'series')
+        PopupMenuItem(
+          value: 'episodes',
+          child: Text(_bookmarkText('autoViewEpisodes', 'View Episodes...')),
+        ),
+      for (final option
+          in _selectedMode == 'series'
+              ? const <({String label, String path})>[]
+              : _configuredPlayerOptions())
         PopupMenuItem(
           value: 'player:${option.path}',
           child: Text(option.label),
@@ -5359,6 +5786,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           guideChannelDbId: channel.dbId,
           channelName: channel.name,
           channelLogo: channel.logo,
+          watchingActionId: channel.watchingActionId,
           playerPath: playerPath,
           channelQueue: channelQueue,
         );
@@ -5367,11 +5795,17 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
 
     void playSelectedChannel({String playerPath = '__embedded_player__'}) {
       selectChannel();
-      playChannel(playerPath: playerPath);
+      if (_selectedMode == 'series') {
+        _openCatalogueSeries(channel, account);
+      } else {
+        playChannel(playerPath: playerPath);
+      }
     }
 
     void onMenuSelected(String action) {
-      if (action.startsWith('player:')) {
+      if (action == 'episodes') {
+        playSelectedChannel();
+      } else if (action.startsWith('player:')) {
         playSelectedChannel(playerPath: action.substring('player:'.length));
       } else if (action == 'guide') {
         _showChannelGuide(channel, account, category);
@@ -5411,14 +5845,27 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: selectChannel,
-        onDoubleTap: playSelectedChannel,
+        onTap: _selectedMode == 'series' ? playSelectedChannel : selectChannel,
+        onDoubleTap: _selectedMode == 'series' ? null : playSelectedChannel,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
               if (_menuSettings['enableThumbnails'] as bool? ?? true) ...[
-                DesktopChannelLogo(logo: channel.logo, selected: selected),
+                if (_selectedMode == 'itv')
+                  DesktopChannelLogo(
+                    logo: channel.logo,
+                    selected: selected,
+                    label: channel.name,
+                  )
+                else
+                  DesktopChannelLogo(
+                    logo: channel.logo,
+                    selected: selected,
+                    label: channel.name,
+                    poster: true,
+                    posterWidth: 176,
+                  ),
                 const SizedBox(width: 12),
               ],
               Expanded(
@@ -5441,9 +5888,49 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (_menuSettings['enableThumbnails'] as bool? ?? true)
+                    if (_selectedMode != 'itv' &&
+                        (_menuSettings['enableThumbnails'] as bool? ??
+                            true)) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        account.accountName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            _selectedMode == 'series'
+                                ? _bookmarkText('autoSeries', 'Series')
+                                : _bookmarkText('autoVod', 'VOD'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton(
+                          onPressed: playSelectedChannel,
+                          child: Text(
+                            _selectedMode == 'series'
+                                ? _bookmarkText(
+                                    'autoViewEpisodes',
+                                    'View Episodes...',
+                                  )
+                                : _bookmarkText('autoPlay', 'Play'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ] else if (_menuSettings['enableThumbnails'] as bool? ??
+                        true)
                       const SizedBox(height: 5),
-                    if (_menuSettings['enableThumbnails'] as bool? ?? true)
+                    if (_selectedMode != 'series' &&
+                        (_menuSettings['enableThumbnails'] as bool? ?? true))
                       Text(
                         channel.number.isEmpty
                             ? channel.description
@@ -5534,6 +6021,7 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     String? guideChannelDbId,
     String? channelName,
     String? channelLogo,
+    String? watchingActionId,
     String playerPath = '__embedded_player__',
     List<UiptvChannelSummary>? channelQueue,
   }) async {
@@ -5606,11 +6094,17 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           _playerChannelIndex = _playerChannelQueue.indexWhere(
             (channel) => channel.dbId == guideChannelDbId,
           );
+          _highlightedChannelDbId = guideChannelDbId;
+          _playerEpisodeQueue = const [];
+          _playerEpisodeIndex = -1;
           _playerBookmarkQueue = const [];
           _playerBookmarkIndex = -1;
           _playerChannelAccountDbId = accountDbId;
           _playerChannelCategoryDbId = categoryDbId;
           _playerChannelMode = mode;
+          if (mode == 'vod' && watchingActionId?.isNotEmpty == true) {
+            _activeWatchingPlaybackId = watchingActionId;
+          }
           if (playerPath != '__embedded_player__') {
             _showPlayer = false;
             _playbackLoading = false;
@@ -5619,6 +6113,19 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
         if (DesktopPlayerLayout.supportsEpgForMode(mode: mode) &&
             _menuSettings['epgEnabled'] == true) {
           unawaited(_loadPlayerGuide());
+        }
+        if (mode == 'vod' && watchingActionId?.isNotEmpty == true) {
+          await widget.api.updateWatchingNowAction(
+            playbackId: watchingActionId!,
+            save: true,
+          );
+          if (mounted) {
+            setState(
+              () => _watchingNow = widget.api.watchingNow(
+                search: _watchingSearch,
+              ),
+            );
+          }
         }
       }
     } catch (error) {
@@ -5634,6 +6141,23 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
 
   Future<void> _navigatePlayerChannel(int direction) async {
     if (_playerChannelNavigationBusy) return;
+    if (_playerEpisodeQueue.isNotEmpty) {
+      final nextIndex = _playerEpisodeIndex + direction;
+      if (nextIndex < 0 || nextIndex >= _playerEpisodeQueue.length) return;
+      final episode = _playerEpisodeQueue[nextIndex];
+      setState(() => _playerChannelNavigationBusy = true);
+      try {
+        await _playWatchingReference(
+          episode.playbackId,
+          'series',
+          episodeQueue: _playerEpisodeQueue,
+          episodeIndex: nextIndex,
+        );
+      } finally {
+        if (mounted) setState(() => _playerChannelNavigationBusy = false);
+      }
+      return;
+    }
     if (_playerBookmarkQueue.isNotEmpty) {
       final nextIndex = _playerBookmarkIndex + direction;
       if (nextIndex < 0 || nextIndex >= _playerBookmarkQueue.length) return;
@@ -5762,6 +6286,8 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           _playerChannelMode = resolvedMode;
           _playerChannelQueue = const [];
           _playerChannelIndex = -1;
+          _playerEpisodeQueue = const [];
+          _playerEpisodeIndex = -1;
           _playerBookmarkQueue = List.unmodifiable(playableBookmarkQueue);
           _playerBookmarkIndex = playableBookmarkQueue.indexWhere(
             (item) => item.dbId == bookmarkDbId,
@@ -5857,10 +6383,15 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
   }
 
   Future<void> _loadMoreWatchingNow(UiptvWatchingNowSnapshot current) async {
+    if (_loadingMoreWatchingNow) return;
+    final request = _watchingNow;
     setState(() => _loadingMoreWatchingNow = true);
     try {
-      final next = await widget.api.watchingNow(offset: current.offset + 100);
-      if (!mounted) {
+      final next = await widget.api.watchingNow(
+        offset: current.offset + 100,
+        search: _watchingSearch,
+      );
+      if (!mounted || !identical(request, _watchingNow)) {
         return;
       }
       final entries = [...current.entries, ...next.entries]
@@ -5951,6 +6482,48 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     await _playWatchingReference(episode.playbackId, 'series');
   }
 
+  Future<void> _playWatchingEpisodeQueue(
+    List<UiptvWatchingNowEpisode> episodes,
+    int index,
+  ) async {
+    if (index < 0 || index >= episodes.length) return;
+    if (mounted) {
+      setState(() => _activeWatchingPlaybackId = episodes[index].playbackId);
+    }
+    await _playWatchingReference(
+      episodes[index].playbackId,
+      'series',
+      episodeQueue: episodes,
+      episodeIndex: index,
+    );
+  }
+
+  String _seriesEpisodeDisplayTitle(UiptvWatchingNowEpisode episode) {
+    final rawSeriesTitle = _section == _DesktopSection.watchingNow
+        ? _selectedWatchingSeries?.title
+        : _catalogueSeries?.title;
+    var seriesTitle = (rawSeriesTitle ?? '').trim();
+    seriesTitle = seriesTitle
+        .replaceFirst(RegExp(r'^[A-Za-z]{2}\s*-\s*'), '')
+        .replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '')
+        .replaceFirst(
+          RegExp(r'\s+(?:4K|UHD|FHD|HD)\s*$', caseSensitive: false),
+          '',
+        )
+        .trim();
+    final season = episode.season.isEmpty ? '1' : episode.season;
+    var episodeNumber = episode.episodeNum.trim();
+    if (episodeNumber.isEmpty) {
+      final match = RegExp(
+        r'(?:s\d{1,2}\s*e|\b\d{1,2}x|episode\s*)(\d{1,3})',
+        caseSensitive: false,
+      ).firstMatch(episode.title);
+      episodeNumber = match?.group(1) ?? episode.title.trim();
+    }
+    final episodeLabel = 'Season $season - Episode $episodeNumber';
+    return seriesTitle.isEmpty ? episodeLabel : '$seriesTitle $episodeLabel';
+  }
+
   Future<void> _removeWatchingNow(UiptvWatchingNowEntry entry) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -5989,17 +6562,146 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
     }
   }
 
-  Future<void> _playWatchingReference(String playbackId, String mode) async {
+  Future<void> _updateWatchingNowAction(String playbackId, bool save) async {
+    try {
+      await widget.api.updateWatchingNowAction(
+        playbackId: playbackId,
+        save: save,
+      );
+      if (mounted) {
+        setState(
+          () => _watchingNow = widget.api.watchingNow(search: _watchingSearch),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _playBingeWatchSeason(
+    String seriesPlaybackId,
+    String season,
+    String playerPath,
+  ) async {
+    try {
+      final playlistUrl = await widget.api.createBingeWatchPlaylist(
+        playbackId: seriesPlaybackId,
+        season: season,
+      );
+      if (playlistUrl.isEmpty) {
+        throw UiptvApiException(422, 'The season playlist did not resolve');
+      }
+      if (playerPath != '__embedded_player__') {
+        // A separate player owns its own process; keep embedded playback intact.
+        await _launchExternalPlayback(playerPath, playlistUrl);
+        return;
+      }
+      Future<Map<String, dynamic>> resolvePlaylist() async => {
+        'url': playlistUrl,
+      };
+      final resolver = resolvePlaylist;
+      final generation = _beginPlaybackSource(
+        resolver,
+        live: false,
+        showEmbeddedPlayer: true,
+      );
+      await _player.stop();
+      await _resolveAndPlaySource(resolver, generation);
+      if (mounted && generation == _playbackGeneration) {
+        setState(() {
+          _playerChannelMode = 'series';
+          _playerChannelQueue = const [];
+          _playerChannelIndex = -1;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is UiptvApiException
+          ? error.message
+          : error is ProcessException
+          ? '${_bookmarkText('autoAnErrorOccurredDuringPlayback', 'Unable to play this stream.')}: ${error.message} (${error.executable})'
+          : _bookmarkText(
+              'autoAnErrorOccurredDuringPlayback',
+              'Unable to play this stream.',
+            );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _playWatchingReference(
+    String playbackId,
+    String mode, {
+    String playerPath = '__embedded_player__',
+    List<UiptvWatchingNowEpisode> episodeQueue = const [],
+    int episodeIndex = -1,
+  }) async {
     Future<Map<String, dynamic>> resolveWatchingReference() =>
         widget.api.resolveWatchingNowPlayback(playbackId, mode: mode);
     final resolver = resolveWatchingReference;
-    final generation = _beginPlaybackSource(resolver, live: false);
+    final embedded = playerPath == '__embedded_player__';
+    if (!embedded) {
+      // External targets own their playback lifecycle. Resolving or launching
+      // one must not invalidate recovery for, hide, or stop the embedded player.
+      try {
+        final playback = await resolver();
+        final url = playback['url'] as String?;
+        if (url == null || url.isEmpty) {
+          throw UiptvApiException(422, 'The playback source did not resolve');
+        }
+        await _launchExternalPlayback(playerPath, url);
+        await widget.api.updateWatchingNowAction(
+          playbackId: playbackId,
+          save: true,
+        );
+        if (mounted) {
+          setState(() {
+            _activeWatchingPlaybackId = playbackId;
+            _watchingNow = widget.api.watchingNow(search: _watchingSearch);
+          });
+        }
+      } catch (error) {
+        if (!mounted) return;
+        final message = error is UiptvApiException
+            ? error.message
+            : error is ProcessException
+            ? '${_bookmarkText('autoAnErrorOccurredDuringPlayback', 'Unable to play this stream.')}: ${error.message} (${error.executable})'
+            : _bookmarkText(
+                'autoAnErrorOccurredDuringPlayback',
+                'Unable to play this stream.',
+              );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+      return;
+    }
+    final generation = _beginPlaybackSource(
+      resolver,
+      live: false,
+      showEmbeddedPlayer: true,
+    );
     try {
       await _player.stop();
-      await _resolveAndPlaySource(resolver, generation);
+      final playback = await _resolveAndPlaySource(resolver, generation);
+      final episodeTitle =
+          episodeQueue.isNotEmpty &&
+              episodeIndex >= 0 &&
+              episodeIndex < episodeQueue.length
+          ? _seriesEpisodeDisplayTitle(episodeQueue[episodeIndex])
+          : '';
+      await widget.api.updateWatchingNowAction(
+        playbackId: playbackId,
+        save: true,
+      );
       if (!mounted || generation != _playbackGeneration) return;
       if (mounted) {
         setState(() {
+          _playerChannelMode = mode;
+          _playerEpisodeQueue = episodeQueue;
+          _playerEpisodeIndex = episodeQueue.isEmpty ? -1 : episodeIndex;
           _playerChannelQueue = const [];
           _playerChannelIndex = -1;
           _playerBookmarkQueue = const [];
@@ -6008,15 +6710,19 @@ class _UiptvDesktopShellState extends State<UiptvDesktopShell>
           _playerGuideLoading = false;
           _playerGuideContext = null;
           _playerGuideBookmarkId = null;
-          _playerGuideChannelName = null;
+          _playerGuideChannelName = episodeTitle.isNotEmpty
+              ? episodeTitle
+              : (playback['title'] as String? ?? '').trim();
           _playerGuide = null;
+          _activeWatchingPlaybackId = playbackId;
+          _watchingNow = widget.api.watchingNow(search: _watchingSearch);
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (!mounted || generation != _playbackGeneration) return;
       _activePlaybackResolver = null;
       _cancelPlaybackRecovery();
-      _showPlaybackRequestError();
+      _showPlaybackRequestError(showEmbeddedPlayer: embedded, error: error);
     }
   }
 

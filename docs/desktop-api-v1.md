@@ -99,3 +99,23 @@ The forwarded compatibility routes still need complete DTOs and capability tests
 
 The API is therefore a working migration foundation, not a feature-complete
 replacement for the JavaFX-to-core boundary.
+
+## Desktop management workflows
+
+All routes below use the authenticated loopback desktop API.
+
+| Route | Behavior |
+| --- | --- |
+| `GET /api/v1/categories?accountId={dbId}&mode={mode}&search={query}` | Matches the category title or provider category ID in Java. The response exposes the same local category row ID as the unfiltered listing. |
+| `GET /api/v1/watching-now?search={query}&offset={offset}&limit={limit}` | Matches saved series and VOD titles before applying pagination. |
+| `POST /api/v1/watching-now/episodes?playbackId={id}` | Explicitly refreshes the selected series through the provider reload service and returns episode DTOs with opaque playback IDs. |
+| `DELETE /api/v1/cache?accountId={dbId}` | Clears the identified account's cache. Omit `accountId` to clear all account caches. |
+| `DELETE /api/v1/watching-now/history` | Clears series and VOD history using the same service as JavaFX Settings. |
+| `GET /api/v1/publication` | Reads publication accounts, category formatting options, and saved selection overrides. Supply `accountId` for a playlist's categories and channels. |
+| `PUT /api/v1/publication` | Saves the format, selected accounts, and category and channel overrides. |
+| `GET /api/v1/remote-sync` | Reads progress for the active or most recent outgoing operation. Use `view=incoming` to read pending approval and transfer notifications. |
+| `POST /api/v1/remote-sync` | Checks a remote connection, starts an import or export, or submits a local approval decision for an incoming request. |
+
+The account details and update routes also support `xtremeCredentials` with
+username, password and default fields. Account listings continue to omit
+credentials.

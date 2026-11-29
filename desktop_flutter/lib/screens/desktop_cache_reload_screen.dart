@@ -42,10 +42,32 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
     'autoRunningProgress',
     'autoUiptvLogs',
     'commonAll',
-    'commonSearch',
     'commonClose',
     'autoCopy',
     'reloadDone',
+    'autoRunSummary',
+    'manageAccountInfoExpireDate',
+    'manageAccountInfoStatus',
+    'reloadSummaryLabel',
+    'reloadReasonsLabel',
+    'reloadSummaryLevelGood',
+    'reloadSummaryLevelYellow',
+    'reloadSummaryLevelBad',
+    'reloadSummaryLevelSkipped',
+    'autoChannels',
+
+    'reloadSummaryCompleted',
+    'reloadSummaryGood',
+    'reloadSummaryYellow',
+    'reloadSummaryBad',
+    'reloadSummarySkipped',
+    'reloadSummaryChannelsLoaded',
+    'reloadSummaryCensoredCategories',
+    'reloadSummaryCensoredChannels',
+    'reloadSummaryYellowAccounts',
+    'reloadSummaryBadAccounts',
+    'reloadSummarySkippedAccounts',
+
     'reloadDoneWithChannels',
     'reloadPartial',
     'reloadPartialWithChannels',
@@ -73,9 +95,7 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
   Map<String, String> _labels = const {};
   Map<String, dynamic>? _job;
   String? _jobId;
-  String _accountType = 'all';
   String _failurePolicy = 'ask';
-  String _search = '';
   final Set<String> _selectedAccountIds = {};
   bool _starting = false;
   bool _pollInFlight = false;
@@ -132,9 +152,8 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
   }
 
   Widget _buildScreen(BuildContext context) {
-    final visibleAccounts = _accounts.where(_matchesFilter).toList();
     final width = MediaQuery.sizeOf(context).width;
-    final accountPanel = _accountPanel(visibleAccounts);
+    final accountPanel = _accountPanel(_accounts);
     final logPanel = _logPanel();
     return Padding(
       padding: const EdgeInsets.all(12),
@@ -191,7 +210,14 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
               const Spacer(),
               OutlinedButton.icon(
                 onPressed: () => Clipboard.setData(
-                  ClipboardData(text: _logLines.join('\n')),
+                  ClipboardData(
+                    text: [
+                      ..._logLines,
+                      if (_summaryLines.isNotEmpty)
+                        _text('autoRunSummary', 'Run Summary'),
+                      ..._summaryLines,
+                    ].join('\n'),
+                  ),
                 ),
                 icon: const Icon(Icons.copy),
                 label: Text(_text('autoCopy', 'Copy Log')),
@@ -277,36 +303,28 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
     return Card(
       child: Column(
         children: [
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              children: [
-                _typeChip('all', _text('commonAll', 'All')),
-                _typeChip(
-                  'stalker',
-                  _text(
-                    'reloadStalkerPortalAccounts',
-                    'Stalker Portal Accounts',
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  _typeChip('all', _text('commonAll', 'All')),
+                  _typeChip(
+                    'stalker',
+                    _text(
+                      'reloadStalkerPortalAccounts',
+                      'Stalker Portal Accounts',
+                    ),
                   ),
-                ),
-                _typeChip(
-                  'xtreme',
-                  _text('reloadXtremeAccount', 'Xtreme Account'),
-                ),
-                _typeChip('m3u', 'M3U'),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: TextField(
-              onChanged: (value) =>
-                  setState(() => _search = value.trim().toLowerCase()),
-              decoration: InputDecoration(
-                hintText: _text('commonSearch', 'Search'),
-                prefixIcon: const Icon(Icons.search),
+                  _typeChip(
+                    'xtreme',
+                    _text('reloadXtremeAccount', 'Xtreme Account'),
+                  ),
+                  _typeChip('m3u', 'M3U'),
+                ],
               ),
             ),
           ),
@@ -329,9 +347,15 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
                 return CheckboxListTile(
                   value: _selectedAccountIds.contains(account.dbId),
                   title: Text(account.accountName),
-                  subtitle: Text(subtitleParts.join(' · ')),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(subtitleParts.join(' · ')),
+                      _accountInfo(account.dbId, accountJob),
+                    ],
+                  ),
                   controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: _isRunning
+                  onChanged: _starting || _isRunning
                       ? null
                       : (selected) => setState(() {
                           if (selected == true) {
@@ -350,18 +374,31 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
   }
 
   Widget _typeChip(String type, String label) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: ChoiceChip(
-        label: Text(label),
-        selected: _accountType == type,
-        onSelected: (_) => setState(() => _accountType = type),
-      ),
+    final ids = _accounts
+        .where((account) => _matchesType(account, type))
+        .map((account) => account.dbId)
+        .toList();
+    final selected = ids.isNotEmpty && ids.every(_selectedAccountIds.contains);
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      onSelected: _starting || _isRunning || ids.isEmpty
+          ? null
+          : (value) {
+              setState(() {
+                if (value) {
+                  _selectedAccountIds.addAll(ids);
+                } else {
+                  _selectedAccountIds.removeAll(ids);
+                }
+              });
+            },
     );
   }
 
   Widget _logPanel() {
-    final logs = _logLines;
+    final logs = (_job?['logs'] as List? ?? const []).whereType<String>();
     final total = _job?['total'] as int? ?? 0;
     final completed = _job?['completed'] as int? ?? 0;
     return Card(
@@ -400,19 +437,69 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
                   border: Border.all(color: Theme.of(context).dividerColor),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: logs.isEmpty
-                    ? const SizedBox.shrink()
-                    : Scrollbar(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(10),
-                          child: SelectionArea(
-                            child: SelectableText(
-                              logs.join('\n'),
-                              style: const TextStyle(fontFamily: 'monospace'),
+                child: ListView(
+                  padding: const EdgeInsets.all(10),
+                  children: [
+                    if (logs.isNotEmpty) SelectableText(logs.join('\n')),
+                    for (final state in _accountStates)
+                      Card.outlined(
+                        child: ExpansionTile(
+                          key: ValueKey(state['dbId']),
+                          title: Text(state['accountName'] as String? ?? ''),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _accountInfo(
+                                state['dbId'] as String? ?? '',
+                                state,
+                              ),
+                              Text(
+                                _accountStatusLabel(state),
+                                style: TextStyle(
+                                  color: _runStatusColor(state['status']),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          leading: Icon(
+                            _summaryIcon(state['status']),
+                            color: _runStatusColor(state['status']),
+                          ),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: SelectableText(
+                                [
+                                  ...(state['logs'] as List? ?? const [])
+                                      .whereType<String>(),
+                                  if (!_isRunning) ..._accountSummary(state),
+                                ].join('\n'),
+                              ),
                             ),
+                          ],
+                        ),
+                      ),
+                    if (_summaryLines.isNotEmpty)
+                      Card.filled(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _text('autoRunSummary', 'Run Summary'),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 8),
+                              for (final line in _summaryLines)
+                                _summaryText(line),
+                            ],
                           ),
                         ),
                       ),
+                  ],
+                ),
               ),
             ),
             if (_pendingFailure != null) ...[
@@ -429,27 +516,231 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
     );
   }
 
-  bool _matchesFilter(UiptvAccountSummary account) {
-    final matchesType = switch (_accountType) {
-      'stalker' => account.type == 'STALKER_PORTAL',
-      'xtreme' => account.type == 'XTREME_API',
-      'm3u' => account.type.startsWith('M3U8_'),
-      _ => true,
+  bool _matchesType(UiptvAccountSummary account, String type) => switch (type) {
+    'stalker' => account.type == 'STALKER_PORTAL',
+    'xtreme' => account.type == 'XTREME_API',
+    'm3u' => account.type.startsWith('M3U8_'),
+    _ => true,
+  };
+
+  List<Map<String, dynamic>> get _accountStates =>
+      (_job?['accounts'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+
+  Color _runStatusColor(Object? status) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    return switch (status) {
+      'done' => Color(dark ? 0xFF6FD07A : 0xFF2E7D32),
+      'yellow' => Color(dark ? 0xFFF3B04B : 0xFFD97706),
+      'bad' || 'failed' || 'empty' => Color(dark ? 0xFFFF8A80 : 0xFFB91C1C),
+      'skipped' || 'stopped' => Color(dark ? 0xFFA8B3C2 : 0xFF64748B),
+      'running' => Color(dark ? 0xFFD0D0D0 : 0xFF0B79D0),
+      _ => theme.colorScheme.onSurfaceVariant,
     };
-    return matchesType &&
-        (_search.isEmpty ||
-            account.accountName.toLowerCase().contains(_search));
+  }
+
+  Widget _accountInfo(String id, Map<String, dynamic>? state) {
+    final account = _accounts
+        .where((account) => account.dbId == id)
+        .firstOrNull;
+    final info = state?['accountInfo'] as Map?;
+    final expiry = info?['expiryDate'] as String? ?? account?.expiryDate ?? '';
+    final expiryState = info?['expiryState'] as String? ?? account?.expiryState;
+    final status =
+        info?['accountStatus'] as String? ?? account?.accountStatus ?? '';
+    if (expiry.isEmpty && status.isEmpty) return const SizedBox.shrink();
+    Widget indicator(String label, String value, Color? color) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (color != null) ...[
+          Icon(Icons.circle, size: 8, color: color),
+          const SizedBox(width: 4),
+        ],
+        Flexible(child: Text('$label: $value')),
+      ],
+    );
+    const green = Color(0xFF2E7D32);
+    const yellow = Color(0xFFF9A825);
+    const red = Color(0xFFC62828);
+    return Wrap(
+      spacing: 12,
+      children: [
+        if (expiry.isNotEmpty)
+          indicator(
+            _text('manageAccountInfoExpireDate', 'Expiry date'),
+            expiry,
+            switch (expiryState) {
+              'ok' => green,
+              'warning' => yellow,
+              'expired' => red,
+              _ => null,
+            },
+          ),
+        if (status.isNotEmpty)
+          indicator(
+            _text('manageAccountInfoStatus', 'Status'),
+            status,
+            switch (status.toLowerCase()) {
+              'active' => green,
+              'suspended' => yellow,
+              'blocked' => red,
+              _ => null,
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _summaryText(String line) {
+    for (final template in [
+      _text('reloadSummaryCensoredCategories', 'Censored categories: {0}'),
+      _text('reloadSummaryCensoredChannels', 'Censored channels: {0}'),
+    ]) {
+      final parts = template.split('{0}');
+      if (parts.length != 2 ||
+          !line.startsWith(parts.first) ||
+          !line.endsWith(parts.last)) {
+        continue;
+      }
+      return Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: parts.first),
+            TextSpan(
+              text: line.substring(
+                parts.first.length,
+                line.length - parts.last.length,
+              ),
+              style: TextStyle(
+                color: _runStatusColor('bad'),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            TextSpan(text: parts.last),
+          ],
+        ),
+      );
+    }
+    return Text(line);
+  }
+
+  IconData _summaryIcon(Object? status) => switch (status) {
+    'done' => Icons.check_circle_outline,
+    'yellow' => Icons.warning_amber,
+    'failed' || 'bad' || 'empty' => Icons.error_outline,
+    _ => Icons.skip_next_outlined,
+  };
+
+  List<String> get _summaryLines {
+    if (_job == null || _isRunning) return const [];
+    final accounts = _accountStates
+        .where((row) => row['status'] != 'queued' && row['status'] != 'stopped')
+        .toList();
+    final groups = [
+      (
+        'reloadSummaryGood',
+        'Good: {0}',
+        null,
+        null,
+        accounts.where((row) => row['status'] == 'done'),
+      ),
+      (
+        'reloadSummaryYellow',
+        'Partial: {0}',
+        'reloadSummaryYellowAccounts',
+        'Partial accounts: {0}',
+        accounts.where((row) => row['status'] == 'yellow'),
+      ),
+      (
+        'reloadSummaryBad',
+        'Bad: {0}',
+        'reloadSummaryBadAccounts',
+        'Bad accounts: {0}',
+        accounts.where(
+          (row) =>
+              row['status'] == 'failed' ||
+              row['status'] == 'bad' ||
+              row['status'] == 'empty',
+        ),
+      ),
+      (
+        'reloadSummarySkipped',
+        'Skipped: {0}',
+        'reloadSummarySkippedAccounts',
+        'Skipped accounts: {0}',
+        accounts.where(
+          (row) =>
+              row['status'] == 'skipped' ||
+              row['status'] == 'stopped' ||
+              row['status'] == 'queued',
+        ),
+      ),
+    ];
+    final counted = <String, int>{
+      for (final key in ['censoredCategories', 'censoredChannels'])
+        key: accounts.fold<int>(0, (sum, row) => sum + (row[key] as int? ?? 0)),
+    };
+    return [
+      if (accounts.length > 1) ...[
+        _text('reloadSummaryCompleted', 'Completed: {0}/{1}')
+            .replaceAll('{0}', '${accounts.length}')
+            .replaceAll('{1}', '${accounts.length}'),
+        for (final (key, fallback, _, _, rows) in groups)
+          _text(key, fallback).replaceAll('{0}', '${rows.length}'),
+        _text('reloadSummaryChannelsLoaded', 'Channels loaded: {0}').replaceAll(
+          '{0}',
+          '${accounts.fold<int>(0, (sum, row) => sum + (row['fetchedChannelCount'] as int? ?? 0))}',
+        ),
+        for (final (_, _, key, fallback, rows) in groups)
+          if (key != null && fallback != null && rows.isNotEmpty)
+            _text(key, fallback).replaceAll(
+              '{0}',
+              rows.map((row) => row['accountName']).join(', '),
+            ),
+      ],
+      if (counted['censoredCategories']! > 0)
+        _text(
+          'reloadSummaryCensoredCategories',
+          'Censored categories: {0}',
+        ).replaceAll('{0}', '${counted['censoredCategories']}'),
+      if (counted['censoredChannels']! > 0)
+        _text(
+          'reloadSummaryCensoredChannels',
+          'Censored channels: {0}',
+        ).replaceAll('{0}', '${counted['censoredChannels']}'),
+    ];
+  }
+
+  List<String> _accountSummary(Map<String, dynamic> state) {
+    final (key, label) = switch (state['status']) {
+      'done' => ('reloadSummaryLevelGood', 'Good'),
+      'yellow' => ('reloadSummaryLevelYellow', 'Yellow'),
+      'bad' || 'failed' || 'empty' => ('reloadSummaryLevelBad', 'Bad'),
+      'skipped' => ('reloadSummaryLevelSkipped', 'Skipped'),
+      _ => ('', ''),
+    };
+    if (key.isEmpty) return const [];
+    final heading = _text('reloadSummaryLabel', 'Summary');
+    final channels = _text('autoChannels', 'Channels').toLowerCase();
+    final reasons = (state['reasons'] as List? ?? const []).whereType<String>();
+    return [
+      '$heading: ${_text(key, label)} ($channels=${state['channelCount'] ?? 0})',
+      if (reasons.isNotEmpty)
+        '${_text('reloadReasonsLabel', 'Reasons')}: ${reasons.join(' | ')}',
+    ];
   }
 
   List<String> get _logLines {
     final result = <String>[];
     final jobLogs = _job?['logs'] as List<dynamic>? ?? const [];
     result.addAll(jobLogs.whereType<String>());
-    final accountStates = _job?['accounts'] as List<dynamic>? ?? const [];
-    for (final state in accountStates.whereType<Map>()) {
-      final name = state['accountName'] as String? ?? '';
-      final lines = state['logs'] as List<dynamic>? ?? const [];
-      result.addAll(lines.whereType<String>().map((line) => '$name · $line'));
+    for (final state in _accountStates) {
+      result.add(state['accountName'] as String? ?? '');
+      result.addAll((state['logs'] as List? ?? const []).whereType<String>());
+      if (!_isRunning) result.addAll(_accountSummary(state));
     }
     return result;
   }
@@ -475,6 +766,7 @@ class _DesktopCacheReloadScreenState extends State<DesktopCacheReloadScreen> {
         'Partial ({0} channels)',
       ).replaceAll('{0}', '$channelCount'),
       'bad' || 'failed' => _text('reloadFailed', 'Failed'),
+      'empty' => _text('reloadNoChannelsFound', 'No channels found'),
       'skipped' => _text('reloadNoChannelsLoaded', 'Skipped'),
       'stopped' => _text('reloadStopAll', 'Stopped'),
       _ => _statusLabel(status),

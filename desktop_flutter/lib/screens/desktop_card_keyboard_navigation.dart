@@ -105,6 +105,12 @@ class _DesktopCardKeyboardNavigatorState
   @override
   void didUpdateWidget(covariant DesktopCardKeyboardNavigator oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.selectedIndex != oldWidget.selectedIndex &&
+        widget.selectedIndex >= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollIntoView(widget.selectedIndex);
+      });
+    }
     if (oldWidget.selectedIndex != widget.selectedIndex) {
       _focusedIndex = _initialIndex;
       if (widget.selectedIndices.isEmpty) _anchorIndex = _focusedIndex;

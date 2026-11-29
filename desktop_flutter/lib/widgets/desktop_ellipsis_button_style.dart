@@ -19,6 +19,7 @@ ButtonStyle desktopEllipsisButtonStyle(
   return ButtonStyle(
     minimumSize: WidgetStatePropertyAll(Size.square(diameter)),
     maximumSize: WidgetStatePropertyAll(Size.square(diameter)),
+    fixedSize: WidgetStatePropertyAll(Size.square(diameter)),
     padding: const WidgetStatePropertyAll(EdgeInsets.zero),
     visualDensity: VisualDensity.compact,
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,

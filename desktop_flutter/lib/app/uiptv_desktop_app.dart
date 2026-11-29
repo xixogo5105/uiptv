@@ -1,3 +1,5 @@
+import 'dart:io';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
@@ -126,12 +128,14 @@ ThemeData buildUiptvTheme(Brightness brightness) {
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      isDense: true,
       filled: true,
       fillColor: (isDark ? const Color(0xFF232A32) : Colors.white).withValues(
         alpha: 0.92,
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      labelStyle: const TextStyle(fontSize: 14),
+      floatingLabelStyle: const TextStyle(fontSize: 14),
+      hintStyle: const TextStyle(fontSize: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide(color: borderColor),
@@ -189,14 +193,17 @@ ThemeData buildUiptvTheme(Brightness brightness) {
       bodyColor: textColor,
       displayColor: textColor,
     ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: primaryColor,
         foregroundColor: onPrimaryColor,
-        minimumSize: const Size(0, 36),
+        minimumSize: const Size(64, 48),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        shape: const StadiumBorder(),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -206,25 +213,25 @@ ThemeData buildUiptvTheme(Brightness brightness) {
             : Colors.white.withValues(alpha: 0.85),
         foregroundColor: textColor,
         side: BorderSide(color: borderColor),
-        minimumSize: const Size(0, 36),
+        minimumSize: const Size(64, 48),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        shape: const StadiumBorder(),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: primaryColor,
-        minimumSize: const Size(0, 34),
+        minimumSize: const Size(64, 48),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        shape: const StadiumBorder(),
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         textStyle: WidgetStateProperty.all(
-          const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
@@ -242,7 +249,8 @@ ThemeData buildUiptvTheme(Brightness brightness) {
         shape: WidgetStateProperty.all(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        visualDensity: VisualDensity.compact,
+        minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+        visualDensity: VisualDensity.standard,
       ),
     ),
   );
@@ -263,8 +271,12 @@ class _UiptvDesktopAppState extends State<UiptvDesktopApp> {
   @override
   void initState() {
     super.initState();
-    const baseUrl = String.fromEnvironment('UIPTV_API_BASE_URL');
-    const token = String.fromEnvironment('UIPTV_API_TOKEN');
+    final baseUrl =
+        Platform.environment['UIPTV_API_BASE_URL'] ??
+        const String.fromEnvironment('UIPTV_API_BASE_URL');
+    final token =
+        Platform.environment['UIPTV_API_TOKEN'] ??
+        const String.fromEnvironment('UIPTV_API_TOKEN');
     _api = UiptvApiClient(baseUrl: baseUrl, bearerToken: token);
     _loadThemeMode();
   }
@@ -314,7 +326,9 @@ class _UiptvDesktopAppState extends State<UiptvDesktopApp> {
         final mediaQuery = MediaQuery.of(context);
         return MediaQuery(
           data: mediaQuery.copyWith(
-            textScaler: TextScaler.linear(uiptvUiZoomScale(_uiZoomPercent)),
+            textScaler: TextScaler.linear(
+              uiptvUiZoomScale(_uiZoomPercent) * 0.92,
+            ),
           ),
           child: child!,
         );

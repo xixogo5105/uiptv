@@ -38,7 +38,7 @@ import static com.uiptv.util.ServerUtils.writeJsonResponse;
 
 public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
     private static final Set<String> ACCOUNT_EDIT_FIELDS = Set.of(
-            "accountName", "type", "username", "password", "url", "macAddress", "macAddressList",
+            "accountName", "type", "username", "password", "xtremeCredentials", "url", "macAddress", "macAddressList",
             "serialNumber", "deviceId1", "deviceId2", "signature", "epg", "m3u8Path", "httpMethod",
             "timezone", "pinToTop", "cacheEnabled", "resolveChainAndDeepRedirects", "webPlaybackProxy",
             "parentalLock");
@@ -47,14 +47,14 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             "autoManageCategories", "autoCategoryName", "autoAdd", "autoAddTo",
             "autoRemoveFromFavorite", "autoRemove", "autoManage",
             "autoCancel", "autoClear", "autoAll", "autoBookmark", "autoRemoveBookmark",
-            "commonAll", "commonClose", "commonConfirm", "commonSearch",
+            "commonAll", "commonClose", "commonConfirm", "commonSearch", "commonInfo", "commonLoading",
             "configClearRecent", "configRecentClearConfirm", "configRecentCleared", "configRecentClearFailed",
             "autoImportBulkAccounts", "bulkImportSourceType", "bulkImportSourceDescription",
             "bulkImportDataTitle", "bulkImportDataDescription", "autoGroupAccountsByMACAddress",
             "autoGroupAccountsByUsernamePassword", "autoGroupConvertedM3UAccountsByUrl",
             "autoWherePossibleConvertM3UToXtreme", "autoStartVerificationAfterParsing", "parseAndSave",
             "parseMultipleAccountsInputHint", "autoInputCannotBeEmpty", "autoErrorParsingOrSavingAccounts",
-            "autoAnErrorOccurredDuringPlayback",
+            "autoAnErrorOccurredDuringPlayback", "autoFailedToReconnectAfter5Attempts",
             "autoSeasonNumber",
             "autoAccountsParsedAndSaved", "autoUiptvLogs", "autoCopy", "autoWebLogs", "autoDetach",
             "autoAccount", "autoNewAccount", "autoEditManageAccount", "autoDeleteAccount",
@@ -66,13 +66,15 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             "manageAccountInfoStatus", "manageNoValidMacAddressesFoundDeleteAccount",
             "manageFoundInvalidMacAddresses", "manageDeleteInvalidMacAddressesQuestion",
             "manageDefaultMacAddressInvalidAndWillBeRemoved", "macHoverConfirmDelete",
-            "autoSetAsDefault",
-            "autoSortDefault", "autoSortDefaultCompact", "autoSortNameAscending",
+            "autoSetAsDefault", "mobileAccountCredentialsLabel",
+            "autoSort", "autoSortDefault", "autoSortDefaultCompact", "autoSortNameAscending",
             "autoSortNameAscendingCompact", "autoSortNameDescending", "autoSortNameDescendingCompact",
+            "autoSortAccountNameAscending", "autoSortAccountNameAscendingCompact",
+            "autoSortAccountNameDescending", "autoSortAccountNameDescendingCompact",
             "manageUserNamePrompt", "managePasswordPrompt", "manageUrlPrompt", "manageEpgPrompt",
             "managePrimaryMacAddressHint", "manageMacAddressListPrompt", "manageSerialNumberPrompt",
             "manageDeviceId1Prompt", "manageDeviceId2Prompt", "manageSignaturePrompt",
-            "manageM3u8FilePathUrlPrompt", "manageHttpMethodPrompt", "manageTimezonePrompt",
+            "autoBrowse", "manageM3u8FilePathUrlPrompt", "manageHttpMethodPrompt", "manageTimezonePrompt",
             "manageAccountDisableCaching", "manageResolveChainAndDeepRedirects", "manageWebPlaybackProxy",
             "autoAttach", "autoLogsDetachedInASeparateWindow", "autoAboutUIPTV", "autoAboutUiptvTitle",
             "autoAboutUiptvTagline", "autoAboutUiptvOverview", "autoAboutUiptvWebSync",
@@ -91,10 +93,17 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             "configLightweightModeSwitchTitle", "configLightweightModeSwitchConfirm",
             "filterLockUnlockTitle",
             "configVideoPlayers", "configFilters", "configDarkTheme", "configDatabaseSyncTitle",
-            "configWebServer", "configTmdbMetadata", "configAddPlayerPathsHint", "configWideView",
+            "configWebServer", "configPublishM3u8", "publishM3uCategoryModeLabel", "configTmdbMetadata", "configAddPlayerPathsHint", "configWideView",
             "configResolveChainAndDeepRedirects", "configEnableThumbnails",
             "configShowBookmarkAndAccountCounts", "configLanguage", "configCacheExpiresInDays",
             "configDatabaseRestoreSummary", "configDatabaseSyncInProgress",
+            "configDatabaseSyncModeRemote", "configDatabaseSyncRemoteHost", "configDatabaseSyncRemotePort",
+            "configSyncConfiguration", "configSyncExternalPlayerPaths", "configDatabaseSyncTestConnection",
+            "remoteSyncConnecting", "remoteSyncWaitingForApproval", "remoteSyncCreatingSnapshot",
+            "remoteSyncPreparingDownload", "remoteSyncUploading", "remoteSyncDownloading",
+            "remoteSyncApplyingSync", "remoteSyncCompletingRemote", "remoteSyncFinished",
+            "remoteSyncAllow", "remoteSyncReject", "remoteSyncApprovalTitle", "configDatabaseSyncConnectionSuccess",
+            "remoteSyncRemoteFailedMessage", "configDatabaseSyncRemoteHostRequired", "configDatabaseSyncRemotePortInvalid",
             "configExportDatabaseFailed", "configExportDatabaseSuccess",
             "configImportDatabaseFailed", "configImportDatabaseSuccess",
             "configRestoreBackupConfirm",
@@ -103,14 +112,17 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             "configStartServer", "configStopServer", "configTmdbApiGuideLink", "configTmdbApiKeyPageLink",
             "configEnableEpg", "configPlainTextMode", "configThemeZoom", "commonLight", "commonDark",
             "commonSystem", "commonSave", "autoRestore", "autoPlayer1", "autoPlayer2", "autoPlayer3",
-            "autoEmbeddedPlayer", "configCacheExpiryPrompt",
+            "autoEmbeddedPlayer", "configCacheExpiryPrompt", "configClearCache", "configCacheClearConfirm",
+            "configCacheCleared", "configCacheClearFailed", "configClearWatchingNow", "configWatchNowConfirm",
+            "configWatchNowCleared", "configWatchNowClearFailed", "manageClearAllCachedDataForThisAccount",
+            "autoCacheCleared",
             "configTmdbReadAccessTokenPrompt", "configDatabaseSyncDescription", "configExportDatabase",
             "configImportDatabase", "filterLockStateToggleLabel", "filterLockStateLocked",
             "filterLockStateUnlocked", "filterLockStateNotSet", "configFiltersHelpText",
             "filterLockSetPasswordAction", "filterLockSetPasswordTitle",
             "filterLockStatusLocked", "filterLockStatusNotSet", "filterLockStatusUnlocked",
             "filterLockUnlockAction",
-            "autoFit", "playerScaleCrop", "playerScaleStretch", "commonError", "autoAudioTracksSection",
+            "autoFit", "playerScaleCrop", "playerScaleStretch", "commonError", "autoAudioTracksSection", "autoSubtitleTracksSection",
             "autoNoAudioTracks", "autoNoOptions", "commonDisabled", "autoPlay",
             "epgNow", "epgNext", "epgNoGuide", "epgOpenGuide",
             "playerPreviousItem", "playerNextItem",
@@ -136,11 +148,14 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             "reloadGlobalFailurePrompt", "reloadGlobalFailurePromptWithIgnoreDomain", "reloadNoChannelsFound",
             "reloadFailedReason", "reloadMarkedBadByUser", "reloadSkippedIgnoredDomain", "reloadDone",
             "reloadPartial", "reloadFailed", "reloadNoChannelsLoaded", "reloadDoneWithChannels",
-            "reloadPartialWithChannels", "reloadCacheDisabledSkipping");
+            "reloadPartialWithChannels", "reloadCacheDisabledSkipping",
+            "autoRunSummary", "reloadSummaryLabel", "reloadReasonsLabel", "reloadSummaryLevelGood", "reloadSummaryLevelYellow", "reloadSummaryLevelBad", "reloadSummaryLevelSkipped", "reloadSummaryCensoredCategories", "reloadSummaryCensoredChannels",
+             "reloadSummaryCompleted", "reloadSummaryGood", "reloadSummaryYellow", "reloadSummaryBad", "reloadSummarySkipped", "reloadSummaryChannelsLoaded", "reloadSummaryYellowAccounts", "reloadSummaryBadAccounts", "reloadSummarySkippedAccounts");
 
     static {
         DesktopApiLogBuffer.initialize();
     }
+    private final HttpDesktopPublicationServer publication = new HttpDesktopPublicationServer();
     private final HttpSeriesEpisodesJsonServer seriesEpisodes = new HttpSeriesEpisodesJsonServer();
     private final HttpSeriesDetailsJsonServer seriesDetails = new HttpSeriesDetailsJsonServer();
     private final HttpVodDetailsJsonServer vodDetails = new HttpVodDetailsJsonServer();
@@ -167,9 +182,15 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             case "/api/v1/categories" -> handleCategories(exchange);
             case "/api/v1/channels" -> handleChannels(exchange);
             case "/api/v1/series/episodes" -> seriesEpisodes.handle(exchange);
+            case "/api/v1/series/binge-watch" -> handleBingeWatchSession(exchange);
             case "/api/v1/series/details" -> seriesDetails.handle(exchange);
             case "/api/v1/vod/details" -> vodDetails.handle(exchange);
+            case "/api/v1/remote-sync" -> HttpDesktopRemoteSyncServer.getInstance().handle(exchange);
+            case "/api/v1/publication" -> publication.handle(exchange);
+            case "/api/v1/cache" -> handleClearData(exchange, false);
+            case "/api/v1/watching-now/history" -> handleClearData(exchange, true);
             case "/api/v1/watching-now" -> handleWatchingNow(exchange);
+            case "/api/v1/watching-now/action" -> handleWatchingNowAction(exchange);
             case "/api/v1/watching-now/episodes" -> handleWatchingNowEpisodes(exchange);
             case "/api/v1/watching-now/details" -> handleWatchingNowDetails(exchange);
             case "/api/v1/epg/live" -> liveGuide.handle(exchange);
@@ -348,7 +369,11 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
         }
         JSONArray response = new JSONArray();
         List<Category> categories = CatalogApplicationService.getInstance().listCategories(accountId, mode);
-        categories.stream().map(DesktopApiV1Dtos::category).forEach(response::put);
+        String search = searchTerm(getParam(exchange, "search"));
+        categories.stream()
+                .filter(category -> searchTerm(category.getTitle()).contains(search)
+                        || searchTerm(category.getCategoryId()).contains(search))
+                .map(DesktopApiV1Dtos::category).forEach(response::put);
         generateJsonResponse(exchange, response.toString());
     }
 
@@ -391,11 +416,25 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
                 BookmarkApplicationService.getInstance().listBookmarkIdsForChannels(accountId, mode);
         result.items().stream()
                 .map(channel -> {
-                    String playbackId = channel.getDbId() == null || channel.getDbId().isBlank()
+                    String playbackId = mode == CatalogMode.SERIES
+                            ? DesktopWatchingNowPlaybackStore.getInstance().registerCatalogueSeries(accountId, categoryDbId, channel)
+                            : channel.getDbId() == null || channel.getDbId().isBlank()
                             ? DesktopPlaybackSelectionStore.getInstance().register(accountId, categoryDbId, channel)
                             : "";
+                    boolean watchingNow = false;
+                    String watchingActionId = "";
+                    if (mode == CatalogMode.SERIES) {
+                        watchingNow = channel.isWatched();
+                        watchingActionId = playbackId;
+                    } else if (mode == CatalogMode.VOD) {
+                        watchingNow = com.uiptv.service.VodWatchStateService.getInstance().isSaved(
+                                accountId, channel.getCategoryId(), channel.getChannelId());
+                        watchingActionId = DesktopWatchingNowPlaybackStore.getInstance()
+                                .registerCatalogueVod(accountId, categoryDbId, channel);
+                    }
                     return DesktopApiV1Dtos.channel(
-                            channel, playbackId, bookmarkIds.get(channel.getChannelId()));
+                            channel, playbackId, bookmarkIds.get(channel.getChannelId()),
+                            watchingActionId, watchingNow);
                 })
                 .forEach(items::put);
         JSONObject response = new JSONObject()
@@ -655,6 +694,35 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
         writeJsonResponse(exchange, 405, "{\"error\":\"Method not allowed\"}");
     }
 
+    private void handleClearData(HttpExchange exchange, boolean watchingHistory) throws IOException {
+        if (!"DELETE".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "DELETE");
+            writeJsonResponse(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        if (watchingHistory) {
+            com.uiptv.application.ConfigurationApplicationService.getInstance().clearWatchingNowState();
+        } else {
+            String accountId = getParam(exchange, "accountId");
+            var configuration = com.uiptv.service.ConfigurationService.getInstance();
+            if (accountId == null) {
+                configuration.clearAllCache();
+            } else {
+                Account account = AccountService.getInstance().getById(accountId);
+                if (account == null) {
+                    writeJsonResponse(exchange, 404, "{\"error\":\"Account not found\"}");
+                    return;
+                }
+                configuration.clearCache(account);
+            }
+        }
+        writeJsonResponse(exchange, 200, "{\"status\":\"ok\"}");
+    }
+
+    private static String searchTerm(String value) {
+        return value == null ? "" : value.strip().toLowerCase(java.util.Locale.ROOT);
+    }
+
     private void handleWatchingNow(HttpExchange exchange) throws IOException {
         if ("DELETE".equalsIgnoreCase(exchange.getRequestMethod())) {
             handleRemoveWatchingNow(exchange);
@@ -671,8 +739,11 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             writeJsonResponse(exchange, 400, "{\"error\":\"offset must be non-negative and limit must be 1-200\"}");
             return;
         }
-        List<WatchingNowSeriesRow> series = WatchingNowApplicationService.getInstance().listSeriesRows();
-        List<WatchingNowVodRow> vod = WatchingNowApplicationService.getInstance().listVodRows();
+        String search = searchTerm(getParam(exchange, "search"));
+        List<WatchingNowSeriesRow> series = WatchingNowApplicationService.getInstance().listSeriesRows().stream()
+                .filter(row -> searchTerm(row.seriesTitle()).contains(search)).toList();
+        List<WatchingNowVodRow> vod = WatchingNowApplicationService.getInstance().listVodRows().stream()
+                .filter(row -> searchTerm(row.vodName()).contains(search)).toList();
         JSONArray seriesItems = new JSONArray();
         JSONArray vodItems = new JSONArray();
         series.stream().skip(offset).limit(limit).forEach(row -> seriesItems.put(
@@ -691,8 +762,71 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
         generateJsonResponse(exchange, response.toString());
     }
 
+    private void handleWatchingNowAction(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "POST");
+            writeJsonResponse(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        JSONObject body = readAccountBody(exchange);
+        if (body == null) return;
+        if (!Set.of("playbackId", "action").containsAll(body.keySet())) {
+            writeJsonResponse(exchange, 400, "{\"error\":\"Unsupported Watching Now action field\"}");
+            return;
+        }
+        String playbackId = body.optString("playbackId", "").trim();
+        String action = body.optString("action", "").trim();
+        if (playbackId.isBlank() || !("save".equals(action) || "remove".equals(action))) {
+            writeJsonResponse(exchange, 400, "{\"error\":\"playbackId and a valid action are required\"}");
+            return;
+        }
+        DesktopWatchingNowPlaybackStore.Selection selection =
+                DesktopWatchingNowPlaybackStore.getInstance().resolve(playbackId);
+        if (selection == null) {
+            writeJsonResponse(exchange, 404, "{\"error\":\"Watching item not found or expired\"}");
+            return;
+        }
+        var service = com.uiptv.application.WatchingNowApplicationService.getInstance();
+        Account account = service.getAccount(selection.accountId());
+        if (account == null) {
+            writeJsonResponse(exchange, 404, "{\"error\":\"Account not found\"}");
+            return;
+        }
+        if ("series".equals(selection.mode())) {
+            if ("save".equals(action)) {
+                boolean seriesEntry = selection.episodeId().isBlank();
+                service.saveSeriesEpisode(new com.uiptv.application.WatchingNowSeriesActionRequest(
+                        selection.accountId(), selection.categoryId(), selection.seriesId(),
+                        seriesEntry ? selection.seriesId() : selection.episodeId(),
+                        seriesEntry ? selection.seriesTitle() : selection.channel() == null
+                                ? "" : selection.channel().getName(),
+                        selection.season(), Integer.toString(selection.episodeNum()),
+                        selection.categoryDbId(), selection.seriesTitle(), selection.seriesPoster(), List.of()
+                ), account);
+            } else {
+                service.removeSeries(selection.accountId(), selection.categoryId(), selection.seriesId());
+            }
+        } else if ("vod".equals(selection.mode()) && selection.channel() != null) {
+            if ("save".equals(action)) {
+                service.saveVod(new com.uiptv.application.WatchingNowVodActionRequest(
+                        selection.accountId(), selection.categoryId(), selection.channel().getChannelId(),
+                        selection.channel().getName(), selection.channel().getCmd(), selection.channel().getLogo()
+                ), account);
+            } else {
+                service.removeVod(selection.accountId(), selection.categoryId(), selection.channel().getChannelId());
+            }
+        } else {
+            writeJsonResponse(exchange, 400, "{\"error\":\"Unsupported Watching Now item\"}");
+            return;
+        }
+        writeJsonResponse(exchange, 200, "{\"status\":\"ok\"}");
+    }
+
     private void handleWatchingNowEpisodes(HttpExchange exchange) throws IOException {
-        if (!requireGet(exchange)) {
+        boolean reload = "POST".equalsIgnoreCase(exchange.getRequestMethod());
+        if (!reload && !"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "GET,POST");
+            writeJsonResponse(exchange, 405, "{\"error\":\"Method not allowed\"}");
             return;
         }
         String playbackId = getParam(exchange, "playbackId");
@@ -717,8 +851,23 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
             return;
         }
         account.setAction(com.uiptv.model.Account.AccountAction.series);
-        List<Channel> episodes = WatchingNowApplicationService.getInstance()
-                .listSeriesEpisodes(series.accountId(), series.categoryId(), series.seriesId());
+        boolean catalogueSelection = series.episodeId().isEmpty();
+        if (reload) {
+            List<Channel> refreshed = CatalogApplicationService.getInstance().reloadSeriesEpisodes(
+                    new com.uiptv.application.CatalogSeriesEpisodesQuery(series.accountId(),
+                            catalogueSelection ? series.categoryDbId() : series.categoryId(), series.seriesId()),
+                    catalogueSelection);
+            JSONArray items = new JSONArray();
+            refreshed.forEach(episode -> items.put(DesktopApiV1Dtos.watchingNowEpisode(
+                    episode, store.registerEpisode(series, episode))));
+            writeJsonResponse(exchange, 200, new JSONObject().put("items", items).put("hasMore", false).toString());
+            return;
+        }
+        List<Channel> episodes = catalogueSelection
+                ? CatalogApplicationService.getInstance().listSeriesEpisodes(
+                        new com.uiptv.application.CatalogSeriesEpisodesQuery(series.accountId(), series.categoryDbId(), series.seriesId()))
+                : WatchingNowApplicationService.getInstance()
+                        .listSeriesEpisodes(series.accountId(), series.categoryId(), series.seriesId());
         JSONArray items = new JSONArray();
         episodes.stream().skip(offset).limit(limit).forEach(episode -> items.put(
                 DesktopApiV1Dtos.watchingNowEpisode(
@@ -732,6 +881,52 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
                 .toString());
     }
 
+    private void handleBingeWatchSession(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "POST");
+            writeJsonResponse(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        JSONObject body = readAccountBody(exchange);
+        if (body == null) return;
+        String playbackId = body.optString("playbackId", "").trim();
+        String season = body.optString("season", "").trim();
+        DesktopWatchingNowPlaybackStore store = DesktopWatchingNowPlaybackStore.getInstance();
+        DesktopWatchingNowPlaybackStore.Selection series = store.resolve(playbackId);
+        if (series == null || !"series".equals(series.mode()) || series.seriesId().isBlank() || season.isBlank()) {
+            writeJsonResponse(exchange, 400, "{\"error\":\"A valid series and season are required\"}");
+            return;
+        }
+        com.uiptv.model.Account account = WatchingNowApplicationService.getInstance().getAccount(series.accountId());
+        if (account == null) {
+            writeJsonResponse(exchange, 404, "{\"error\":\"Watching account not found\"}");
+            return;
+        }
+        List<Channel> seasonEpisodes = CatalogApplicationService.getInstance().listSeriesEpisodes(
+                        new com.uiptv.application.CatalogSeriesEpisodesQuery(
+                                series.accountId(), series.categoryDbId(), series.seriesId()))
+                .stream()
+                .filter(episode -> season.equals(episode.getSeason() == null || episode.getSeason().isBlank()
+                        ? "1" : episode.getSeason()))
+                .toList();
+        if (seasonEpisodes.isEmpty()) {
+            writeJsonResponse(exchange, 422, "{\"error\":\"No episodes were found for this season\"}");
+            return;
+        }
+        account.setAction(com.uiptv.model.Account.AccountAction.series);
+        com.uiptv.model.SeriesWatchState watchState = com.uiptv.service.SeriesWatchStateService.getInstance()
+                .getSeriesLastWatched(series.accountId(), series.categoryId(), series.seriesId());
+        String token = com.uiptv.service.BingeWatchService.getInstance().createSession(
+                account, series.seriesId(), series.categoryId(), season, seasonEpisodes, watchState);
+        if (token == null || token.isBlank()) {
+            writeJsonResponse(exchange, 422, "{\"error\":\"Unable to prepare the season playlist\"}");
+            return;
+        }
+        writeJsonResponse(exchange, 200, new JSONObject()
+                .put("playlistUrl", com.uiptv.service.BingeWatchService.getInstance().buildPlaylistUrl(token))
+                .toString());
+    }
+
     private void handleRemoveWatchingNow(HttpExchange exchange) throws IOException {
         String playbackId = getParam(exchange, "playbackId");
         if (playbackId == null || playbackId.isBlank()) {
@@ -742,6 +937,10 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
                 DesktopWatchingNowPlaybackStore.getInstance().resolve(playbackId);
         if (selection == null) {
             writeJsonResponse(exchange, 404, "{\"error\":\"Watching item not found or expired\"}");
+            return;
+        }
+        if ("series".equals(selection.mode()) && selection.episodeId().isEmpty()) {
+            writeJsonResponse(exchange, 404, "{\"error\":\"Watching entry not found\"}");
             return;
         }
         if ("series".equals(selection.mode())) {
@@ -785,6 +984,7 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
                     .put("rating", info.optString("rating", ""))
                     .put("genre", info.optString("genre", ""))
                     .put("releaseDate", info.optString("releaseDate", ""))
+                    .put("episodesMeta", details.episodesMeta() == null ? new JSONArray() : details.episodesMeta())
                     .put("episodesCount", details.episodes() == null ? 0 : details.episodes().length());
             generateJsonResponse(exchange, response.toString());
         } catch (RuntimeException error) {
@@ -857,6 +1057,19 @@ public final class HttpDesktopApiV1GatewayServer implements HttpHandler {
         account.setType(AccountType.valueOf(type));
         account.setUsername(accountString(body, "username", account.getUsername()));
         account.setPassword(accountString(body, "password", account.getPassword()));
+        if (body.has("xtremeCredentials")) {
+            if (account.getType() != AccountType.XTREME_API || !(body.opt("xtremeCredentials") instanceof JSONArray credentials)) {
+                throw new IllegalArgumentException("xtremeCredentials require an Xtreme account and a JSON array");
+            }
+            var entries = com.uiptv.util.XtremeCredentialsJson.parse(credentials.toString());
+            if (entries.isEmpty() || entries.size() != credentials.length()) {
+                throw new IllegalArgumentException("Each Xtreme credential must have a distinct username/password pair");
+            }
+            var primary = com.uiptv.util.XtremeCredentialsJson.resolveDefault(entries);
+            account.setXtremeCredentialsJson(com.uiptv.util.XtremeCredentialsJson.toJson(entries));
+            account.setUsername(primary.username());
+            account.setPassword(primary.password());
+        }
         account.setUrl(accountString(body, "url", account.getUrl()));
         account.setMacAddress(accountString(body, "macAddress", account.getMacAddress()));
         account.setMacAddressList(accountString(body, "macAddressList", account.getMacAddressList()));

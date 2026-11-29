@@ -1,6 +1,8 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../widgets/desktop_window_dialog.dart';
+
 import 'desktop_responsive_card_grid.dart';
 
 SliverGridDelegate desktopAccountGridDelegate({
@@ -22,7 +24,10 @@ SliverGridDelegate desktopAccountGridDelegate({
 
 class DesktopAccountBrowserLayout extends StatelessWidget {
   static const singleColumnBreakpoint = 1080.0;
-  static const defaultEditorWidth = 420.0;
+  static const minimumAccountsWidth = 390.0;
+  static const minimumCategoriesWidth = 390.0;
+  static const defaultEditorWidth = 440.0;
+  static const _dividerWidth = 1.0;
   static const widePlayerEditorWidth = defaultEditorWidth;
 
   static bool usesSingleColumn(double width) => width < singleColumnBreakpoint;
@@ -47,9 +52,28 @@ class DesktopAccountBrowserLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = !usesSingleColumn(constraints.maxWidth);
+        final width = constraints.maxWidth;
+        const accountWidth = minimumAccountsWidth;
+        final catalogMinimum = hasSelectedCategory
+            ? 0.0
+            : minimumCategoriesWidth;
+        final browserMinimum = accountWidth + _dividerWidth + catalogMinimum;
+        final wide = !usesSingleColumn(width) && width >= browserMinimum;
+
+        Widget singlePane(Widget pane, double minimumWidth) {
+          if (width >= minimumWidth) return pane;
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(width: minimumWidth, child: pane),
+          );
+        }
+
         if (showEditor && !hasSelectedAccount) {
-          if (!wide) return editor;
+          if (usesSingleColumn(width) ||
+              width <
+                  defaultEditorWidth + _dividerWidth + minimumAccountsWidth) {
+            return singlePane(editor, defaultEditorWidth);
+          }
           return Row(
             children: [
               SizedBox(width: defaultEditorWidth, child: editor),
@@ -62,11 +86,15 @@ class DesktopAccountBrowserLayout extends StatelessWidget {
             ],
           );
         }
-        if (showEditor && (!wide || constraints.maxWidth < 1360)) {
-          return editor;
+        if (showEditor &&
+            (!wide ||
+                width < defaultEditorWidth + _dividerWidth + browserMinimum)) {
+          return singlePane(editor, defaultEditorWidth);
         }
-        if (!wide) return hasSelectedAccount ? catalog : accountPane;
-        if (!hasSelectedAccount) return accountPane;
+        if (!hasSelectedAccount) {
+          return singlePane(accountPane, minimumAccountsWidth);
+        }
+        if (!wide) return singlePane(catalog, catalogMinimum);
         return Row(
           children: [
             if (showEditor) SizedBox(width: defaultEditorWidth, child: editor),
@@ -76,10 +104,7 @@ class DesktopAccountBrowserLayout extends StatelessWidget {
                 thickness: 1,
                 color: Theme.of(context).colorScheme.outlineVariant,
               ),
-            SizedBox(
-              width: hasSelectedCategory ? 320 : 380,
-              child: accountPane,
-            ),
+            SizedBox(width: accountWidth, child: accountPane),
             const VerticalDivider(width: 1),
             Expanded(child: catalog),
           ],
@@ -100,15 +125,10 @@ class DesktopCatalogCloseButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => IconButton.filledTonal(
-    key: const Key('account-catalog-close'),
+  Widget build(BuildContext context) => DesktopCircleCloseButton(
+    buttonKey: const Key('account-catalog-close'),
     tooltip: tooltip,
     onPressed: onPressed,
-    style: IconButton.styleFrom(
-      fixedSize: const Size(44, 44),
-      shape: const CircleBorder(),
-    ),
-    icon: const Icon(Icons.close),
   );
 }
 

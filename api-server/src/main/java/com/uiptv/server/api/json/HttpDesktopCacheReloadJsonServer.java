@@ -59,7 +59,7 @@ public final class HttpDesktopCacheReloadJsonServer implements HttpHandler {
     private void listAccounts(HttpExchange exchange) throws IOException {
         JSONArray accounts = new JSONArray();
         jobs.availableAccounts().stream()
-                .map(DesktopApiV1Dtos::account)
+                .map(account -> DesktopApiV1Dtos.withReloadAccountInfo(DesktopApiV1Dtos.account(account), account.getDbId()))
                 .forEach(accounts::put);
         writeJsonResponse(exchange, 200, accounts.toString());
     }

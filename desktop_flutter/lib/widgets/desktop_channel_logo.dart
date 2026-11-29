@@ -6,15 +6,23 @@ class DesktopChannelLogo extends StatelessWidget {
     super.key,
     required this.logo,
     required this.selected,
+    this.label = '',
     this.size = 48,
+    this.poster = false,
+    this.posterWidth = 136,
   });
 
   final String logo;
   final bool selected;
+  final String label;
   final double size;
+  final bool poster;
+  final double posterWidth;
 
   @override
   Widget build(BuildContext context) {
+    final width = poster ? posterWidth : size;
+    final height = poster ? posterWidth * 1.5 : size;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final colorScheme = theme.colorScheme;
@@ -25,22 +33,43 @@ class DesktopChannelLogo extends StatelessWidget {
     final border = selected
         ? Colors.white.withValues(alpha: isDark ? 0.16 : 0.25)
         : (isDark ? const Color(0xFF3D3D3D) : const Color(0xFFE0E0E0));
-    final iconColor = selected
-        ? (isDark
-              ? Colors.black.withValues(alpha: 0.42)
-              : Colors.white.withValues(alpha: 0.78))
-        : colorScheme.onSurfaceVariant.withValues(alpha: 0.78);
+    final initialsColor = selected
+        ? colorScheme.onPrimaryContainer
+        : colorScheme.primary;
 
-    Widget fallback() => SizedBox(
-      width: size - 12,
-      height: size - 12,
-      child: CustomPaint(painter: _DefaultChannelIconPainter(iconColor)),
+    Widget fallback() => Text(
+      channelLogoInitials(label),
+      maxLines: 1,
+      style: theme.textTheme.labelLarge?.copyWith(
+        color: initialsColor,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.4,
+        fontSize: poster ? 28 : null,
+      ),
+    );
+
+    Widget failedImageFallback() => Container(
+      width: width,
+      height: height,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: background,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: fallback(),
+    );
+
+    Widget loadingFallback() => SizedBox(
+      width: width,
+      height: height,
+      child: Center(child: failedImageFallback()),
     );
 
     return Container(
       key: const ValueKey('desktop-channel-logo-tile'),
-      width: size,
-      height: size,
+      width: width,
+      height: height,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: missingImage ? background : Colors.transparent,
@@ -51,73 +80,35 @@ class DesktopChannelLogo extends StatelessWidget {
           ? fallback()
           : Image.network(
               logo,
-              width: size - 4,
-              height: size - 4,
+              width: poster ? width : size - 4,
+              height: poster ? height : size - 4,
               fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => Container(
-                width: size,
-                height: size,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: background,
-                  border: Border.all(color: border),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: fallback(),
-              ),
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                if (wasSynchronouslyLoaded || frame != null) return child;
+                return loadingFallback();
+              },
+              errorBuilder: (_, _, _) => failedImageFallback(),
             ),
     );
   }
 }
 
-class _DefaultChannelIconPainter extends CustomPainter {
-  const _DefaultChannelIconPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final scale = size.width / 36;
-    canvas.save();
-    canvas.scale(scale, size.height / 36);
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final fill = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    final antenna = Path()
-      ..moveTo(11, 3)
-      ..lineTo(18, 10)
-      ..lineTo(25, 3);
-    canvas.drawPath(antenna, stroke);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(1.5, 9, 33, 25),
-        const Radius.circular(3),
-      ),
-      stroke,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(4.5, 12, 27, 18),
-        const Radius.circular(1),
-      ),
-      stroke,
-    );
-    final play = Path()
-      ..moveTo(13.5, 15)
-      ..lineTo(24, 21)
-      ..lineTo(13.5, 27)
-      ..close();
-    canvas.drawPath(play, fill);
-    canvas.restore();
+/// Matches the web and Android logo fallback: initials from the first two
+/// words, or the first two characters of a single word.
+String channelLogoInitials(String label, {String fallback = 'TV'}) {
+  final clean = label
+      .replaceAll(RegExp(r'[^\p{L}\p{N}\s]+', unicode: true), ' ')
+      .trim();
+  final words = clean.split(RegExp(r'\s+')).where((word) => word.isNotEmpty);
+  final parts = words.toList(growable: false);
+  if (parts.length >= 2) {
+    return parts
+        .take(2)
+        .map((word) => String.fromCharCode(word.runes.first).toUpperCase())
+        .join();
   }
-
-  @override
-  bool shouldRepaint(_DefaultChannelIconPainter oldDelegate) =>
-      oldDelegate.color != color;
+  if (parts.length == 1) {
+    return String.fromCharCodes(parts.first.runes.take(2)).toUpperCase();
+  }
+  return fallback.runes.take(3).map(String.fromCharCode).join().toUpperCase();
 }

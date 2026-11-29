@@ -107,6 +107,29 @@ public class CatalogApplicationService {
         return result;
     }
 
+    public List<Channel> reloadSeriesEpisodes(CatalogSeriesEpisodesQuery query, boolean catalogueSelection) {
+        Account account = resolveAccount(query.accountId(), CatalogMode.SERIES);
+        if (account == null || isBlank(query.seriesId())) {
+            return List.of();
+        }
+        String categoryId = catalogueSelection
+                ? resolveSeriesCategoryId(account, query.categoryId())
+                : query.categoryId();
+        var refreshed = SeriesEpisodeService.getInstance()
+                .reloadEpisodesFromPortal(account, categoryId, query.seriesId(), () -> false);
+        List<Channel> episodes = toChannels(refreshed);
+        if (account.isCacheEnabled() && !episodes.isEmpty() && !catalogueSelection) {
+            var snapshots = com.uiptv.service.SeriesWatchingNowSnapshotService.getInstance();
+            var previous = snapshots.getSnapshot(account.getDbId(), categoryId, query.seriesId());
+            if (previous != null) {
+                snapshots.save(account, categoryId, query.seriesId(), previous.getCategoryDbId(),
+                        previous.getSeriesTitle(), previous.getSeriesPoster(), refreshed);
+            }
+        }
+        applyWatchedFlag(episodes, account, categoryId, query.seriesId());
+        return episodes;
+    }
+
     public List<Channel> listSeriesEpisodes(CatalogSeriesEpisodesQuery query) {
         if (query == null || isBlank(query.seriesId())) {
             return List.of();
@@ -268,7 +291,7 @@ public class CatalogApplicationService {
         List<Channel> enriched = toChannels(episodes);
         persistSeriesEpisodes(account, categoryId, seriesId, providerDetails, enriched);
         applyNameYearFallback(seasonInfo, seriesName);
-        normalizeSeasonAndEpisodeArtwork(seasonInfo, episodes, account);
+        normalizeSeasonAndEpisodeArtwork(seasonInfo, episodes, episodesMeta, account);
         return new CatalogSeriesDetailsResult(seasonInfo, episodes, episodesMeta == null ? new JSONArray() : episodesMeta);
     }
 
@@ -783,7 +806,8 @@ public class CatalogApplicationService {
         mergeMissing(target, source, KEY_IMDB_URL);
     }
 
-    private void normalizeSeasonAndEpisodeArtwork(JSONObject seasonInfo, JSONArray episodes, Account account) {
+    private void normalizeSeasonAndEpisodeArtwork(
+            JSONObject seasonInfo, JSONArray episodes, JSONArray episodesMeta, Account account) {
         if (seasonInfo != null && isNotBlank(seasonInfo.optString(KEY_COVER, ""))) {
             seasonInfo.put(KEY_COVER, normalizeImageUrl(seasonInfo.optString(KEY_COVER, ""), account));
         }
@@ -794,6 +818,14 @@ public class CatalogApplicationService {
             JSONObject episode = episodes.optJSONObject(i);
             if (episode != null && isNotBlank(episode.optString("logo", ""))) {
                 episode.put("logo", normalizeImageUrl(episode.optString("logo", ""), account));
+            }
+        }
+        if (episodesMeta != null) {
+            for (int i = 0; i < episodesMeta.length(); i++) {
+                JSONObject episode = episodesMeta.optJSONObject(i);
+                if (episode != null && isNotBlank(episode.optString("logo", ""))) {
+                    episode.put("logo", normalizeImageUrl(episode.optString("logo", ""), account));
+                }
             }
         }
     }

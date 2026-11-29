@@ -55,9 +55,11 @@ public class HttpPlayerJsonServer implements HttpHandler {
         try {
             String mode = resolveRequestedMode(ex, getParam(ex, "mode"));
             ResolvedWebPlayback resolved = resolvePlayback(ex, mode);
-            PlaybackMediaInspector.MediaInfo mediaInfo = shouldInspectMedia(resolved.response(), mode, getParam(ex, "url"))
+            boolean nativePlayback = "/api/v1/player".equals(ex.getRequestURI().getPath())
+                    && "native".equals(getParam(ex, "output"));
+            PlaybackMediaInspector.MediaInfo mediaInfo = !nativePlayback && shouldInspectMedia(resolved.response(), mode, getParam(ex, "url"))
                     ? PlaybackMediaInspector.inspect(resolved.response().getUrl(), resolved.response().getAccount()) : null;
-            applyWebPlaybackProcessing(resolved.response(), mode);
+            if (!nativePlayback) applyWebPlaybackProcessing(resolved.response(), mode);
             generateJsonResponse(ex, buildJsonResponse(resolved, mediaInfo));
         } catch (Exception e) {
             if (isClientDisconnect(e)) {
@@ -216,6 +218,9 @@ public class HttpPlayerJsonServer implements HttpHandler {
 
         account.setAction(Account.AccountAction.series);
         Channel episode = selection.channel();
+        if (episode == null && selection.episodeId().isEmpty()) {
+            throw new IOException("Select a series episode before starting playback");
+        }
         if (episode == null) {
             List<Channel> episodes = WatchingNowApplicationService.getInstance()
                     .listSeriesEpisodes(selection.accountId(), selection.categoryId(), selection.seriesId());
@@ -234,7 +239,7 @@ public class HttpPlayerJsonServer implements HttpHandler {
         }
         return playerRequestResolver.resolveDirectPlayback(
                 account, selection.categoryDbId(), episode.getChannelId(),
-                "series", "", selection.seriesId(), episode);
+                "series", selection.seriesId(), episode.getChannelId(), episode);
     }
 
     private Channel buildRequestChannel(String channelId, HttpExchange ex) {

@@ -8,8 +8,6 @@ import com.uiptv.util.I18n;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 public final class DesktopFlutterLauncher {
@@ -17,26 +15,17 @@ public final class DesktopFlutterLauncher {
     }
 
     public static void launch() throws IOException, InterruptedException {
-        Path flutterProject = resolveFlutterProjectDirectory(
-                Path.of(System.getProperty("user.dir")),
-                System.getenv("UIPTV_FLUTTER_PROJECT")
-        );
+        ProcessBuilder processBuilder = createProcessBuilder();
         initializeI18n(ConfigurationService.getInstance().read());
+        UIptvServer.enableFlutterRemoteSyncApprovals();
         UIptvServer.start();
         Runtime.getRuntime().addShutdownHook(new Thread(UIptvServer::stop));
-
-        String device = desktopDevice();
-        String flutterExecutable = System.getenv().getOrDefault("UIPTV_FLUTTER_CLI", "flutter");
-        List<String> command = new ArrayList<>();
-        command.add(flutterExecutable);
-        command.add("run");
-        command.add("-d");
-        command.add(device);
-        command.add("--dart-define=UIPTV_API_BASE_URL=" + UIptvServer.getDesktopApiLoopbackUrl());
-        command.add("--dart-define=UIPTV_API_TOKEN=" + UIptvServer.getDesktopApiToken());
-
-        ProcessBuilder processBuilder = new ProcessBuilder(command);
-        processBuilder.directory(flutterProject.toFile());
+        processBuilder.environment().put("UIPTV_API_BASE_URL", UIptvServer.getDesktopApiLoopbackUrl());
+        processBuilder.environment().put("UIPTV_API_TOKEN", UIptvServer.getDesktopApiToken());
+        if (System.getProperty("uiptv.flutter.executable") == null) {
+            processBuilder.command().add("--dart-define=UIPTV_API_BASE_URL=" + UIptvServer.getDesktopApiLoopbackUrl());
+            processBuilder.command().add("--dart-define=UIPTV_API_TOKEN=" + UIptvServer.getDesktopApiToken());
+        }
         processBuilder.inheritIO();
         Process flutterProcess = null;
         try {
@@ -54,6 +43,22 @@ public final class DesktopFlutterLauncher {
             }
             UIptvServer.stop();
         }
+    }
+
+    private static ProcessBuilder createProcessBuilder() throws IOException {
+        String packagedPath = System.getProperty("uiptv.flutter.executable");
+        if (packagedPath != null && !packagedPath.isBlank()) {
+            Path binary = Path.of(packagedPath).toAbsolutePath().normalize();
+            if (!Files.isRegularFile(binary)) {
+                throw new IOException("Packaged Flutter executable not found: " + binary);
+            }
+            return new ProcessBuilder(binary.toString()).directory(binary.getParent().toFile());
+        }
+        Path flutterProject = resolveFlutterProjectDirectory(
+                Path.of(System.getProperty("user.dir")), System.getenv("UIPTV_FLUTTER_PROJECT"));
+        String flutterExecutable = System.getenv().getOrDefault("UIPTV_FLUTTER_CLI", "flutter");
+        return new ProcessBuilder(flutterExecutable, "run", "-d", desktopDevice())
+                .directory(flutterProject.toFile());
     }
 
     static void initializeI18n(Configuration configuration) {

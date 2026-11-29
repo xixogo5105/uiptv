@@ -42,6 +42,27 @@ final class DesktopWatchingNowPlaybackStore {
         ));
     }
 
+    synchronized String registerCatalogueSeries(String accountId, String categoryDbId, Channel series) {
+        if (safe(series.getChannelId()).isBlank()) {
+            return "";
+        }
+        return register(new Selection(
+                accountId, safe(series.getCategoryId()).isBlank() ? categoryDbId : series.getCategoryId(),
+                categoryDbId, series.getChannelId(), "", "", 0,
+                null, "series", System.currentTimeMillis() + TTL_MILLIS,
+                safe(series.getName()), safe(series.getLogo())
+        ));
+    }
+
+    synchronized String registerCatalogueVod(String accountId, String categoryDbId, Channel vod) {
+        if (vod == null || safe(vod.getChannelId()).isBlank()) return "";
+        return register(new Selection(
+                accountId, safe(vod.getCategoryId()).isBlank() ? categoryDbId : vod.getCategoryId(),
+                categoryDbId, "", vod.getChannelId(), "", 0, vod, "vod",
+                System.currentTimeMillis() + TTL_MILLIS, "", ""
+        ));
+    }
+
     synchronized Selection resolve(String id) {
         purgeExpired();
         return selections.get(id);

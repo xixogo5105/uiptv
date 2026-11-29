@@ -6,6 +6,49 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Catalogue series details mirror the JavaFX detail layout', (
+    tester,
+  ) async {
+    await _setSize(tester, const Size(1700, 960));
+    var closed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DesktopWatchingNowScreen(
+            entries: const [],
+            translations: _translations,
+            onPlay: (_) {},
+            onPlayEpisode: (_) {},
+            onRemove: (_) async {},
+            loadEpisodes: (_, onBatch) async {
+              onBatch(_episodes);
+              return _episodes;
+            },
+            loadDetails: (_) async => _seriesDetails,
+            onLoadMore: () {},
+            loadingMore: false,
+            hasMore: false,
+            catalogueSeries: _seriesEntry,
+            catalogueCategoryTitle: '4K SERIES',
+            onCatalogueBack: () {},
+            onCatalogueClose: () => closed = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('4K SERIES'), findsOneWidget);
+    expect(find.text('Example Series'), findsWidgets);
+    expect(find.text('IMDb  8.5'), findsOneWidget);
+    expect(find.text('Episodes'), findsOneWidget);
+    expect(find.text('Binge Watch S01'), findsOneWidget);
+    expect(find.byKey(const Key('account-series-back')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('account-series-close')));
+    expect(closed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Watching shows JavaFX-style series cards and loaded details', (
     tester,
   ) async {

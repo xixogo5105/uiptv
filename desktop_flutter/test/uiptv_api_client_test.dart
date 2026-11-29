@@ -1013,6 +1013,7 @@ void main() {
         }
         expect(request.url.path, '/api/v1/player');
         expect(request.url.queryParameters['watchingNowId'], 'resume-series');
+        expect(request.url.queryParameters['output'], 'native');
         expect(request.url.queryParameters['mode'], 'series');
         return http.Response(
           jsonEncode({'url': 'https://stream.test/episode'}),

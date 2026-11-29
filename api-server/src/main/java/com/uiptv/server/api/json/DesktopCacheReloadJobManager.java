@@ -44,6 +44,8 @@ final class DesktopCacheReloadJobManager {
             Pattern.compile("Found\\s+Channels\\s+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern COLLECTED_CHANNELS_PATTERN =
             Pattern.compile("Collected\\s+(\\d+)\\s+channels", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CENSORED_COUNT_PATTERN =
+            Pattern.compile("Censored\\s+(Categories|Channels)\\s+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern FULL_CENSORING_ZERO_RESULT_PATTERN = Pattern.compile(
             "All\\s+(categories|channels)\\s+removed\\s+by\\s+active\\s+censoring\\.\\s+Keeping\\s+existing\\s+cache\\.",
             Pattern.CASE_INSENSITIVE);
@@ -188,8 +190,9 @@ final class DesktopCacheReloadJobManager {
                     } else if (state.fetchedChannelCount <= 0 && !state.fullCensoringZeroResult) {
                         state.status = existingCount > 0 ? "yellow" : "empty";
                         state.log(I18n.tr("reloadNoChannelsFound"));
+                        state.addReason(I18n.tr("reloadNoChannelsLoaded"));
                     } else {
-                        state.status = state.fetchedChannelCount > 0 ? "done" : "yellow";
+                        state.status = "done";
                     }
                 } catch (SkipAccountReloadException ignored) {
                     state.channelCount = cacheService.getChannelCountForAccount(account.getDbId());
@@ -197,13 +200,16 @@ final class DesktopCacheReloadJobManager {
                         state.status = "stopped";
                     } else {
                         state.status = state.channelCount > 0 ? "yellow" : "failed";
+                        state.addReason(I18n.tr("reloadMarkedBadByUser"));
                     }
                 } catch (Exception error) {
                     state.channelCount = cacheService.getChannelCountForAccount(account.getDbId());
                     state.status = state.channelCount > 0 ? "yellow" : "failed";
+                    state.addReason(I18n.tr("reloadFailedReason", safeMessage(error)));
                     state.log("Reload failed (" + error.getClass().getSimpleName() + "): "
                             + DesktopApiLogBuffer.redact(safeMessage(error)));
                 } finally {
+                    state.refreshAccountInfo();
                     job.completeAccount();
                 }
             }
@@ -433,12 +439,16 @@ final class DesktopCacheReloadJobManager {
         private final String dbId;
         private final String accountName;
         private final String type;
+        private volatile JSONObject accountInfo = new JSONObject();
         private volatile String status = "queued";
         private volatile int channelCount;
         private volatile int fetchedChannelCount;
+        private volatile int censoredCategories;
+        private volatile int censoredChannels;
         private volatile boolean criticalFailure;
         private volatile boolean fullCensoringZeroResult;
         private final List<String> logs = new ArrayList<>();
+        private final Set<String> reasons = new LinkedHashSet<>();
 
         private AccountState(Account account) {
             dbId = account.getDbId();
@@ -451,6 +461,10 @@ final class DesktopCacheReloadJobManager {
             if (logs.size() > 500) logs.removeFirst();
         }
 
+        synchronized void addReason(String reason) {
+            reasons.add(DesktopApiLogBuffer.redact(reason));
+        }
+
         void recordMessage(String rawMessage) {
             if (rawMessage == null) return;
             Matcher fetched = FOUND_CHANNELS_PATTERN.matcher(rawMessage);
@@ -460,6 +474,19 @@ final class DesktopCacheReloadJobManager {
                     fetchedChannelCount = Integer.parseInt(fetched.group(1));
                 } catch (NumberFormatException _) {
                     fetchedChannelCount = 0;
+                }
+            }
+            Matcher censored = CENSORED_COUNT_PATTERN.matcher(rawMessage);
+            if (censored.find()) {
+                try {
+                    int count = Integer.parseInt(censored.group(2));
+                    if ("categories".equalsIgnoreCase(censored.group(1))) {
+                        censoredCategories += count;
+                    } else {
+                        censoredChannels += count;
+                    }
+                } catch (NumberFormatException _) {
+                    // Ignore counts outside the supported integer range.
                 }
             }
             String trimmed = rawMessage.trim();
@@ -474,7 +501,12 @@ final class DesktopCacheReloadJobManager {
                     || trimmed.startsWith("Failed to parse channels")
                     || trimmed.startsWith("Last-resort fetch failed for category")) {
                 criticalFailure = true;
+                addReason(trimmed);
             }
+        }
+
+        void refreshAccountInfo() {
+            accountInfo = DesktopApiV1Dtos.withReloadAccountInfo(new JSONObject(), dbId);
         }
 
         synchronized JSONObject toJson() {
@@ -482,8 +514,13 @@ final class DesktopCacheReloadJobManager {
                     .put("dbId", dbId)
                     .put("accountName", accountName)
                     .put("type", type)
+                    .put("accountInfo", accountInfo)
                     .put("status", status)
                     .put("channelCount", channelCount)
+                    .put("fetchedChannelCount", criticalFailure ? 0 : fetchedChannelCount)
+                    .put("censoredCategories", censoredCategories)
+                    .put("censoredChannels", censoredChannels)
+                    .put("reasons", new JSONArray(reasons))
                     .put("logs", new JSONArray(logs));
         }
     }

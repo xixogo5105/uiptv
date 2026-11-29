@@ -68,6 +68,7 @@ class DesktopPlayerTrackControls extends StatelessWidget {
         key: const ValueKey('audio-track-button'),
         tooltip: audioLabel,
         icon: const Icon(Icons.audiotrack, size: 17),
+        iconColor: Colors.white,
         padding: EdgeInsets.zero,
         onSelected: audioTrackSelected,
         itemBuilder: (context) => [
@@ -101,6 +102,7 @@ class DesktopPlayerTrackControls extends StatelessWidget {
         key: const ValueKey('subtitle-track-button'),
         tooltip: subtitleLabel,
         icon: const Icon(Icons.subtitles, size: 17),
+        iconColor: Colors.white,
         padding: EdgeInsets.zero,
         onSelected: subtitleTrackSelected,
         itemBuilder: (context) => [
@@ -131,6 +133,8 @@ class DesktopPlayerTrackControls extends StatelessWidget {
     key: key,
     tooltip: tooltip,
     onPressed: null,
+    color: Colors.white,
+    disabledColor: Colors.white38,
     icon: Icon(icon, size: 17),
     iconSize: 17,
     visualDensity: VisualDensity.compact,

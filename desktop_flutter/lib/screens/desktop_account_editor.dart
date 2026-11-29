@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:file_selector/file_selector.dart';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
@@ -59,6 +61,7 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
 
   bool _loading = false;
   bool _saving = false;
+  bool _clearingCache = false;
   bool _verifyingMacs = false;
   bool _stopMacVerification = false;
   bool _pinToTop = false;
@@ -67,6 +70,7 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
   bool _webPlaybackProxy = false;
   bool _parentalLock = true;
   String _type = 'STALKER_PORTAL';
+  List<Map<String, dynamic>>? _xtremeCredentials;
   String? _selectedMacAddress;
   String? _loadError;
 
@@ -108,6 +112,11 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
         _type = _accountTypes.contains(account['type'])
             ? account['type'] as String
             : 'STALKER_PORTAL';
+        _xtremeCredentials = (account['xtremeCredentials'] as List? ?? const [])
+            .whereType<Map>()
+            .map((entry) => Map<String, dynamic>.from(entry))
+            .toList();
+        if (_xtremeCredentials!.isEmpty) _xtremeCredentials = null;
         _selectedMacAddress = account['macAddress'] as String?;
         _pinToTop = account['pinToTop'] as bool? ?? false;
         _cacheEnabled = account['cacheEnabled'] as bool? ?? true;
@@ -133,8 +142,10 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
     bool obscure = false,
     int maxLines = 1,
     ValueChanged<String>? onChanged,
+    Widget? suffixIcon,
   }) {
     return TextFormField(
+      style: Theme.of(context).textTheme.bodyMedium,
       key: ValueKey('account-$key'),
       controller: _controllers[key],
       onChanged: onChanged,
@@ -142,9 +153,8 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
       maxLines: maxLines,
       decoration: InputDecoration(
         labelText: label,
+        suffixIcon: suffixIcon,
         alignLabelWithHint: maxLines > 1,
-        border: const OutlineInputBorder(),
-        isDense: true,
       ),
       validator: required
           ? (value) => value == null || value.trim().isEmpty
@@ -192,11 +202,9 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
       case 'XTREME_API':
         fields.addAll([
           _field('url', _tr('manageUrlPrompt', 'Server URL'), required: true),
-          _field('username', _tr('manageUserNamePrompt', 'Username')),
-          _field(
-            'password',
-            _tr('managePasswordPrompt', 'Password'),
-            obscure: true,
+          OutlinedButton(
+            onPressed: _saving ? null : _manageXtremeCredentials,
+            child: Text(_tr('mobileAccountCredentialsLabel', 'Credentials')),
           ),
           _field('epg', _tr('manageEpgPrompt', 'EPG source')),
         ]);
@@ -217,6 +225,11 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
             'm3u8Path',
             _tr('manageM3u8FilePathUrlPrompt', 'Playlist file path'),
             required: true,
+            suffixIcon: IconButton(
+              tooltip: _tr('autoBrowse', 'Browse...'),
+              icon: const Icon(Icons.folder_open),
+              onPressed: _browsePlaylist,
+            ),
           ),
         );
         fields.add(_field('epg', _tr('manageEpgPrompt', 'EPG source')));
@@ -227,6 +240,43 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
       _field('timezone', _tr('manageTimezonePrompt', 'Timezone')),
     ]);
     return fields;
+  }
+
+  Future<void> _manageXtremeCredentials() async {
+    final current =
+        _xtremeCredentials ??
+        ([
+          if (_controllers['username']!.text.isNotEmpty)
+            {
+              'username': _controllers['username']!.text,
+              'password': _controllers['password']!.text,
+              'default': true,
+            },
+        ]);
+    final entries = await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      builder: (context) => _XtremeCredentialsDialog(initial: current, tr: _tr),
+    );
+    if (!mounted || entries == null) return;
+    final primary = entries.firstWhere((entry) => entry['default'] == true);
+    setState(() {
+      _xtremeCredentials = entries;
+      _controllers['username']!.text = primary['username'] as String;
+      _controllers['password']!.text = primary['password'] as String;
+    });
+  }
+
+  Future<void> _browsePlaylist() async {
+    try {
+      final file = await openFile();
+      if (mounted && file != null && _type == 'M3U8_LOCAL') {
+        _controllers['m3u8Path']!.text = file.path;
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
+    }
   }
 
   Map<String, dynamic> _accountPayload() {
@@ -242,6 +292,8 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
         ? null
         : addresses.first;
     return {
+      if (_type == 'XTREME_API' && _xtremeCredentials != null)
+        'xtremeCredentials': _xtremeCredentials,
       for (final entry in _controllers.entries) entry.key: entry.value.text,
       'macAddress': _type == 'STALKER_PORTAL'
           ? selectedAddress ?? ''
@@ -285,6 +337,7 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
         Expanded(
           child: DropdownButtonFormField<String>(
             isExpanded: true,
+            style: Theme.of(context).textTheme.bodyMedium,
             key: ValueKey(
               'mac-address-${selected ?? 'none'}-${addresses.length}',
             ),
@@ -294,8 +347,6 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
                 'managePrimaryMacAddressHint',
                 'Primary MAC address',
               ),
-              border: const OutlineInputBorder(),
-              isDense: true,
             ),
             items: addresses
                 .map(
@@ -314,13 +365,13 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
           ),
         ),
         const SizedBox(width: 4),
-        TextButton(
+        OutlinedButton(
           onPressed: _saving ? null : _manageMacAddresses,
           child: Text(_tr('autoManage', 'Manage')),
         ),
         if (!_isCreating && _type == 'STALKER_PORTAL') ...[
           const SizedBox(width: 4),
-          TextButton(
+          OutlinedButton(
             key: const ValueKey('verify-mac-addresses'),
             onPressed: _verifyingMacs ? null : _verifyMacAddresses,
             child: Text(_tr('autoVerify', 'Verify')),
@@ -843,7 +894,6 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
                             'autoAddMACAddressEsCommaSeparated',
                             'Add MAC address',
                           ),
-                          isDense: true,
                         ),
                       ),
                     ),
@@ -897,6 +947,13 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_type == 'XTREME_API' &&
+        _xtremeCredentials == null &&
+        (_controllers['username']!.text.isEmpty ||
+            _controllers['password']!.text.isEmpty)) {
+      await _manageXtremeCredentials();
+      if (!mounted || _xtremeCredentials == null) return;
+    }
     setState(() => _saving = true);
     try {
       final payload = _accountPayload();
@@ -914,6 +971,48 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
     }
   }
 
+  Future<void> _clearAccountCache() async {
+    final accountId = widget.accountId;
+    if (accountId == null || _clearingCache) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => DesktopWindowAlertDialog(
+        content: Text(
+          _tr(
+            'manageClearAllCachedDataForThisAccount',
+            'Clear all cached data for this account?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(_tr('autoCancel', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_tr('configClearCache', 'Clear Cache')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || widget.accountId != accountId) return;
+    setState(() => _clearingCache = true);
+    try {
+      await widget.api.clearCache(accountId: accountId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_tr('autoCacheCleared', 'Cache cleared.'))),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _clearingCache = false);
+    }
+  }
+
   Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged) {
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
@@ -927,7 +1026,7 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = math.min(380.0, constraints.maxWidth).toDouble();
+        final width = math.max(0.0, constraints.maxWidth - 28).toDouble();
         return Form(
           key: _formKey,
           child: Column(
@@ -956,10 +1055,9 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
                       label: Text(_tr('commonSave', 'Save')),
                     ),
                     const SizedBox(width: 6),
-                    IconButton(
+                    DesktopCircleCloseButton(
                       tooltip: _tr('commonClose', 'Close'),
                       onPressed: widget.onCancel,
-                      icon: const Icon(Icons.close, size: 18),
                     ),
                   ],
                 ),
@@ -989,11 +1087,10 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
                           children: [
                             DropdownButtonFormField<String>(
                               key: const ValueKey('account-type'),
+                              style: Theme.of(context).textTheme.bodyMedium,
                               initialValue: _type,
                               decoration: InputDecoration(
                                 labelText: _tr('autoAccount', 'Account'),
-                                border: const OutlineInputBorder(),
-                                isDense: true,
                               ),
                               items: _accountTypes
                                   .map(
@@ -1023,6 +1120,18 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
                                   .toList(),
                             ),
                             const SizedBox(height: 8),
+                            if (!_isCreating)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton(
+                                  onPressed: _clearingCache || _saving
+                                      ? null
+                                      : _clearAccountCache,
+                                  child: Text(
+                                    _tr('configClearCache', 'Clear Cache'),
+                                  ),
+                                ),
+                              ),
                             _switchRow(
                               _tr('autoPinAccountOnTop', 'Pin account on top'),
                               _pinToTop,
@@ -1070,6 +1179,123 @@ class _DesktopAccountEditorState extends State<DesktopAccountEditor> {
           ),
         );
       },
+    );
+  }
+}
+
+class _XtremeCredentialsDialog extends StatefulWidget {
+  const _XtremeCredentialsDialog({required this.initial, required this.tr});
+
+  final List<Map<String, dynamic>> initial;
+  final String Function(String, String) tr;
+
+  @override
+  State<_XtremeCredentialsDialog> createState() =>
+      _XtremeCredentialsDialogState();
+}
+
+class _XtremeCredentialsDialogState extends State<_XtremeCredentialsDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _entries = [
+    for (final entry in widget.initial) Map<String, dynamic>.of(entry),
+    if (widget.initial.isEmpty) <String, dynamic>{},
+  ];
+  late Map<String, dynamic> _primary = _entries.firstWhere(
+    (entry) => entry['default'] == true,
+    orElse: () => _entries.first,
+  );
+
+  String? _required(String? value) => value == null || value.trim().isEmpty
+      ? widget.tr('autoInputCannotBeEmpty', 'This field is required')
+      : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final tr = widget.tr;
+    return DesktopWindowAlertDialog(
+      title: Text(tr('mobileAccountCredentialsLabel', 'Credentials')),
+      content: SizedBox(
+        width: 480,
+        child: Form(
+          key: _form,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in _entries)
+                  Column(
+                    key: ObjectKey(entry),
+                    children: [
+                      TextFormField(
+                        decoration: InputDecoration(
+                          labelText: tr('manageUserNamePrompt', 'Username'),
+                        ),
+                        initialValue: entry['username'] as String?,
+                        onChanged: (value) => entry['username'] = value,
+                        validator: _required,
+                      ),
+                      TextFormField(
+                        decoration: InputDecoration(
+                          labelText: tr('managePasswordPrompt', 'Password'),
+                        ),
+                        initialValue: entry['password'] as String?,
+                        obscureText: true,
+                        onChanged: (value) => entry['password'] = value,
+                        validator: _required,
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextButton(
+                              onPressed: identical(entry, _primary)
+                                  ? null
+                                  : () => setState(() => _primary = entry),
+                              child: Text(
+                                tr('autoSetAsDefault', 'Set as Default'),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: tr('autoRemove', 'Remove'),
+                            onPressed: _entries.length == 1
+                                ? null
+                                : () => setState(() {
+                                    _entries.remove(entry);
+                                    if (identical(entry, _primary)) {
+                                      _primary = _entries.first;
+                                    }
+                                  }),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                TextButton(
+                  onPressed: () => setState(() => _entries.add({})),
+                  child: Text(tr('autoAdd', 'Add')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr('autoCancel', 'Cancel')),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_form.currentState!.validate()) return;
+            Navigator.pop(context, [
+              for (final entry in _entries)
+                {...entry, 'default': identical(entry, _primary)},
+            ]);
+          },
+          child: Text(tr('commonSave', 'Save')),
+        ),
+      ],
     );
   }
 }

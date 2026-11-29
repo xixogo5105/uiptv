@@ -451,6 +451,63 @@ jobs:
             --notes "Draft Android APK from workflow run ${GITHUB_RUN_ID}. This draft is visible to repository maintainers and is not published to users." \
             --draft
 
+  build_flutter_desktop:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            arch: x86_64
+          - platform: windows
+            runner: windows-latest
+            arch: x86_64
+          - platform: macos
+            runner: macos-15
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Install Linux build and media dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev zip
+
+      - name: Build the Java backend
+        shell: bash
+        run: mvn -B -pl javafx-app -am -DskipTests -P=-mac-aarch64,-mac-x86_64,-windows-x86_64,-windows-aarch64 package
+
+      - name: Build the Flutter desktop runner
+        working-directory: desktop_flutter
+        run: flutter build ${{ matrix.platform }} --release
+
+      - name: Package Flutter and its Java runtime
+        shell: bash
+        run: scripts/package-flutter-desktop.sh ${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UIPTV-flutter-${{ matrix.platform }}-${{ matrix.arch }}
+          path: target/flutter-desktop/UIPTV-flutter-${{ matrix.platform }}.zip
+          if-no-files-found: error
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
+
   publish_release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
@@ -461,6 +518,7 @@ jobs:
       - build_linux
       - build_linux_arm64
       - build_mobile_release
+      - build_flutter_desktop
     permissions:
       contents: write
     runs-on: ubuntu-latest

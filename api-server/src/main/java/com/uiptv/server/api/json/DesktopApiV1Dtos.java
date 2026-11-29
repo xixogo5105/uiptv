@@ -17,7 +17,9 @@ import com.uiptv.service.CategoryService;
 import com.uiptv.service.ChannelService;
 import com.uiptv.util.AccountType;
 import com.uiptv.util.I18n;
+import org.json.JSONArray;
 import org.json.JSONObject;
+import com.uiptv.util.XtremeCredentialsJson;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -69,11 +71,20 @@ final class DesktopApiV1Dtos {
     }
 
     static JSONObject channel(Channel channel, String playbackId, String bookmarkId) {
+        return channel(channel, playbackId, bookmarkId, "", false);
+    }
+
+    static JSONObject channel(Channel channel, String playbackId, String bookmarkId,
+                              String watchingActionId, boolean watchingNow) {
         JSONObject json = channel(channel)
                 .put("bookmarkId", safe(bookmarkId))
-                .put("isBookmarked", bookmarkId != null && !bookmarkId.isBlank());
+                .put("isBookmarked", bookmarkId != null && !bookmarkId.isBlank())
+                .put("watchingNow", watchingNow);
         if (playbackId != null && !playbackId.isBlank()) {
             json.put("playbackId", playbackId);
+        }
+        if (watchingActionId != null && !watchingActionId.isBlank()) {
+            json.put("watchingActionId", watchingActionId);
         }
         return json;
     }
@@ -130,19 +141,24 @@ final class DesktopApiV1Dtos {
                 channelCount = 0;
             }
         }
+        return withReloadAccountInfo(summary, row.getDbId())
+                .put("categoryCount", categoryCount)
+                .put("channelCount", channelCount)
+                .put("categoryCountDisplay", I18n.formatNumber(String.valueOf(categoryCount)))
+                .put("channelCountDisplay", I18n.formatNumber(String.valueOf(channelCount)));
+    }
+
+    static JSONObject withReloadAccountInfo(JSONObject summary, String accountId) {
         AccountInfo info;
         try {
-            info = AccountInfoService.getInstance().getByAccountId(row.getDbId());
+            info = AccountInfoService.getInstance().getByAccountId(accountId);
         } catch (Exception _) {
             info = null;
         }
         ExpirySummary expiry = accountExpiry(info == null ? "" : info.getExpireDate());
-        return summary.put("categoryCount", categoryCount)
-                .put("channelCount", channelCount)
-                .put("categoryCountDisplay", I18n.formatNumber(String.valueOf(categoryCount)))
-                .put("channelCountDisplay", I18n.formatNumber(String.valueOf(channelCount)))
-                .put("expiryDate", expiry.date())
-                .put("expiryState", expiry.state());
+        String status = info == null || info.getAccountStatus() == null ? "" : info.getAccountStatus().toDisplay();
+        return summary.put("expiryDate", expiry.date()).put("expiryState", expiry.state())
+                .put("accountStatus", status);
     }
 
     private static String accountTypeDisplay(String type) {
@@ -226,6 +242,9 @@ final class DesktopApiV1Dtos {
                 .put("type", account.getType() == null ? "" : account.getType().name())
                 .put("username", safe(account.getUsername()))
                 .put("password", safe(account.getPassword()))
+                .put("xtremeCredentials", new JSONArray(XtremeCredentialsJson.parse(account.getXtremeCredentialsJson()).stream()
+                        .map(entry -> new JSONObject().put("username", entry.username())
+                                .put("password", entry.password()).put("default", entry.isDefault())).toList()))
                 .put("url", safe(account.getUrl()))
                 .put("macAddress", safe(account.getMacAddress()))
                 .put("macAddressList", safe(account.getMacAddressList()))
@@ -298,10 +317,18 @@ final class DesktopApiV1Dtos {
     }
 
     static JSONObject watchingNowEpisode(Channel episode, String playbackId) {
+        String episodeNum = safe(episode.getEpisodeNum());
+        if (episodeNum.isBlank()) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("(?i)(?:s\\d{1,2}\\s*e|\\b\\d{1,2}x|episode\\s*)(\\d{1,3})")
+                    .matcher(safe(episode.getName()));
+            if (matcher.find()) episodeNum = matcher.group(1);
+        }
         return new JSONObject()
                 .put("title", safe(episode.getName()))
+                .put("watched", episode.isWatched())
                 .put("season", safe(episode.getSeason()))
-                .put("episodeNum", safe(episode.getEpisodeNum()))
+                .put("episodeNum", episodeNum)
                 .put("image", safe(episode.getLogo()))
                 .put("description", safe(episode.getDescription()))
                 .put("rating", safe(episode.getRating()))

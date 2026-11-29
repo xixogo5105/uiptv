@@ -30,6 +30,7 @@ class UiptvAccountSummary {
     this.channelCountDisplay = '',
     this.expiryDate = '',
     this.expiryState = 'unknown',
+    this.accountStatus = '',
     this.pinSvgStemPath = '',
     this.pinSvgHeadPath = '',
     this.pinSvgStemFill = '',
@@ -52,6 +53,7 @@ class UiptvAccountSummary {
       channelCountDisplay: json['channelCountDisplay'] as String? ?? '',
       expiryDate: json['expiryDate'] as String? ?? '',
       expiryState: json['expiryState'] as String? ?? 'unknown',
+      accountStatus: json['accountStatus'] as String? ?? '',
       pinSvgStemPath: json['pinSvgStemPath'] as String? ?? '',
       pinSvgHeadPath: json['pinSvgHeadPath'] as String? ?? '',
       pinSvgStemFill: json['pinSvgStemFill'] as String? ?? '',
@@ -73,6 +75,7 @@ class UiptvAccountSummary {
   final String channelCountDisplay;
   final String expiryDate;
   final String expiryState;
+  final String accountStatus;
   final String pinSvgStemPath;
   final String pinSvgHeadPath;
   final String pinSvgStemFill;
@@ -124,6 +127,9 @@ class UiptvChannelSummary {
     this.playable = true,
     this.isBookmarked = false,
     this.bookmarkId = '',
+    this.watchingNow = false,
+    this.watchingActionId = '',
+    this.watched = false,
   });
 
   factory UiptvChannelSummary.fromJson(Map<String, dynamic> json) {
@@ -137,6 +143,9 @@ class UiptvChannelSummary {
       playable: json['playable'] as bool? ?? true,
       isBookmarked: json['isBookmarked'] as bool? ?? false,
       bookmarkId: json['bookmarkId'] as String? ?? '',
+      watchingNow: json['watchingNow'] as bool? ?? false,
+      watchingActionId: json['watchingActionId'] as String? ?? '',
+      watched: json['watched'] as bool? ?? false,
     );
   }
 
@@ -149,6 +158,9 @@ class UiptvChannelSummary {
   final bool playable;
   final bool isBookmarked;
   final String bookmarkId;
+  final bool watchingNow;
+  final String watchingActionId;
+  final bool watched;
 }
 
 class UiptvChannelPage {
@@ -265,6 +277,7 @@ class UiptvWatchingNowEpisode {
     this.description = '',
     this.rating = '',
     this.releaseDate = '',
+    this.watched = false,
   });
 
   factory UiptvWatchingNowEpisode.fromJson(Map<String, dynamic> json) {
@@ -277,6 +290,7 @@ class UiptvWatchingNowEpisode {
       description: json['description'] as String? ?? '',
       rating: json['rating'] as String? ?? '',
       releaseDate: json['releaseDate'] as String? ?? '',
+      watched: json['watched'] as bool? ?? false,
     );
   }
 
@@ -288,6 +302,28 @@ class UiptvWatchingNowEpisode {
   final String description;
   final String rating;
   final String releaseDate;
+  final bool watched;
+
+  UiptvWatchingNowEpisode copyWith({
+    String? title,
+    String? season,
+    String? episodeNum,
+    String? image,
+    String? description,
+    String? rating,
+    String? releaseDate,
+    bool? watched,
+  }) => UiptvWatchingNowEpisode(
+    playbackId: playbackId,
+    title: title ?? this.title,
+    season: season ?? this.season,
+    episodeNum: episodeNum ?? this.episodeNum,
+    image: image ?? this.image,
+    description: description ?? this.description,
+    rating: rating ?? this.rating,
+    releaseDate: releaseDate ?? this.releaseDate,
+    watched: watched ?? this.watched,
+  );
 }
 
 class UiptvWatchingNowSnapshot {
@@ -668,10 +704,15 @@ class UiptvApiClient {
   Future<List<UiptvCategorySummary>> categories({
     required String accountId,
     String mode = 'itv',
+    String search = '',
   }) async {
     final list = await _get(
       '/api/v1/categories',
-      queryParameters: {'accountId': accountId, 'mode': mode},
+      queryParameters: {
+        'accountId': accountId,
+        'mode': mode,
+        if (search.isNotEmpty) 'search': search,
+      },
     ) as List<dynamic>;
     return list
         .whereType<Map>()
@@ -728,6 +769,7 @@ class UiptvApiClient {
         'accountId': accountId,
         'categoryId': categoryDbId,
         'channelId': channelDbId,
+        'output': 'native',
       },
     );
     return Map<String, dynamic>.from(result as Map);
@@ -967,10 +1009,17 @@ class UiptvApiClient {
     return response['bookmarkId'] as String? ?? '';
   }
 
-  Future<UiptvWatchingNowSnapshot> watchingNow({int offset = 0}) async {
+  Future<UiptvWatchingNowSnapshot> watchingNow({
+    int offset = 0,
+    String search = '',
+  }) async {
     final response = await _get(
       '/api/v1/watching-now',
-      queryParameters: {'offset': '$offset', 'limit': '100'},
+      queryParameters: {
+        'offset': '$offset',
+        'limit': '100',
+        if (search.isNotEmpty) 'search': search,
+      },
     ) as Map;
     final entries = <UiptvWatchingNowEntry>[];
     for (final item in (response['series'] as List<dynamic>? ?? const [])) {
@@ -1029,15 +1078,61 @@ class UiptvApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> remoteSyncStatus({
+    bool incoming = false,
+  }) async => Map<String, dynamic>.from(
+    await _get(
+      '/api/v1/remote-sync',
+      queryParameters: {if (incoming) 'view': 'incoming'},
+    ) as Map,
+  );
+
+  Future<Map<String, dynamic>> remoteSyncAction(
+    Map<String, dynamic> action,
+  ) async => Map<String, dynamic>.from(
+    await _request('POST', '/api/v1/remote-sync', body: action) as Map,
+  );
+
+  Future<Map<String, dynamic>> publication() async =>
+      Map<String, dynamic>.from(await _get('/api/v1/publication') as Map);
+
+  Future<List<Map<String, dynamic>>> publicationPlaylist(
+    String accountId,
+  ) async {
+    final rows = await _get(
+      '/api/v1/publication',
+      queryParameters: {'accountId': accountId},
+    ) as List;
+    return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+  }
+
+  Future<void> savePublication(Map<String, dynamic> selection) async {
+    await _request('PUT', '/api/v1/publication', body: selection);
+  }
+
+  Future<void> clearCache({String? accountId}) async {
+    await _request(
+      'DELETE',
+      '/api/v1/cache',
+      queryParameters: {'accountId': ?accountId},
+    );
+  }
+
+  Future<void> clearWatchingNow() async {
+    await _request('DELETE', '/api/v1/watching-now/history');
+  }
+
   Future<List<UiptvWatchingNowEpisode>> watchingNowEpisodes(
     String playbackId, {
     void Function(List<UiptvWatchingNowEpisode> batch)? onBatch,
+    bool reload = false,
   }) async {
     final episodes = <UiptvWatchingNowEpisode>[];
     var offset = 0;
     var hasMore = true;
     while (hasMore) {
-      final response = await _get(
+      final response = await _request(
+        reload ? 'POST' : 'GET',
         '/api/v1/watching-now/episodes',
         queryParameters: {
           'playbackId': playbackId,
@@ -1085,13 +1180,40 @@ class UiptvApiClient {
     );
   }
 
+  Future<void> updateWatchingNowAction({
+    required String playbackId,
+    required bool save,
+  }) async {
+    await _request(
+      'POST',
+      '/api/v1/watching-now/action',
+      body: {'playbackId': playbackId, 'action': save ? 'save' : 'remove'},
+    );
+  }
+
+  Future<String> createBingeWatchPlaylist({
+    required String playbackId,
+    required String season,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/v1/series/binge-watch',
+      body: {'playbackId': playbackId, 'season': season},
+    ) as Map;
+    return response['playlistUrl'] as String? ?? '';
+  }
+
   Future<Map<String, dynamic>> resolveWatchingNowPlayback(
     String playbackId, {
     required String mode,
   }) async {
     final result = await _get(
       '/api/v1/player',
-      queryParameters: {'watchingNowId': playbackId, 'mode': mode},
+      queryParameters: {
+        'watchingNowId': playbackId,
+        'mode': mode,
+        'output': 'native',
+      },
     );
     return Map<String, dynamic>.from(result as Map);
   }

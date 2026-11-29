@@ -84,6 +84,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('only local playlists offer a file browser', (tester) async {
+    final api = UiptvApiClient(
+      baseUrl: 'http://127.0.0.1:8888',
+      bearerToken: 'test-token',
+      httpClient: MockClient((_) async => http.Response('', 500)),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DesktopAccountEditor(
+            api: api,
+            translations: const {'autoBrowse': 'Browse for a playlist'},
+            onSaved: (_) {},
+            onCancel: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byTooltip('Browse for a playlist'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('account-type')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('M3U8 LOCAL').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Browse for a playlist'), findsOneWidget);
+    expect(find.byKey(const ValueKey('account-m3u8Path')), findsOneWidget);
+  });
+
   testWidgets('account editor uses the Material switch theme on macOS', (
     tester,
   ) async {

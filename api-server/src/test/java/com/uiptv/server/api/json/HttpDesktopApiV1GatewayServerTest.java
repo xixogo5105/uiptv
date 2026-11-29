@@ -779,6 +779,19 @@ class HttpDesktopApiV1GatewayServerTest extends DbBackedTest {
     }
 
     @Test
+    void flutterShellTranslationBatchAcceptsPlayerAndFavouriteLabels() throws Exception {
+        StubHttpExchange exchange = new StubHttpExchange(
+                "/api/v1/translations?keys=commonInfo,commonLoading,autoFailedToReconnectAfter5Attempts"
+                        + ",autoSubtitleTracksSection,autoBrowse,autoSort,autoSortAccountNameAscending"
+                        + ",autoSortAccountNameAscendingCompact,autoSortAccountNameDescending"
+                        + ",autoSortAccountNameDescendingCompact", "GET");
+        new HttpDesktopApiV1GatewayServer().handle(exchange);
+
+        assertEquals(200, exchange.getResponseCode());
+        assertEquals(10, new JSONObject(exchange.getResponseBodyText()).length());
+    }
+
+    @Test
     void flutterSettingsAndPlayerTranslationsAreAllowlisted() throws Exception {
         StubHttpExchange exchange = new StubHttpExchange(
                 "/api/v1/translations?keys=configDatabaseRestoreSummary,configDatabaseSyncInProgress"
@@ -1009,6 +1022,156 @@ class HttpDesktopApiV1GatewayServerTest extends DbBackedTest {
         StubHttpExchange invalidLimit = new StubHttpExchange("/api/v1/watching-now?limit=201", "GET");
         new HttpDesktopApiV1GatewayServer().handle(invalidLimit);
         assertEquals(400, invalidLimit.getResponseCode());
+    }
+
+    @Test
+    void watchingNowSearchRunsBeforePagination() throws Exception {
+        var history = mock(com.uiptv.application.WatchingNowApplicationService.class);
+        var rows = java.util.stream.IntStream.rangeClosed(0, 100).mapToObj(index ->
+                new WatchingNowSeriesRow("account", "Account", "XTREME_API", "category", "row",
+                        "series-" + index, "episode-" + index, "Episode", "1", 1,
+                        index == 100 ? "Target outside first page" : "Another show", "", 100 - index)).toList();
+        when(history.listSeriesRows()).thenReturn(rows);
+        try (var service = mockStatic(com.uiptv.application.WatchingNowApplicationService.class)) {
+            service.when(com.uiptv.application.WatchingNowApplicationService::getInstance).thenReturn(history);
+            var exchange = new StubHttpExchange("/api/v1/watching-now?limit=100&search=TARGET", "GET");
+            new HttpDesktopApiV1GatewayServer().handle(exchange);
+            assertEquals(200, exchange.getResponseCode());
+            var response = new JSONObject(exchange.getResponseBodyText());
+            assertEquals(1, response.getJSONArray("series").length());
+            assertEquals("Target outside first page", response.getJSONArray("series").getJSONObject(0).getString("seriesTitle"));
+            assertFalse(response.getBoolean("hasMoreSeries"));
+        }
+    }
+
+    @Test
+    void categorySearchUsesProviderIdAndReturnsLocalId() throws Exception {
+        var account = new Account("category-search", "user", "password", "http://provider.test",
+                null, null, null, null, null, null, AccountType.XTREME_API, null, "", false);
+        AccountService.getInstance().save(account);
+        account = AccountService.getInstance().getByName("category-search");
+        account.setAction(Account.AccountAction.itv);
+        CategoryDb.get().saveAll(java.util.List.of(new Category("provider-number-321", "Sports", "alias-only", false, 0)), account);
+        Category category = CategoryDb.get().getCategories(account).getFirst();
+        String path = "/api/v1/categories?accountId=" + account.getDbId() + "&mode=itv&search=";
+        var match = new StubHttpExchange(path + "NUMBER-321", "GET");
+        var gateway = new HttpDesktopApiV1GatewayServer();
+        gateway.handle(match);
+        assertEquals(200, match.getResponseCode());
+        var categories = new JSONArray(match.getResponseBodyText());
+        assertEquals(1, categories.length());
+        assertEquals(category.getDbId(), categories.getJSONObject(0).getString("dbId"));
+        assertFalse(match.getResponseBodyText().contains("provider-number-321"));
+        var alias = new StubHttpExchange(path + "alias-only", "GET");
+        gateway.handle(alias);
+        assertEquals(0, new JSONArray(alias.getResponseBodyText()).length());
+    }
+
+    @Test
+    void publicationPersistsSettingsUsedByThePublishedPlaylist() throws Exception {
+        String path = "/api/v1/publication";
+        var gateway = new HttpDesktopApiV1GatewayServer();
+        var body = new JSONObject().put("mode", "original")
+                .put("accountIds", new JSONArray().put("__bookmarks__"))
+                .put("categories", new JSONArray()).put("channels", new JSONArray());
+        var save = new StubHttpExchange(path, "PUT", body.toString());
+        gateway.handle(save);
+        assertEquals(200, save.getResponseCode());
+        var read = new StubHttpExchange(path, "GET");
+        gateway.handle(read);
+        var published = new JSONObject(read.getResponseBodyText());
+        assertEquals("original", published.getString("mode"));
+        assertEquals("__bookmarks__", published.getJSONArray("accountIds").getString(0));
+    }
+
+    @Test
+    void accountCacheClearingRequiresAnExistingLocalAccountId() throws Exception {
+        var gateway = new HttpDesktopApiV1GatewayServer();
+        var unknown = new StubHttpExchange("/api/v1/cache?accountId=unknown", "DELETE");
+        gateway.handle(unknown);
+        assertEquals(404, unknown.getResponseCode());
+        var clear = new StubHttpExchange("/api/v1/cache", "DELETE");
+        gateway.handle(clear);
+        assertEquals(200, clear.getResponseCode());
+    }
+
+    @Test
+    void episodeReloadInvokesProviderServiceWithWatchingHistoryIdentity() throws Exception {
+        var account = new Account("force-reload", "user", "password", "http://provider.test",
+                null, null, null, null, null, null, AccountType.XTREME_API, null, "", false);
+        AccountService.getInstance().save(account);
+        var saved = AccountService.getInstance().getByName("force-reload");
+        String reference = DesktopWatchingNowPlaybackStore.getInstance().register(new WatchingNowSeriesRow(
+                saved.getDbId(), saved.getAccountName(), "XTREME_API", "category-provider", "category-local",
+                "series-provider", "episode-provider", "Old", "1", 1, "Series", "", 1));
+        var service = mock(com.uiptv.service.SeriesEpisodeService.class);
+        var fresh = new com.uiptv.shared.EpisodeList();
+        when(service.reloadEpisodesFromPortal(any(Account.class), eq("category-provider"),
+                eq("series-provider"), any())).thenReturn(fresh);
+        try (var mocked = mockStatic(com.uiptv.service.SeriesEpisodeService.class)) {
+            mocked.when(com.uiptv.service.SeriesEpisodeService::getInstance).thenReturn(service);
+            var reload = new StubHttpExchange("/api/v1/watching-now/episodes?playbackId=" + reference, "POST");
+            new HttpDesktopApiV1GatewayServer().handle(reload);
+            assertEquals(200, reload.getResponseCode());
+            org.mockito.Mockito.verify(service).reloadEpisodesFromPortal(
+                    any(Account.class), eq("category-provider"), eq("series-provider"), any());
+        }
+    }
+
+    @Test
+    void xtremeAccountUpdatePersistsAlternatesAndChangesTheDefaultCredential() throws Exception {
+        var account = new Account("multi-xtreme", "old", "old-pass", "http://provider.test",
+                null, null, null, null, null, null, AccountType.XTREME_API, null, "", false);
+        AccountService.getInstance().save(account);
+        var saved = AccountService.getInstance().getByName("multi-xtreme");
+        var body = new JSONObject().put("xtremeCredentials", new JSONArray()
+                .put(new JSONObject().put("username", "old").put("password", "old-pass"))
+                .put(new JSONObject().put("username", "new").put("password", "new-pass").put("default", true)));
+        var update = new StubHttpExchange("/api/v1/accounts/" + saved.getDbId(), "PUT", body.toString());
+        new HttpDesktopApiV1GatewayServer().handle(update);
+        assertEquals(200, update.getResponseCode());
+        var details = new JSONObject(update.getResponseBodyText());
+        assertEquals("new", details.getString("username"));
+        assertEquals(2, details.getJSONArray("xtremeCredentials").length());
+        var persisted = AccountService.getInstance().getById(saved.getDbId());
+        assertEquals("new", persisted.getUsername());
+        assertEquals("new-pass", persisted.getPassword());
+    }
+
+    @Test
+    void remoteSyncApprovalWaitsForAnExplicitDesktopDecision() throws Exception {
+        var sessions = mock(com.uiptv.service.remotesync.RemoteSyncSessionService.class);
+        var prompt = org.mockito.ArgumentCaptor.forClass(com.uiptv.service.remotesync.RemoteSyncApprovalPrompt.class);
+        var options = new com.uiptv.service.remotesync.RemoteSyncOptions(true, false);
+        var direction = com.uiptv.service.remotesync.RemoteSyncDirection.EXPORT_TO_REMOTE;
+        var request = new com.uiptv.service.remotesync.RemoteSyncApprovalRequest(
+                "pending-desktop-transfer", direction, "7251", "Guest", "192.0.2.1", options);
+        when(sessions.getSessionState(request.sessionId())).thenReturn(
+                new com.uiptv.service.remotesync.RemoteSyncSessionState(request.sessionId(), direction,
+                        com.uiptv.service.remotesync.RemoteSyncStatus.PENDING_APPROVAL,
+                        request.verificationCode(), request.requesterName(), request.requesterAddress(), options, ""));
+        var decision = new java.util.concurrent.CompletableFuture<Boolean>();
+        try (var service = mockStatic(com.uiptv.service.remotesync.RemoteSyncSessionService.class)) {
+            service.when(com.uiptv.service.remotesync.RemoteSyncSessionService::getInstance).thenReturn(sessions);
+            com.uiptv.server.UIptvServer.enableFlutterRemoteSyncApprovals();
+            org.mockito.Mockito.verify(sessions).setApprovalPrompt(prompt.capture());
+            prompt.getValue().requestApproval(request, decision::complete);
+
+            var gateway = new HttpDesktopApiV1GatewayServer();
+            var incoming = new StubHttpExchange("/api/v1/remote-sync?view=incoming", "GET");
+            gateway.handle(incoming);
+            assertEquals(200, incoming.getResponseCode());
+            var approval = new JSONObject(incoming.getResponseBodyText()).getJSONObject("approval");
+            assertTrue(approval.getString("message").contains(request.verificationCode()));
+            assertFalse(decision.isDone());
+
+            var body = new JSONObject().put("action", "decision")
+                    .put("sessionId", approval.getString("sessionId")).put("approved", false);
+            var deny = new StubHttpExchange("/api/v1/remote-sync", "POST", body.toString());
+            gateway.handle(deny);
+            assertEquals(200, deny.getResponseCode());
+            assertFalse(decision.get(3, java.util.concurrent.TimeUnit.SECONDS));
+        }
     }
 
     @Test

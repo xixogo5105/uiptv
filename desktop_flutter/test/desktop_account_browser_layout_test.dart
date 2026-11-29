@@ -110,24 +110,25 @@ void main() {
     );
   });
 
-  testWidgets('channel browsing narrows accounts and expands the last pane', (
-    tester,
-  ) async {
-    await setWindowSize(tester, 1600, 900);
-    await tester.pumpWidget(
-      buildLayout(
-        showEditor: false,
-        hasSelectedAccount: true,
-        hasSelectedCategory: true,
-      ),
-    );
+  testWidgets(
+    'channel browsing keeps the account minimum and expands the last pane',
+    (tester) async {
+      await setWindowSize(tester, 1600, 900);
+      await tester.pumpWidget(
+        buildLayout(
+          showEditor: false,
+          hasSelectedAccount: true,
+          hasSelectedCategory: true,
+        ),
+      );
 
-    final accounts = tester.getRect(find.byKey(const Key('account-pane')));
-    final channels = tester.getRect(find.byKey(const Key('catalog-pane')));
-    expect(accounts.width, 320);
-    expect(channels.width, greaterThan(accounts.width));
-    expect(channels.right, 1600);
-  });
+      final accounts = tester.getRect(find.byKey(const Key('account-pane')));
+      final channels = tester.getRect(find.byKey(const Key('catalog-pane')));
+      expect(accounts.width, 480);
+      expect(channels.width, greaterThan(accounts.width));
+      expect(channels.right, 1600);
+    },
+  );
 
   testWidgets('narrow account browser keeps the account list full-height', (
     tester,
@@ -158,6 +159,21 @@ void main() {
       const Rect.fromLTWH(0, 0, 900, 800),
     );
   });
+
+  testWidgets(
+    'channel pane uses the available width when space is constrained',
+    (tester) async {
+      await setWindowSize(tester, 500, 800);
+      await tester.pumpWidget(
+        buildLayout(showEditor: false, hasSelectedCategory: true),
+      );
+
+      final channels = find.byKey(const Key('catalog-pane'));
+      expect(tester.getSize(channels).width, 500);
+      expect(find.byType(SingleChildScrollView), findsNothing);
+      expect(find.byKey(const Key('account-pane')), findsNothing);
+    },
+  );
 
   testWidgets('narrow channel view replaces the category view', (tester) async {
     await setWindowSize(tester, 900, 800);
@@ -200,7 +216,7 @@ void main() {
     expect(find.byKey(const Key('account-pane')), findsOneWidget);
     expect(find.byKey(const Key('catalog-pane')), findsOneWidget);
     expect(find.byType(VerticalDivider), findsNWidgets(2));
-    expect(tester.getRect(find.byKey(const Key('account-editor'))).width, 420);
+    expect(tester.getRect(find.byKey(const Key('account-editor'))).width, 480);
     expect(
       tester.getRect(find.byKey(const Key('account-editor'))).right,
       lessThan(tester.getRect(find.byKey(const Key('account-pane'))).left),

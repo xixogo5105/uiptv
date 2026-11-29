@@ -218,6 +218,10 @@ public class UIptvServer {
         return getConfiguredHttpsServerPort();
     }
 
+    public static void enableFlutterRemoteSyncApprovals() {
+        HttpDesktopRemoteSyncServer.getInstance().enableFlutterApprovals();
+    }
+
     public static synchronized void start() throws IOException {
         initialiseAndStartServer();
     }

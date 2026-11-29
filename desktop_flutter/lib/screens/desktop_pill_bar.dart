@@ -78,7 +78,7 @@ class DesktopPillBar extends StatelessWidget {
     final selected = selectedValue == option.$1;
     final keyPrefix = optionKeyPrefix ?? '$barKey-option';
     final selectedColor = theme.brightness == Brightness.light
-        ? Colors.white
+        ? const Color(0xFFFFFFFF)
         : Colors.white.withValues(alpha: 0.16);
     final textColor = theme.brightness == Brightness.light
         ? const Color(0xFF111318)
@@ -106,7 +106,7 @@ class DesktopPillBar extends StatelessWidget {
                     BoxShadow(
                       color: Colors.black.withValues(
                         alpha: theme.brightness == Brightness.light
-                            ? 0.13
+                            ? 0.08
                             : 0.45,
                       ),
                       blurRadius: 10,

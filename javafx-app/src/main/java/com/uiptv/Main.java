@@ -17,14 +17,6 @@ public class Main {
         // reaches RootApplication.main, so without this it would keep slf4j's default of INFO and
         // print the server's startup banner on every launch.
         AppLog.setTerminalLoggingEnabled(AppLog.isShowLogsRequested(args));
-        if (isFlutterDesktopRequested(args)) {
-            try {
-                DesktopFlutterLauncher.launch();
-            } catch (IOException | InterruptedException e) {
-                throw new RuntimeException("Unable to start the Flutter desktop application", e);
-            }
-            return;
-        }
         try {
             Configuration configuration = ConfigurationService.getInstance().read();
             if (configuration != null && configuration.isLightweightModeEnabled()) {
@@ -33,6 +25,14 @@ public class Main {
             }
         } catch (Exception e) {
             AppLog.addErrorLog(Main.class, e.getMessage());
+        }
+        if (System.getProperty("uiptv.flutter.executable") != null || isFlutterDesktopRequested(args)) {
+            try {
+                DesktopFlutterLauncher.launch();
+            } catch (IOException | InterruptedException e) {
+                throw new RuntimeException("Unable to start the Flutter desktop application", e);
+            }
+            return;
         }
         RootApplication.main(args);
     }
