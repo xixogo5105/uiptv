@@ -1,9 +1,20 @@
+import 'dart:async';
 import 'dart:io';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../api/uiptv_api_client.dart';
+import '../backend/desktop_backend_database.dart';
+import '../backend/desktop_backend_server_runtime.dart';
+import '../backend/desktop_api_gateway_http.dart';
+import '../backend/sqlite_desktop_api_account_store.dart';
+import '../backend/sqlite_desktop_api_catalog_store.dart';
+import '../backend/sqlite_desktop_api_settings_store.dart';
+import '../backend/sqlite_desktop_publication_store.dart';
+import '../backend/sqlite_bookmark_category_store.dart';
+import '../backend/sqlite_recent_bookmark_store.dart';
+import '../backend/sqlite_desktop_bookmark_store.dart';
 import '../screens/uiptv_desktop_shell.dart';
 
 double uiptvUiZoomScale(int zoomPercent) => zoomPercent / 100.0;
@@ -257,7 +268,16 @@ ThemeData buildUiptvTheme(Brightness brightness) {
 }
 
 class UiptvDesktopApp extends StatefulWidget {
-  const UiptvDesktopApp({super.key});
+  const UiptvDesktopApp({
+    required this.database,
+    required this.backendServer,
+    required this.desktopApiToken,
+    super.key,
+  });
+
+  final DesktopBackendDatabase database;
+  final DesktopBackendServerRuntime backendServer;
+  final String desktopApiToken;
 
   @override
   State<UiptvDesktopApp> createState() => _UiptvDesktopAppState();
@@ -271,14 +291,62 @@ class _UiptvDesktopAppState extends State<UiptvDesktopApp> {
   @override
   void initState() {
     super.initState();
-    final baseUrl =
-        Platform.environment['UIPTV_API_BASE_URL'] ??
-        const String.fromEnvironment('UIPTV_API_BASE_URL');
     final token =
-        Platform.environment['UIPTV_API_TOKEN'] ??
-        const String.fromEnvironment('UIPTV_API_TOKEN');
-    _api = UiptvApiClient(baseUrl: baseUrl, bearerToken: token);
+        Platform.environment['UIPTV_API_TOKEN'] ?? widget.desktopApiToken;
+    _api = UiptvApiClient(
+      baseUrl: widget.backendServer.localBaseUrl,
+      bearerToken: token,
+      inProcessHandler: widget.backendServer.router.call,
+      accountStore: SqliteDesktopApiAccountStore(
+        database: widget.database.connection,
+      ),
+      settingsStore: SqliteDesktopApiSettingsStore(
+        database: widget.database.connection,
+      ),
+      catalogStore: SqliteDesktopApiCatalogStore(
+        database: widget.database.connection,
+      ),
+      uncachedCategoryLoader: widget.backendServer.xtremeUncachedCategories,
+      publicationStore: SqliteDesktopPublicationStore(
+        database: widget.database.connection,
+      ),
+      bookmarkCategoryStore: SqliteBookmarkCategoryStore(
+        database: widget.database.connection,
+      ),
+      recentBookmarkStore: SqliteRecentBookmarkStore(
+        database: widget.database.connection,
+      ),
+      bookmarkStore: SqliteDesktopBookmarkStore(
+        database: widget.database.connection,
+      ),
+      serverControl: widget.backendServer.serverControl,
+      setLanAccess: widget.backendServer.setLanAccessEnabled,
+      remoteSyncService: widget.backendServer.remoteSync,
+      epgService: widget.backendServer.epg,
+      filterLockHandler: widget.backendServer.filterLock,
+      cacheClearHandler: widget.backendServer.cacheClear,
+      backupHandler: widget.backendServer.backups,
+      accountImportHandler: widget.backendServer.accountImport,
+      watchingNowHandler: widget.backendServer.watchingNowApi,
+      playerService: widget.backendServer.player,
+      macVerificationHandler: widget.backendServer.macVerification,
+      cacheReloadHandler: widget.backendServer.cacheReloads,
+      diagnosticsHandler: widget.backendServer.diagnostics,
+      apiGatewayHandler: const DesktopApiV1GatewayHttpHandler(),
+    );
     _loadThemeMode();
+  }
+
+  @override
+  void dispose() {
+    _api.close();
+    unawaited(_shutdownBackend());
+    super.dispose();
+  }
+
+  Future<void> _shutdownBackend() async {
+    await widget.backendServer.stop();
+    widget.database.close();
   }
 
   Future<void> _loadThemeMode() async {

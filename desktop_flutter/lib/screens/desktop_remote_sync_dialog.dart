@@ -31,7 +31,9 @@ class _DesktopRemoteSyncDialogState extends State<DesktopRemoteSyncDialog> {
   bool _configuration = false;
   bool _playerPaths = false;
   bool _busy = false;
+  bool _retryCheck = false;
   String _status = '';
+  String? _candidateFingerprint;
 
   @override
   void dispose() {
@@ -109,6 +111,7 @@ class _DesktopRemoteSyncDialogState extends State<DesktopRemoteSyncDialog> {
       });
       if (!mounted) return;
       if (check) {
+        setState(() => _candidateFingerprint = null);
         setState(
           () => _status = widget.text(
             'configDatabaseSyncConnectionSuccess',
@@ -125,6 +128,7 @@ class _DesktopRemoteSyncDialogState extends State<DesktopRemoteSyncDialog> {
       }
       if (!mounted) return;
       final success = state['success'] == true;
+      _candidateFingerprint = null;
       setState(
         () => _status = success
             ? widget.text('remoteSyncFinished', 'Remote sync finished.')
@@ -135,6 +139,90 @@ class _DesktopRemoteSyncDialogState extends State<DesktopRemoteSyncDialog> {
                   ),
       );
       if (success && widget.importing) widget.onImported?.call();
+    } catch (error) {
+      final fingerprint = await _observedFingerprint(host, port);
+      if (mounted) {
+        setState(() {
+          _status = error.toString();
+          _candidateFingerprint = fingerprint;
+          _retryCheck = check;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _certificateKey(String host, int port) {
+    var normalized = host.trim().toLowerCase().replaceFirst(
+      RegExp(r'^https?://', caseSensitive: false),
+      '',
+    );
+    if (normalized.startsWith('[') && normalized.endsWith(']')) {
+      normalized = normalized.substring(1, normalized.length - 1);
+    }
+    return '$normalized:$port';
+  }
+
+  Future<String?> _observedFingerprint(String host, int port) async {
+    try {
+      final status = await widget.api.remoteSyncStatus();
+      final fingerprints = status['untrustedCertificates'];
+      if (fingerprints is! Map) return null;
+      final value = fingerprints[_certificateKey(host, port)];
+      return value is String ? value : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _trustAndRetry() async {
+    final fingerprint = _candidateFingerprint;
+    final host = _host.text.trim();
+    final port = int.tryParse(_port.text.trim());
+    if (fingerprint == null || host.isEmpty || port == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.trustRemoteSyncCertificate(
+        host: host,
+        port: port,
+        fingerprint: fingerprint,
+      );
+      if (!mounted) return;
+      setState(() {
+        _candidateFingerprint = null;
+        _status = widget.text(
+          'remoteSyncCertificateTrusted',
+          'Certificate trusted. Retrying the connection…',
+        );
+        _busy = false;
+      });
+      await _run(check: _retryCheck);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _status = error.toString();
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _forgetCertificate() async {
+    final host = _host.text.trim();
+    final port = int.tryParse(_port.text.trim());
+    if (host.isEmpty || port == null || port < 1 || port > 65535) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.removeRemoteSyncCertificatePin(host: host, port: port);
+      if (mounted) {
+        setState(
+          () => _status = widget.text(
+            'remoteSyncCertificateTrustCleared',
+            'Saved certificate trust cleared, if present.',
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) setState(() => _status = error.toString());
     } finally {
@@ -175,6 +263,18 @@ class _DesktopRemoteSyncDialogState extends State<DesktopRemoteSyncDialog> {
                   ),
                 ),
               ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _busy ? null : _forgetCertificate,
+                  child: Text(
+                    widget.text(
+                      'remoteSyncForgetCertificate',
+                      'Forget saved certificate',
+                    ),
+                  ),
+                ),
+              ),
               CheckboxListTile(
                 title: Text(
                   widget.text('configSyncConfiguration', 'Sync configuration'),
@@ -199,6 +299,37 @@ class _DesktopRemoteSyncDialogState extends State<DesktopRemoteSyncDialog> {
               ),
               if (_busy) const LinearProgressIndicator(),
               if (_status.isNotEmpty) SelectableText(_status),
+              if (_candidateFingerprint != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  widget.text(
+                    'remoteSyncCertificateFingerprint',
+                    'Peer certificate SHA-256 fingerprint',
+                  ),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                SelectableText(_candidateFingerprint!),
+                const SizedBox(height: 4),
+                Text(
+                  widget.text(
+                    'remoteSyncCertificateCompareBeforeTrust',
+                    'Compare this fingerprint with the remote device through a separate trusted channel before trusting the certificate.',
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton(
+                    onPressed: _busy ? null : _trustAndRetry,
+                    child: Text(
+                      widget.text(
+                        'remoteSyncTrustCertificate',
+                        'Trust certificate and retry',
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

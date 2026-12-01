@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:desktop_flutter/backend/external_player_command.dart';
+
 /// Builds the process arguments and local web-player URLs used by JavaFX
 /// PlaybackUIService / CmdLineRunner.
 class DesktopPlayerLauncher {
@@ -8,17 +10,10 @@ class DesktopPlayerLauncher {
   static const int defaultWebServerPort = 8888;
   static const String webPlayerVersion = '20260523d';
 
-  // Mirrors CmdLineRunner.CMD_PATTERN: "([^"]*)"|\S+
-  static final RegExp _commandTokenPattern = RegExp(r'"([^"]*)"|\S+');
-
   /// Mirrors JavaFX Platform.executeCommand(command, url): append the URL to
   /// the configured command, then tokenize the combined string.
   static List<String> configuredPlayerArguments(String command, String url) {
-    final combined = '${command.trim()} $url';
-    return _commandTokenPattern
-        .allMatches(combined)
-        .map((match) => match.group(1) ?? match.group(0)!)
-        .toList(growable: false);
+    return [...CmdLineRunner.parse(command), url];
   }
 
   /// Builds the same `index.html?launch=...&playerOnly=1&v=...` handoff used

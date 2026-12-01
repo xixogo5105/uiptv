@@ -155,6 +155,12 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     'remoteSyncApplyingSync',
     'remoteSyncCompletingRemote',
     'remoteSyncFinished',
+    'remoteSyncCertificateFingerprint',
+    'remoteSyncCertificateCompareBeforeTrust',
+    'remoteSyncTrustCertificate',
+    'remoteSyncForgetCertificate',
+    'remoteSyncCertificateTrusted',
+    'remoteSyncCertificateTrustCleared',
     'configDatabaseSyncRemoteHostRequired',
     'configDatabaseSyncRemotePortInvalid',
     'configDatabaseSyncConnectionSuccess',
@@ -279,8 +285,26 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
 
   Future<_SettingsData> _loadSettings() async {
     final settings = await widget.api.settings();
-    final labels = await widget.api.translations(_translationKeys);
+    final labels = await _loadTranslationLabels();
     return _SettingsData(settings: settings, labels: labels);
+  }
+
+  Future<Map<String, String>> _loadTranslationLabels() async {
+    final labels = <String, String>{};
+    for (final key in _translationKeys) {
+      try {
+        labels.addAll(await widget.api.translations([key]));
+      } on UiptvApiException catch (error) {
+        if (error.statusCode == 400 &&
+            error.message == 'Unsupported translation key') {
+          // The in-process API currently allowlists only a subset of the labels
+          // used by this page. Keep Settings usable with its supplied fallbacks.
+          continue;
+        }
+        rethrow;
+      }
+    }
+    return labels;
   }
 
   void _hydrate(Map<String, dynamic> settings) {
@@ -1293,7 +1317,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
         (_settings['languageOptions'] as List<dynamic>? ?? const [])
             .whereType<Map>()
             .map((value) => Map<String, dynamic>.from(value))
-            .toList(growable: false);
+            .toList();
     final currentLanguage = _settings['languageLocale'] as String? ?? '';
     if (!languageOptions.any(
       (language) => language['tag'] == currentLanguage,
@@ -2120,7 +2144,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     setState(() => _saving = true);
     try {
       final saved = await widget.api.updateSettings(_settingsPayload());
-      final labels = await widget.api.translations(_translationKeys);
+      final labels = await _loadTranslationLabels();
       if (!mounted) return saved;
       setState(() {
         _settings = saved;
@@ -2149,7 +2173,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   Future<void> _restoreSettings() async {
     try {
       final settings = await widget.api.settings();
-      final labels = await widget.api.translations(_translationKeys);
+      final labels = await _loadTranslationLabels();
       if (!mounted) return;
       setState(() {
         _hydrate(settings);

@@ -4,6 +4,28 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:shelf/shelf.dart';
+
+import '../backend/sqlite_desktop_api_account_store.dart';
+import '../backend/sqlite_desktop_api_catalog_store.dart';
+import '../backend/desktop_xtreme_uncached_category_service.dart';
+import '../backend/sqlite_desktop_api_settings_store.dart';
+import '../backend/sqlite_desktop_publication_store.dart';
+import '../backend/desktop_server_control_service.dart';
+import '../backend/desktop_remote_sync_runtime_service.dart';
+import '../backend/desktop_epg_runtime_service.dart';
+import '../backend/sqlite_bookmark_category_store.dart';
+import '../backend/desktop_api_gateway_http.dart';
+import '../backend/sqlite_recent_bookmark_store.dart';
+import '../backend/sqlite_desktop_bookmark_store.dart';
+import '../backend/desktop_filter_lock_shelf_handler.dart';
+import '../backend/desktop_api_cache_clear_shelf_handler.dart';
+import '../backend/desktop_backup_shelf_handler.dart';
+import '../backend/desktop_api_account_import_shelf_handler.dart';
+import '../backend/desktop_player_runtime_service.dart';
+import '../backend/desktop_api_mac_verification_shelf_handler.dart';
+import '../backend/desktop_cache_reload_shelf_handler.dart';
+import '../backend/desktop_api_diagnostics_shelf_handler.dart';
 
 class UiptvApiException implements Exception {
   UiptvApiException(this.statusCode, this.message);
@@ -345,19 +367,84 @@ class UiptvApiClient {
     required String baseUrl,
     required this.bearerToken,
     http.Client? httpClient,
+    this.inProcessHandler,
+    this.accountStore,
+    this.settingsStore,
+    this.catalogStore,
+    this.uncachedCategoryLoader,
+    this.publicationStore,
+    this.serverControl,
+    this.setLanAccess,
+    this.remoteSyncService,
+    this.epgService,
+    this.bookmarkCategoryStore,
+    this.recentBookmarkStore,
+    this.bookmarkStore,
+    this.filterLockHandler,
+    this.cacheClearHandler,
+    this.backupHandler,
+    this.accountImportHandler,
+    this.watchingNowHandler,
+    this.playerService,
+    this.macVerificationHandler,
+    this.cacheReloadHandler,
+    this.diagnosticsHandler,
+    this.apiGatewayHandler,
   }) : _baseUrl = baseUrl.replaceFirst(RegExp(r'/$'), ''),
        _httpClient = httpClient ?? http.Client();
 
   final String _baseUrl;
   final String bearerToken;
   final http.Client _httpClient;
+  final Handler? inProcessHandler;
+  final SqliteDesktopApiAccountStore? accountStore;
+  final SqliteDesktopApiSettingsStore? settingsStore;
+  final SqliteDesktopApiCatalogStore? catalogStore;
+  final DesktopXtremeUncachedCategoryService? uncachedCategoryLoader;
+  final SqliteDesktopPublicationStore? publicationStore;
+  final DesktopServerControlService? serverControl;
+  final Future<String?> Function(bool enabled)? setLanAccess;
+  final DesktopRemoteSyncRuntimeService? remoteSyncService;
+  final DesktopEpgRuntimeService? epgService;
+  final SqliteBookmarkCategoryStore? bookmarkCategoryStore;
+  final SqliteRecentBookmarkStore? recentBookmarkStore;
+  final SqliteDesktopBookmarkStore? bookmarkStore;
+  final DesktopFilterLockShelfHandler? filterLockHandler;
+  final DesktopApiCacheClearShelfHandler? cacheClearHandler;
+  final DesktopBackupShelfHandler? backupHandler;
+  final DesktopApiAccountImportShelfHandler? accountImportHandler;
+  final Handler? watchingNowHandler;
+  final DesktopPlayerRuntimeService? playerService;
+  final DesktopApiMacVerificationShelfHandler? macVerificationHandler;
+  final DesktopCacheReloadShelfHandler? cacheReloadHandler;
+  final DesktopApiDiagnosticsShelfHandler? diagnosticsHandler;
+  final DesktopApiV1GatewayHttpHandler? apiGatewayHandler;
+
+  void close() => _httpClient.close();
 
   Future<Map<String, dynamic>> health() async {
+    final gateway = apiGatewayHandler;
+    if (gateway != null) {
+      final result = gateway.handle(
+        method: 'GET',
+        requestTarget: '/api/v1/health',
+      );
+      if (result.statusCode < 200 || result.statusCode >= 300) {
+        final decoded = jsonDecode(result.body);
+        final message = decoded is Map
+            ? '${decoded['error'] ?? 'Request failed'}'
+            : 'Request failed';
+        throw UiptvApiException(result.statusCode, message);
+      }
+      return Map<String, dynamic>.from(jsonDecode(result.body) as Map);
+    }
     final json = await _get('/api/v1/health');
     return Map<String, dynamic>.from(json as Map);
   }
 
   Future<Map<String, dynamic>> settings() async {
+    final store = settingsStore;
+    if (store != null) return Map<String, dynamic>.from(store.read());
     final json = await _get('/api/v1/settings');
     return Map<String, dynamic>.from(json as Map);
   }
@@ -365,16 +452,35 @@ class UiptvApiClient {
   Future<Map<String, dynamic>> updateSettings(
     Map<String, dynamic> updates,
   ) async {
+    final store = settingsStore;
+    if (store != null) {
+      final status = store.save(updates);
+      if (status != 200) {
+        throw UiptvApiException(status, 'Invalid settings request');
+      }
+      return Map<String, dynamic>.from(store.read(restartRequired: true));
+    }
     final json = await _request('PUT', '/api/v1/settings', body: updates);
     return Map<String, dynamic>.from(json as Map);
   }
 
   Future<Map<String, dynamic>> internalServerStatus() async {
+    final control = serverControl;
+    if (control != null) return Map<String, dynamic>.from(control.status());
     final json = await _get('/api/v1/settings/server');
     return Map<String, dynamic>.from(json as Map);
   }
 
   Future<Map<String, dynamic>> setInternalServerRunning(bool running) async {
+    final control = serverControl;
+    if (control != null) {
+      if (running) {
+        await control.start();
+      } else {
+        await control.stop();
+      }
+      return Map<String, dynamic>.from(control.status());
+    }
     final json = await _request(
       'POST',
       '/api/v1/settings/server',
@@ -383,7 +489,27 @@ class UiptvApiClient {
     return Map<String, dynamic>.from(json as Map);
   }
 
+  Future<Map<String, dynamic>> setLanAccessEnabled(bool enabled) async {
+    final update = setLanAccess;
+    if (update != null) {
+      final key = await update(enabled);
+      return {
+        'enabled': enabled,
+        ...?(key == null ? null : {'accessKey': key}),
+      };
+    }
+    final result = await _request(
+      'POST',
+      '/api/v1/settings/lan',
+      body: {'action': enabled ? 'enable' : 'disable'},
+    ) as Map;
+    return Map<String, dynamic>.from(result);
+  }
+
   Future<Map<String, dynamic>> filterLockStatus() async {
+    if (filterLockHandler != null) {
+      return _filterLockDirect('GET', '/api/v1/filter-lock');
+    }
     final json = await _get('/api/v1/filter-lock');
     return Map<String, dynamic>.from(json as Map);
   }
@@ -393,6 +519,13 @@ class UiptvApiClient {
     String? currentPassword,
     String? newPassword,
   }) async {
+    if (filterLockHandler != null) {
+      return _filterLockDirect(
+        'POST',
+        '/api/v1/filter-lock',
+        _filterLockActionBody(action, currentPassword, newPassword),
+      );
+    }
     final json = await _request(
       'POST',
       '/api/v1/filter-lock',
@@ -402,6 +535,9 @@ class UiptvApiClient {
   }
 
   Future<Map<String, dynamic>> filterLockFilters() async {
+    if (filterLockHandler != null) {
+      return _filterLockDirect('GET', '/api/v1/filter-lock/filters');
+    }
     final json = await _get('/api/v1/filter-lock/filters');
     return Map<String, dynamic>.from(json as Map);
   }
@@ -411,6 +547,13 @@ class UiptvApiClient {
     required String channels,
     required bool restrictionsActive,
   }) async {
+    if (filterLockHandler != null) {
+      return _filterLockDirect('PUT', '/api/v1/filter-lock/filters', {
+        'filterCategoriesList': categories,
+        'filterChannelsList': channels,
+        'restrictionsActive': restrictionsActive,
+      });
+    }
     final json = await _request(
       'PUT',
       '/api/v1/filter-lock/filters',
@@ -423,10 +566,39 @@ class UiptvApiClient {
     return Map<String, dynamic>.from(json as Map);
   }
 
+  Future<Map<String, dynamic>> _filterLockDirect(
+    String method,
+    String path, [
+    Map<String, Object?>? body,
+  ]) async {
+    final handler = filterLockHandler!;
+    final response = await handler.call(
+      Request(
+        method,
+        Uri.parse('http://localhost$path'),
+        body: body == null ? null : jsonEncode(body),
+        headers: const {'content-type': 'application/json'},
+      ),
+    );
+    final text = await response.readAsString();
+    final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map ? '${decoded['error'] ?? text}' : text;
+      throw UiptvApiException(response.statusCode, message);
+    }
+    return Map<String, dynamic>.from(decoded as Map);
+  }
+
   Future<Map<String, dynamic>> startCacheReload({
     required List<String> accountIds,
     String failurePolicy = 'ask',
   }) async {
+    if (cacheReloadHandler != null) {
+      return _cacheReloadDirect('POST', '/api/v1/cache-reloads', {
+        'accountIds': accountIds,
+        'failurePolicy': failurePolicy,
+      });
+    }
     final json = await _request(
       'POST',
       '/api/v1/cache-reloads',
@@ -436,6 +608,19 @@ class UiptvApiClient {
   }
 
   Future<List<UiptvAccountSummary>> cacheReloadAccounts() async {
+    if (cacheReloadHandler != null) {
+      final result = await _cacheReloadDirect(
+        'GET',
+        '/api/v1/cache-reloads/accounts',
+      );
+      return (result['accounts'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map(
+            (item) =>
+                UiptvAccountSummary.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList(growable: false);
+    }
     final list = await _get('/api/v1/cache-reloads/accounts') as List<dynamic>;
     return list
         .whereType<Map>()
@@ -447,6 +632,12 @@ class UiptvApiClient {
   }
 
   Future<Map<String, dynamic>> cacheReloadJob(String jobId) async {
+    if (cacheReloadHandler != null) {
+      return _cacheReloadDirect(
+        'GET',
+        '/api/v1/cache-reloads/${Uri.encodeComponent(jobId)}',
+      );
+    }
     final json = await _get(
       '/api/v1/cache-reloads/${Uri.encodeComponent(jobId)}',
     );
@@ -454,6 +645,12 @@ class UiptvApiClient {
   }
 
   Future<Map<String, dynamic>> stopCacheReload(String jobId) async {
+    if (cacheReloadHandler != null) {
+      return _cacheReloadDirect(
+        'POST',
+        '/api/v1/cache-reloads/${Uri.encodeComponent(jobId)}/stop',
+      );
+    }
     final json = await _request(
       'POST',
       '/api/v1/cache-reloads/${Uri.encodeComponent(jobId)}/stop',
@@ -465,12 +662,44 @@ class UiptvApiClient {
     required String jobId,
     required String decision,
   }) async {
+    if (cacheReloadHandler != null) {
+      return _cacheReloadDirect(
+        'POST',
+        '/api/v1/cache-reloads/${Uri.encodeComponent(jobId)}/decision',
+        {'decision': decision},
+      );
+    }
     final json = await _request(
       'POST',
       '/api/v1/cache-reloads/${Uri.encodeComponent(jobId)}/decision',
       body: {'decision': decision},
     );
     return Map<String, dynamic>.from(json as Map);
+  }
+
+  Future<Map<String, dynamic>> _cacheReloadDirect(
+    String method,
+    String path, [
+    Map<String, Object?>? body,
+  ]) async {
+    final response = await cacheReloadHandler!.call(
+      Request(
+        method,
+        Uri.parse('http://localhost$path'),
+        body: body == null ? null : jsonEncode(body),
+        headers: const {'content-type': 'application/json'},
+      ),
+    );
+    final text = await response.readAsString();
+    final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map ? '${decoded['error'] ?? text}' : text;
+      throw UiptvApiException(response.statusCode, message);
+    }
+    if (path.endsWith('/accounts')) {
+      return {'accounts': decoded};
+    }
+    return Map<String, dynamic>.from(decoded as Map);
   }
 
   Map<String, dynamic> _filterLockActionBody(
@@ -485,6 +714,11 @@ class UiptvApiClient {
   }
 
   Future<Map<String, dynamic>> about() async {
+    if (diagnosticsHandler != null) {
+      return Map<String, dynamic>.from(
+        await _diagnosticsDirect('GET', '/api/v1/about') as Map,
+      );
+    }
     final json = await _get('/api/v1/about');
     return Map<String, dynamic>.from(json as Map);
   }
@@ -572,6 +806,22 @@ class UiptvApiClient {
           .toList(growable: false);
 
   Future<Uint8List> createBackupArchive() async {
+    if (backupHandler != null) {
+      final response = await backupHandler!.call(
+        Request('GET', Uri.parse('http://localhost/api/v1/backups/current')),
+      );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final body = await response.readAsString();
+        final decoded = body.isEmpty ? null : jsonDecode(body);
+        final message = decoded is Map ? '${decoded['error'] ?? body}' : body;
+        throw UiptvApiException(response.statusCode, message);
+      }
+      final chunks = await response.read().fold<List<int>>(
+        <int>[],
+        (bytes, chunk) => bytes..addAll(chunk),
+      );
+      return Uint8List.fromList(chunks);
+    }
     try {
       final response = await _httpClient
           .get(_requestUri('/api/v1/backups/current'), headers: _headers)
@@ -590,6 +840,23 @@ class UiptvApiClient {
   }
 
   Future<Map<String, dynamic>> restoreBackupArchive(Uint8List archive) async {
+    if (backupHandler != null) {
+      final response = await backupHandler!.call(
+        Request(
+          'POST',
+          Uri.parse('http://localhost/api/v1/backups/current'),
+          body: archive,
+          headers: const {'content-type': 'application/zip'},
+        ),
+      );
+      final body = await response.readAsString();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? '${decoded['error'] ?? body}' : body;
+        throw UiptvApiException(response.statusCode, message);
+      }
+      return Map<String, dynamic>.from(decoded as Map);
+    }
     try {
       final request =
           http.Request('POST', _requestUri('/api/v1/backups/current'))
@@ -615,24 +882,62 @@ class UiptvApiClient {
   }
 
   Future<List<String>> logs({bool web = false}) async {
-    final response = await _get(
-      '/api/v1/logs',
-      queryParameters: {if (web) 'source': 'web'},
-    ) as Map;
+    final response = diagnosticsHandler == null
+        ? await _get(
+            '/api/v1/logs',
+            queryParameters: {if (web) 'source': 'web'},
+          ) as Map
+        : await _diagnosticsDirect(
+            'GET',
+            '/api/v1/logs',
+            queryParameters: {if (web) 'source': 'web'},
+          ) as Map;
     return (response['lines'] as List<dynamic>? ?? const [])
         .whereType<String>()
         .toList(growable: false);
   }
 
   Future<void> clearLogs({bool web = false}) async {
-    await _request(
+    if (diagnosticsHandler == null) {
+      await _request(
+        'DELETE',
+        '/api/v1/logs',
+        queryParameters: {if (web) 'source': 'web'},
+      );
+      return;
+    }
+    await _diagnosticsDirect(
       'DELETE',
       '/api/v1/logs',
       queryParameters: {if (web) 'source': 'web'},
     );
   }
 
+  Future<dynamic> _diagnosticsDirect(
+    String method,
+    String path, {
+    Map<String, String>? queryParameters,
+  }) async {
+    final response = await diagnosticsHandler!.call(
+      Request(method, Uri.https('localhost', path, queryParameters)),
+    );
+    final text = await response.readAsString();
+    final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map ? '${decoded['error'] ?? text}' : text;
+      throw UiptvApiException(response.statusCode, message);
+    }
+    return decoded;
+  }
+
   Future<List<UiptvAccountSummary>> accounts() async {
+    final store = accountStore;
+    if (store != null) {
+      return store
+          .summaries()
+          .map((item) => UiptvAccountSummary.fromJson(item))
+          .toList(growable: false);
+    }
     final list = await _get('/api/v1/accounts') as List<dynamic>;
     return list
         .whereType<Map>()
@@ -644,6 +949,12 @@ class UiptvApiClient {
   }
 
   Future<Map<String, dynamic>> accountDetails(String accountId) async {
+    final store = accountStore;
+    if (store != null) {
+      final details = store.details(accountId);
+      if (details == null) throw UiptvApiException(404, 'Account not found');
+      return Map<String, dynamic>.from(details);
+    }
     final json = await _get(
       '/api/v1/accounts/${Uri.encodeComponent(accountId)}',
     );
@@ -654,6 +965,19 @@ class UiptvApiClient {
     String accountId,
     Map<String, dynamic> account,
   ) async {
+    final store = accountStore;
+    if (store != null) {
+      try {
+        final details = store.update(accountId, account);
+        if (details == null) throw UiptvApiException(404, 'Account not found');
+        return Map<String, dynamic>.from(details);
+      } on ArgumentError catch (error) {
+        throw UiptvApiException(
+          400,
+          error.message?.toString() ?? 'Invalid account',
+        );
+      }
+    }
     final json = await _request(
       'PUT',
       '/api/v1/accounts/${Uri.encodeComponent(accountId)}',
@@ -665,11 +989,34 @@ class UiptvApiClient {
   Future<Map<String, dynamic>> createAccount(
     Map<String, dynamic> account,
   ) async {
+    final store = accountStore;
+    if (store != null) {
+      try {
+        final id = store.create(account);
+        final details = store.details(id);
+        if (details == null) {
+          throw UiptvApiException(422, 'Unable to create account');
+        }
+        return Map<String, dynamic>.from(details);
+      } on ArgumentError catch (error) {
+        throw UiptvApiException(
+          400,
+          error.message?.toString() ?? 'Invalid account',
+        );
+      }
+    }
     final json = await _request('POST', '/api/v1/accounts', body: account);
     return Map<String, dynamic>.from(json as Map);
   }
 
   Future<void> deleteAccount(String accountId) async {
+    final store = accountStore;
+    if (store != null) {
+      if (!store.delete(accountId)) {
+        throw UiptvApiException(404, 'Account not found');
+      }
+      return;
+    }
     await _request(
       'DELETE',
       '/api/v1/accounts/${Uri.encodeComponent(accountId)}',
@@ -680,6 +1027,27 @@ class UiptvApiClient {
     required String accountId,
     required String macAddress,
   }) async {
+    if (macVerificationHandler != null) {
+      final response = await macVerificationHandler!.call(
+        Request(
+          'POST',
+          Uri.https(
+            'localhost',
+            '/api/v1/accounts/${Uri.encodeComponent(accountId)}/verify-mac',
+          ),
+          body: jsonEncode({'macAddress': macAddress}),
+          headers: const {'content-type': 'application/json'},
+        ),
+        accountId,
+      );
+      final text = await response.readAsString();
+      final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? '${decoded['error'] ?? text}' : text;
+        throw UiptvApiException(response.statusCode, message);
+      }
+      return Map<String, dynamic>.from(decoded as Map);
+    }
     final json = await _request(
       'POST',
       '/api/v1/accounts/${Uri.encodeComponent(accountId)}/verify-mac',
@@ -693,6 +1061,25 @@ class UiptvApiClient {
     required String mode,
     required List<String> categoryIds,
   }) async {
+    final store = catalogStore;
+    if (store != null) {
+      try {
+        final result = store.removeCachedCategories(
+          accountId: accountId,
+          mode: mode,
+          categoryIds: categoryIds,
+        );
+        if (result == null) {
+          throw UiptvApiException(404, 'Account not found');
+        }
+        return Map<String, dynamic>.from(result);
+      } on ArgumentError catch (error) {
+        throw UiptvApiException(
+          400,
+          error.message?.toString() ?? 'Invalid category removal request',
+        );
+      }
+    }
     final json = await _request(
       'POST',
       '/api/v1/categories/remove',
@@ -706,6 +1093,44 @@ class UiptvApiClient {
     String mode = 'itv',
     String search = '',
   }) async {
+    final store = catalogStore;
+    if (store != null) {
+      try {
+        final cached = store.categories(
+          accountId: accountId,
+          mode: mode,
+          search: search,
+        );
+        if (cached != null) {
+          return cached
+              .map(
+                (item) => UiptvCategorySummary.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false);
+        }
+        final loader = uncachedCategoryLoader;
+        if (loader != null) {
+          final fetched = await loader.loadApi(
+            accountId: accountId,
+            mode: mode,
+            search: search,
+          );
+          if (fetched != null) {
+            return fetched
+                .map(
+                  (item) => UiptvCategorySummary.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList(growable: false);
+          }
+        }
+      } on ArgumentError catch (error) {
+        throw UiptvApiException(400, error.message.toString());
+      }
+    }
     final list = await _get(
       '/api/v1/categories',
       queryParameters: {
@@ -728,8 +1153,63 @@ class UiptvApiClient {
     required String categoryDbId,
     String mode = 'itv',
     int page = 1,
+    int pageSize = 100,
     int apiOffset = 0,
   }) async {
+    final store = catalogStore;
+    if (store != null) {
+      try {
+        final cached = store.cachedLiveChannels(
+          accountId: accountId,
+          categoryDatabaseId: categoryDbId,
+          mode: mode,
+          page: page,
+          pageSize: pageSize,
+        );
+        if (cached != null) {
+          final items = (cached['items']! as List)
+              .whereType<Map>()
+              .map(
+                (item) => UiptvChannelSummary.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false);
+          return UiptvChannelPage(
+            items: items,
+            nextPage: cached['nextPage']! as int,
+            hasMore: cached['hasMore']! as bool,
+            apiOffset: cached['apiOffset']! as int,
+          );
+        }
+        final fetched = await uncachedCategoryLoader?.loadApiChannels(
+          accountId: accountId,
+          categoryId: categoryDbId,
+          mode: mode,
+          page: page,
+          pageSize: pageSize,
+          apiOffset: apiOffset,
+        );
+        if (fetched != null) {
+          final items = (fetched['items']! as List)
+              .whereType<Map>()
+              .map(
+                (item) => UiptvChannelSummary.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false);
+          return UiptvChannelPage(
+            items: items,
+            nextPage: fetched['nextPage']! as int,
+            hasMore: fetched['hasMore']! as bool,
+            apiOffset: fetched['apiOffset']! as int,
+          );
+        }
+      } on ArgumentError catch (error) {
+        throw UiptvApiException(400, error.message.toString());
+      }
+    }
     final response = await _get(
       '/api/v1/channels',
       queryParameters: {
@@ -737,7 +1217,7 @@ class UiptvApiClient {
         'categoryId': categoryDbId,
         'mode': mode,
         'page': '$page',
-        'pageSize': '100',
+        'pageSize': '$pageSize',
         'apiOffset': '$apiOffset',
       },
     ) as Map;
@@ -762,16 +1242,16 @@ class UiptvApiClient {
     required String channelDbId,
     String mode = 'itv',
   }) async {
-    final result = await _get(
-      '/api/v1/player',
-      queryParameters: {
-        'mode': mode,
-        'accountId': accountId,
-        'categoryId': categoryDbId,
-        'channelId': channelDbId,
-        'output': 'native',
-      },
-    );
+    final query = {
+      'mode': mode,
+      'accountId': accountId,
+      'categoryId': categoryDbId,
+      'channelId': channelDbId,
+      'output': 'native',
+    };
+    final result = playerService == null
+        ? await _get('/api/v1/player', queryParameters: query)
+        : await _playerDirect(query);
     return Map<String, dynamic>.from(result as Map);
   }
 
@@ -781,6 +1261,18 @@ class UiptvApiClient {
     String? channelId,
     String? bookmarkId,
   }) async {
+    final epg = epgService;
+    if (epg != null) {
+      final response = await epg.playerResponse(
+        accountId: accountId,
+        categoryId: categoryId,
+        channelId: channelId,
+        bookmarkId: bookmarkId,
+      );
+      return Map<String, dynamic>.from(
+        jsonDecode(await response.readAsString()) as Map,
+      );
+    }
     final queryParameters = <String, String>{};
     void addIfPresent(String key, String? value) {
       if (value != null) queryParameters[key] = value;
@@ -798,6 +1290,16 @@ class UiptvApiClient {
   }
 
   Future<List<UiptvBookmarkCategory>> bookmarkCategories() async {
+    final localStore = bookmarkCategoryStore;
+    if (localStore != null) {
+      return localStore
+          .list()
+          .map(
+            (item) =>
+                UiptvBookmarkCategory.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList(growable: false);
+    }
     final list = await _get('/api/v1/bookmark-categories') as List<dynamic>;
     return list
         .whereType<Map>()
@@ -809,20 +1311,50 @@ class UiptvApiClient {
   }
 
   Future<Map<String, String>> translations(Iterable<String> keys) async {
-    final response = await _get(
-      '/api/v1/translations',
-      queryParameters: {'keys': keys.join(',')},
-    ) as Map;
+    final result = const DesktopApiV1GatewayHttpHandler().handle(
+      method: 'GET',
+      requestTarget: Uri(
+        path: '/api/v1/translations',
+        queryParameters: {'keys': keys.join(',')},
+      ).toString(),
+    );
+    final decoded = jsonDecode(result.body);
+    if (result.statusCode < 200 || result.statusCode >= 300) {
+      final message = decoded is Map
+          ? decoded['error']?.toString() ?? 'Request failed'
+          : 'Request failed';
+      throw UiptvApiException(result.statusCode, message);
+    }
+    final response = decoded as Map;
     return response.map(
       (key, value) => MapEntry(key.toString(), value?.toString() ?? ''),
     );
   }
 
   Future<void> addBookmarkCategory(String name) async {
+    final localStore = bookmarkCategoryStore;
+    if (localStore != null) {
+      final normalized = name.trim();
+      if (normalized.isEmpty) {
+        throw UiptvApiException(400, 'name is required');
+      }
+      localStore.add(normalized);
+      return;
+    }
     await _request('POST', '/api/v1/bookmark-categories', body: {'name': name});
   }
 
   Future<void> deleteBookmarkCategory(String categoryId) async {
+    final localStore = bookmarkCategoryStore;
+    if (localStore != null) {
+      if (categoryId.trim().isEmpty) {
+        throw UiptvApiException(400, 'categoryId is required');
+      }
+      if (!localStore.remove(categoryId)) {
+        throw UiptvApiException(404, 'Bookmark category not found');
+      }
+      return;
+    }
     await _request(
       'DELETE',
       '/api/v1/bookmark-categories',
@@ -837,17 +1369,35 @@ class UiptvApiClient {
     bool convertM3uToXtreme = true,
     bool startVerificationAfterParsing = true,
   }) async {
-    final response = await _request(
-      'POST',
-      '/api/v1/accounts/import',
-      body: {
-        'sourceType': sourceType,
-        'data': data,
-        'groupAccounts': groupAccounts,
-        'convertM3uToXtreme': convertM3uToXtreme,
-        'startVerificationAfterParsing': startVerificationAfterParsing,
-      },
-    ) as Map;
+    final body = <String, Object?>{
+      'sourceType': sourceType,
+      'data': data,
+      'groupAccounts': groupAccounts,
+      'convertM3uToXtreme': convertM3uToXtreme,
+      'startVerificationAfterParsing': startVerificationAfterParsing,
+    };
+    final importHandler = accountImportHandler;
+    final Map response;
+    if (importHandler != null) {
+      final result = await importHandler.call(
+        Request(
+          'POST',
+          Uri.parse('http://localhost/api/v1/accounts/import'),
+          body: jsonEncode(body),
+          headers: const {'content-type': 'application/json'},
+        ),
+      );
+      final raw = await result.readAsString();
+      final decoded = raw.isEmpty ? <String, Object?>{} : jsonDecode(raw);
+      if (result.statusCode < 200 || result.statusCode >= 300) {
+        final message = decoded is Map ? '${decoded['error'] ?? raw}' : raw;
+        throw UiptvApiException(result.statusCode, message);
+      }
+      response = decoded as Map;
+    } else {
+      response =
+          await _request('POST', '/api/v1/accounts/import', body: body) as Map;
+    }
     final items = response['items'] as List<dynamic>? ?? const [];
     final accounts = items
         .whereType<Map>()
@@ -871,6 +1421,20 @@ class UiptvApiClient {
     int limit = 100,
     String? categoryId,
   }) async {
+    final localStore = bookmarkStore;
+    if (localStore != null) {
+      if (offset < 0 || limit < 1 || limit > 200) {
+        throw UiptvApiException(
+          400,
+          'offset must be non-negative and limit must be 1-200',
+        );
+      }
+      return localStore
+          .page(offset: offset, limit: limit, categoryId: categoryId)
+          .take(limit)
+          .map(UiptvBookmarkSummary.fromJson)
+          .toList(growable: false);
+    }
     final response = await _get(
       '/api/v1/bookmarks',
       queryParameters: {
@@ -900,6 +1464,33 @@ class UiptvApiClient {
         'pageSize',
         'must be between 1 and 200',
       );
+    }
+    final localStore = bookmarkStore;
+    if (localStore != null) {
+      final result = <UiptvBookmarkSummary>[];
+      var offset = 0;
+      while (true) {
+        final page = localStore.page(
+          offset: offset,
+          limit: pageSize,
+          categoryId: categoryId,
+        );
+        final hasMore = page.length > pageSize;
+        final items = page
+            .take(pageSize)
+            .map(UiptvBookmarkSummary.fromJson)
+            .toList(growable: false);
+        result.addAll(items);
+        if (!hasMore) break;
+        if (items.isEmpty || offset + items.length <= offset) {
+          throw UiptvApiException(
+            502,
+            'The favourites response did not advance pagination',
+          );
+        }
+        offset += items.length;
+      }
+      return result;
     }
     final result = <UiptvBookmarkSummary>[];
     var offset = 0;
@@ -936,6 +1527,10 @@ class UiptvApiClient {
   }
 
   Future<List<UiptvBookmarkSummary>> recentBookmarks() async {
+    final localStore = recentBookmarkStore;
+    if (localStore != null) {
+      return localStore.list().map(UiptvBookmarkSummary.fromJson).toList();
+    }
     final response = await _get('/api/v1/bookmarks/recent') as Map;
     final items = response['items'] as List<dynamic>? ?? const [];
     return items
@@ -948,10 +1543,22 @@ class UiptvApiClient {
   }
 
   Future<void> clearRecentBookmarks() async {
+    final localStore = recentBookmarkStore;
+    if (localStore != null) {
+      localStore.clear();
+      return;
+    }
     await _request('DELETE', '/api/v1/bookmarks/recent');
   }
 
   Future<void> removeRecentBookmark(String bookmarkDbId) async {
+    final localStore = recentBookmarkStore;
+    if (localStore != null) {
+      if (!localStore.remove(bookmarkDbId)) {
+        throw UiptvApiException(404, 'Recent item not found');
+      }
+      return;
+    }
     await _request(
       'DELETE',
       '/api/v1/bookmarks/recent',
@@ -963,6 +1570,13 @@ class UiptvApiClient {
     required String bookmarkDbId,
     required String categoryId,
   }) async {
+    final localStore = bookmarkStore;
+    if (localStore != null) {
+      if (!localStore.moveToCategory(bookmarkDbId, categoryId)) {
+        throw UiptvApiException(404, 'Bookmark or category not found');
+      }
+      return;
+    }
     await _request(
       'PATCH',
       '/api/v1/bookmarks',
@@ -981,6 +1595,13 @@ class UiptvApiClient {
   }
 
   Future<void> deleteBookmark(String bookmarkDbId) async {
+    final localStore = bookmarkStore;
+    if (localStore != null) {
+      if (!localStore.delete(bookmarkDbId)) {
+        throw UiptvApiException(404, 'Favourite not found');
+      }
+      return;
+    }
     await _request(
       'DELETE',
       '/api/v1/bookmarks',
@@ -994,6 +1615,22 @@ class UiptvApiClient {
     required String channelDbId,
     String? bookmarkCategoryId,
   }) async {
+    final localStore = bookmarkStore;
+    if (localStore != null) {
+      final saved = localStore.addCachedLiveChannel(
+        accountId: accountDbId,
+        categoryDbId: categoryDbId,
+        channelDbId: channelDbId,
+        bookmarkCategoryId: bookmarkCategoryId ?? '',
+      );
+      if (saved == null) {
+        throw UiptvApiException(
+          404,
+          'Cached live channel not found for this account and category',
+        );
+      }
+      return '${saved['bookmarkId'] ?? ''}';
+    }
     final response = await _request(
       'POST',
       '/api/v1/bookmarks',
@@ -1013,14 +1650,19 @@ class UiptvApiClient {
     int offset = 0,
     String search = '',
   }) async {
-    final response = await _get(
-      '/api/v1/watching-now',
-      queryParameters: {
-        'offset': '$offset',
-        'limit': '100',
-        if (search.isNotEmpty) 'search': search,
-      },
-    ) as Map;
+    final queryParameters = {
+      'offset': '$offset',
+      'limit': '100',
+      if (search.isNotEmpty) 'search': search,
+    };
+    final response = watchingNowHandler == null
+        ? await _get('/api/v1/watching-now', queryParameters: queryParameters)
+              as Map
+        : await _watchingNowDirect(
+            'GET',
+            '/api/v1/watching-now',
+            queryParameters: queryParameters,
+          );
     final entries = <UiptvWatchingNowEntry>[];
     for (final item in (response['series'] as List<dynamic>? ?? const [])) {
       if (item is Map) {
@@ -1078,27 +1720,68 @@ class UiptvApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> remoteSyncStatus({
-    bool incoming = false,
-  }) async => Map<String, dynamic>.from(
-    await _get(
-      '/api/v1/remote-sync',
-      queryParameters: {if (incoming) 'view': 'incoming'},
-    ) as Map,
-  );
+  Future<Map<String, dynamic>> remoteSyncStatus({bool incoming = false}) async {
+    final service = remoteSyncService;
+    if (service != null) {
+      return Map<String, dynamic>.from(service.status(showIncoming: incoming));
+    }
+    return Map<String, dynamic>.from(
+      await _get(
+        '/api/v1/remote-sync',
+        queryParameters: {if (incoming) 'view': 'incoming'},
+      ) as Map,
+    );
+  }
 
   Future<Map<String, dynamic>> remoteSyncAction(
     Map<String, dynamic> action,
-  ) async => Map<String, dynamic>.from(
-    await _request('POST', '/api/v1/remote-sync', body: action) as Map,
-  );
+  ) async {
+    final service = remoteSyncService;
+    if (service != null) {
+      return Map<String, dynamic>.from(await service.performAction(action));
+    }
+    return Map<String, dynamic>.from(
+      await _request('POST', '/api/v1/remote-sync', body: action) as Map,
+    );
+  }
 
-  Future<Map<String, dynamic>> publication() async =>
-      Map<String, dynamic>.from(await _get('/api/v1/publication') as Map);
+  Future<Map<String, dynamic>> trustRemoteSyncCertificate({
+    required String host,
+    required int port,
+    required String fingerprint,
+  }) => remoteSyncAction({
+    'action': 'trust-certificate',
+    'host': host,
+    'port': port,
+    'fingerprint': fingerprint,
+  });
+
+  Future<Map<String, dynamic>> removeRemoteSyncCertificatePin({
+    required String host,
+    required int port,
+  }) => remoteSyncAction({
+    'action': 'remove-certificate-pin',
+    'host': host,
+    'port': port,
+  });
+
+  Future<Map<String, dynamic>> publication() async {
+    final store = publicationStore;
+    if (store != null) return Map<String, dynamic>.from(store.read());
+    return Map<String, dynamic>.from(await _get('/api/v1/publication') as Map);
+  }
 
   Future<List<Map<String, dynamic>>> publicationPlaylist(
     String accountId,
   ) async {
+    final store = publicationStore;
+    if (store != null) {
+      final result = store.playlist(accountId);
+      if (result == null) {
+        throw UiptvApiException(404, 'Publication playlist unavailable');
+      }
+      return result.map(Map<String, dynamic>.from).toList(growable: false);
+    }
     final rows = await _get(
       '/api/v1/publication',
       queryParameters: {'accountId': accountId},
@@ -1107,10 +1790,25 @@ class UiptvApiClient {
   }
 
   Future<void> savePublication(Map<String, dynamic> selection) async {
+    final store = publicationStore;
+    if (store != null) {
+      final status = store.save(Map<String, Object?>.from(selection));
+      if (status != 200) {
+        throw UiptvApiException(400, 'Invalid publication selections');
+      }
+      return;
+    }
     await _request('PUT', '/api/v1/publication', body: selection);
   }
 
   Future<void> clearCache({String? accountId}) async {
+    if (cacheClearHandler != null) {
+      await _cacheClearDirect(
+        '/api/v1/cache',
+        queryParameters: {'accountId': ?accountId},
+      );
+      return;
+    }
     await _request(
       'DELETE',
       '/api/v1/cache',
@@ -1119,7 +1817,37 @@ class UiptvApiClient {
   }
 
   Future<void> clearWatchingNow() async {
+    if (cacheClearHandler != null) {
+      await _cacheClearDirect('/api/v1/watching-now/history');
+      return;
+    }
     await _request('DELETE', '/api/v1/watching-now/history');
+  }
+
+  Future<void> _cacheClearDirect(
+    String path, {
+    Map<String, String?> queryParameters = const {},
+  }) async {
+    final uri = Uri(
+      path: path,
+      queryParameters: {
+        for (final entry in queryParameters.entries)
+          if (entry.value != null) entry.key: entry.value!,
+      },
+    );
+    final response = cacheClearHandler!.call(
+      Request(
+        'DELETE',
+        Uri.parse('http://localhost')
+            .replace(path: uri.path, queryParameters: uri.queryParameters),
+      ),
+    );
+    final text = await response.readAsString();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final decoded = text.isEmpty ? null : jsonDecode(text);
+      final message = decoded is Map ? '${decoded['error'] ?? text}' : text;
+      throw UiptvApiException(response.statusCode, message);
+    }
   }
 
   Future<List<UiptvWatchingNowEpisode>> watchingNowEpisodes(
@@ -1131,15 +1859,22 @@ class UiptvApiClient {
     var offset = 0;
     var hasMore = true;
     while (hasMore) {
-      final response = await _request(
-        reload ? 'POST' : 'GET',
-        '/api/v1/watching-now/episodes',
-        queryParameters: {
-          'playbackId': playbackId,
-          'offset': '$offset',
-          'limit': '200',
-        },
-      ) as Map;
+      final queryParameters = {
+        'playbackId': playbackId,
+        'offset': '$offset',
+        'limit': '200',
+      };
+      final response = watchingNowHandler == null
+          ? await _request(
+              reload ? 'POST' : 'GET',
+              '/api/v1/watching-now/episodes',
+              queryParameters: queryParameters,
+            ) as Map
+          : await _watchingNowDirect(
+              reload ? 'POST' : 'GET',
+              '/api/v1/watching-now/episodes',
+              queryParameters: queryParameters,
+            );
       final items = (response['items'] as List<dynamic>? ?? const [])
           .whereType<Map>()
           .map(
@@ -1165,30 +1900,78 @@ class UiptvApiClient {
   }
 
   Future<Map<String, dynamic>> watchingNowDetails(String playbackId) async {
-    final json = await _get(
-      '/api/v1/watching-now/details',
-      queryParameters: {'playbackId': playbackId},
-    );
+    final json = watchingNowHandler == null
+        ? await _get(
+            '/api/v1/watching-now/details',
+            queryParameters: {'playbackId': playbackId},
+          )
+        : await _watchingNowDirect(
+            'GET',
+            '/api/v1/watching-now/details',
+            queryParameters: {'playbackId': playbackId},
+          );
     return Map<String, dynamic>.from(json as Map);
   }
 
   Future<void> removeWatchingNow(String playbackId) async {
-    await _request(
-      'DELETE',
-      '/api/v1/watching-now',
-      queryParameters: {'playbackId': playbackId},
-    );
+    if (watchingNowHandler != null) {
+      await _watchingNowDirect(
+        'DELETE',
+        '/api/v1/watching-now',
+        queryParameters: {'playbackId': playbackId},
+      );
+    } else {
+      await _request(
+        'DELETE',
+        '/api/v1/watching-now',
+        queryParameters: {'playbackId': playbackId},
+      );
+    }
   }
 
   Future<void> updateWatchingNowAction({
     required String playbackId,
     required bool save,
   }) async {
-    await _request(
-      'POST',
-      '/api/v1/watching-now/action',
-      body: {'playbackId': playbackId, 'action': save ? 'save' : 'remove'},
+    if (watchingNowHandler != null) {
+      await _watchingNowDirect(
+        'POST',
+        '/api/v1/watching-now/action',
+        body: {'playbackId': playbackId, 'action': save ? 'save' : 'remove'},
+      );
+    } else {
+      await _request(
+        'POST',
+        '/api/v1/watching-now/action',
+        body: {'playbackId': playbackId, 'action': save ? 'save' : 'remove'},
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> _watchingNowDirect(
+    String method,
+    String path, {
+    Map<String, String>? queryParameters,
+    Map<String, Object?>? body,
+  }) async {
+    final uri = Uri.https('localhost', path, queryParameters);
+    final response = await watchingNowHandler!.call(
+      Request(
+        method,
+        uri,
+        body: body == null ? null : jsonEncode(body),
+        headers: body == null
+            ? const {}
+            : const {'content-type': 'application/json'},
+      ),
     );
+    final text = await response.readAsString();
+    final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map ? '${decoded['error'] ?? text}' : text;
+      throw UiptvApiException(response.statusCode, message);
+    }
+    return Map<String, dynamic>.from(decoded as Map);
   }
 
   Future<
@@ -1221,15 +2004,30 @@ class UiptvApiClient {
     String playbackId, {
     required String mode,
   }) async {
-    final result = await _get(
-      '/api/v1/player',
-      queryParameters: {
-        'watchingNowId': playbackId,
-        'mode': mode,
-        'output': 'native',
-      },
-    );
+    final query = {
+      'watchingNowId': playbackId,
+      'mode': mode,
+      'output': 'native',
+    };
+    final result = playerService == null
+        ? await _get('/api/v1/player', queryParameters: query)
+        : await _playerDirect(query);
     return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<Map<String, dynamic>> _playerDirect(
+    Map<String, String> queryParameters,
+  ) async {
+    final response = await playerService!.handle(
+      Request('GET', Uri.https('localhost', '/api/v1/player', queryParameters)),
+    );
+    final text = await response.readAsString();
+    final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map ? '${decoded['error'] ?? text}' : text;
+      throw UiptvApiException(response.statusCode, message);
+    }
+    return Map<String, dynamic>.from(decoded as Map);
   }
 
   Future<dynamic> _get(String path, {Map<String, String>? queryParameters}) =>
@@ -1241,12 +2039,33 @@ class UiptvApiClient {
     Map<String, String>? queryParameters,
     Object? body,
   }) async {
-    final requestUri = _requestUri(path, queryParameters: queryParameters);
     try {
       final headers = {
         ..._headers,
         if (body != null) 'Content-Type': 'application/json',
       };
+      final handler = inProcessHandler;
+      if (handler != null) {
+        final requestUri = Uri.parse('http://localhost$path')
+            .replace(queryParameters: queryParameters);
+        final response = await Future<Response>.sync(
+          () => handler(
+            Request(
+              method,
+              requestUri,
+              body: body == null ? null : jsonEncode(body),
+              headers: headers,
+            ),
+          ),
+        ).timeout(const Duration(seconds: 45));
+        if (response.statusCode == 204) return null;
+        final text = await response.readAsString();
+        return _decodeResponse(
+          http.Response(text, response.statusCode, headers: response.headers),
+        );
+      }
+
+      final requestUri = _requestUri(path, queryParameters: queryParameters);
       final request = switch (method) {
         'DELETE' => _httpClient.delete(requestUri, headers: headers),
         'PUT' => _httpClient.put(
