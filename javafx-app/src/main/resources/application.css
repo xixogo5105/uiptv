@@ -1649,10 +1649,6 @@
     -fx-padding: 14;
 }
 
-.bulk-import-actions {
-    -fx-padding: 0;
-}
-
 .bulk-import-primary-button {
     -fx-background-color: -uiptv-action-bg;
     -fx-border-color: -uiptv-action-bg;
@@ -1668,7 +1664,8 @@
     -fx-border-color: -uiptv-action-hover-bg;
 }
 
-.bulk-import-clear-button {
+.bulk-import-clear-button,
+.bulk-import-close-button {
     -fx-background-radius: 8;
     -fx-border-radius: 8;
     -fx-padding: 12 18 12 18;
@@ -2386,10 +2383,80 @@
     -fx-text-fill: -uiptv-text-primary;
 }
 
-.settings-section-grid {
+.settings-popup-header {
+    -fx-padding: 8 14;
+    -fx-border-color: -uiptv-text-secondary;
+    -fx-border-width: 0 0 0.5 0;
+}
+
+.settings-popup-sidebar {
+    -fx-padding: 7;
+    -fx-border-color: -uiptv-text-secondary;
+    -fx-border-width: 0 0.5 0 0;
+}
+
+.settings-popup-content {
+    -fx-padding: 16 22 28 22;
+}
+
+.settings-popup-nav-item,
+.settings-popup-nav-item:hover,
+.settings-popup-nav-item:focused,
+.settings-popup-nav-item:selected {
+    -fx-alignment: center-left;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-background-radius: 8;
+    -fx-border-width: 0;
+    -fx-padding: 5 8;
+}
+
+.settings-popup-nav-item {
     -fx-background-color: transparent;
-    -fx-border-color: transparent;
-    -fx-padding: 2 2 18 2;
+}
+
+.settings-popup-nav-item:hover,
+.settings-popup-nav-item:focused {
+    -fx-background-color: ladder(-uiptv-app-bg, rgba(255,255,255,0.10) 49%, rgba(0,0,0,0.06) 50%);
+}
+
+.settings-popup-nav-item:selected {
+    -fx-background-color: ladder(-uiptv-app-bg, rgba(255,255,255,0.18) 49%, rgba(0,0,0,0.12) 50%);
+    -fx-font-weight: bold;
+}
+
+.settings-popup-nav-shortcuts {
+    -fx-border-color: rgba(17, 19, 24, 0.22);
+    -fx-border-width: 0 0 0 1;
+    -fx-padding: 0 0 0 4;
+}
+
+.settings-popup-nav-shortcut,
+.settings-popup-nav-shortcut:hover,
+.settings-popup-nav-shortcut:focused,
+.settings-popup-nav-shortcut:selected {
+    -fx-font-size: 0.82em;
+    -fx-font-weight: normal;
+    -fx-text-fill: -uiptv-text-secondary;
+    -fx-padding: 3 7 3 0;
+    -fx-graphic-text-gap: 7;
+}
+
+.settings-popup-nav-shortcut:selected {
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-background-color: transparent;
+}
+
+.settings-popup-nav-marker {
+    -fx-min-width: 6;
+    -fx-max-width: 6;
+    -fx-min-height: 6;
+    -fx-max-height: 6;
+    -fx-background-radius: 3;
+    -fx-translate-x: -7;
+}
+
+.settings-popup-nav-shortcut:selected .settings-popup-nav-marker {
+    -fx-background-color: -uiptv-text-secondary;
 }
 
 .settings-section-card {

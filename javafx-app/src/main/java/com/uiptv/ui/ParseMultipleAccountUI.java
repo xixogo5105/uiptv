@@ -5,8 +5,6 @@ import com.uiptv.util.I18n;
 import com.uiptv.api.Callback;
 import com.uiptv.model.Account;
 import com.uiptv.util.TextParserService;
-import com.uiptv.widget.AppHeaderActions;
-import com.uiptv.widget.AppPageHeader;
 import com.uiptv.widget.PillBar;
 import com.uiptv.widget.SwitchToggle;
 import com.uiptv.widget.UIptvTextArea;
@@ -19,9 +17,10 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import javafx.application.HostServices;
+import javafx.stage.Stage;
 
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import static com.uiptv.util.StringUtils.isBlank;
@@ -62,25 +61,37 @@ public class ParseMultipleAccountUI extends VBox {
     private final Label startVerificationAfterParsingLabel = new Label(I18n.tr("autoStartVerificationAfterParsing"));
     private final Button saveButton = new Button(I18n.tr("parseAndSave"));
     private final Button clearButton = new Button(I18n.tr("autoClear"));
+    private final Button closeButton = new Button(I18n.tr("commonClose"));
     private final VBox contentContainer = new VBox();
-    private final HostServices hostServices;
-    private final Runnable themeToggleHandler;
     private HBox groupAccountsRow;
     private HBox convertM3uToXtremeRow;
     private Callback<Void> onSaveCallback;
+    private Consumer<List<Account>> onReloadRequested;
 
     public ParseMultipleAccountUI() {
-        this(null, null);
-    }
-
-    public ParseMultipleAccountUI(HostServices hostServices, Runnable themeToggleHandler) {
-        this.hostServices = hostServices;
-        this.themeToggleHandler = themeToggleHandler;
         initWidgets();
     }
 
-    public void addCallbackHandler(Callback<Void> onSaveCallback) {
-        this.onSaveCallback = onSaveCallback;
+    public static void showPopup(Stage owner, Runnable onAccountsChanged) {
+        ParseMultipleAccountUI content = new ParseMultipleAccountUI();
+        Stage popup = AccountWorkflowPopup.create(owner, I18n.tr("autoImportBulkAccounts"), content);
+        java.util.concurrent.atomic.AtomicReference<List<Account>> accountsToReload =
+                new java.util.concurrent.atomic.AtomicReference<>(List.of());
+        content.onSaveCallback = ignored -> onAccountsChanged.run();
+        content.onReloadRequested = accounts -> {
+            accountsToReload.set(List.copyOf(accounts));
+            popup.close();
+        };
+        try {
+            popup.showAndWait();
+        } finally {
+            content.onSaveCallback = null;
+            content.onReloadRequested = null;
+            AccountWorkflowPopup.release(popup);
+        }
+        if (!accountsToReload.get().isEmpty()) {
+            ReloadCachePopup.showPopup(owner, accountsToReload.get(), onAccountsChanged, onAccountsChanged);
+        }
     }
 
     private void initWidgets() {
@@ -102,13 +113,20 @@ public class ParseMultipleAccountUI extends VBox {
         scrollPane.setPannable(true);
         scrollPane.getStyleClass().add("transparent-scroll-pane");
         VBox.setVgrow(scrollPane, Priority.ALWAYS);
-        getChildren().setAll(scrollPane);
+        getChildren().setAll(scrollPane, createActionRow());
 
         saveButton.getStyleClass().add("bulk-import-primary-button");
         saveButton.setMinWidth(Region.USE_PREF_SIZE);
         saveButton.setMaxWidth(Region.USE_PREF_SIZE);
         clearButton.getStyleClass().add("bulk-import-clear-button");
         clearButton.setMinWidth(Region.USE_PREF_SIZE);
+        closeButton.getStyleClass().add("bulk-import-close-button");
+        closeButton.setMinWidth(Region.USE_PREF_SIZE);
+        closeButton.setOnAction(event -> {
+            if (getScene() != null && getScene().getWindow() instanceof Stage popup) {
+                popup.close();
+            }
+        });
         multipleSPAccounts.getStyleClass().add("bulk-import-input");
         multipleSPAccounts.setMinHeight(360);
         multipleSPAccounts.setPrefHeight(620);
@@ -130,17 +148,9 @@ public class ParseMultipleAccountUI extends VBox {
         convertM3uToXtremeSwitch.selectedProperty().addListener((_, _, _) ->
                 updateCheckboxesVisibility(parseModePillBar.getSelectedItem()));
 
-        AppPageHeader pageHeader = new AppPageHeader(
-                I18n.tr("autoImportBulkAccounts"),
-                new AppHeaderActions(hostServices, themeToggleHandler, null)
-        );
-        pageHeader.setHeaderTitleVisible(false);
-        pageHeader.setNavigationSelectionEnabled(false);
-
         VBox modeCard = createModeCard(convertM3uToXtremeRow, groupAccountsRow, verificationRow);
         VBox editorCard = createEditorCard();
-        HBox actionRow = createActionRow();
-        contentContainer.getChildren().setAll(pageHeader, modeCard, editorCard, actionRow);
+        contentContainer.getChildren().setAll(modeCard, editorCard);
         VBox.setVgrow(editorCard, Priority.ALWAYS);
         addSubmitButtonClickHandler();
         addClearButtonClickHandler();
@@ -196,8 +206,11 @@ public class ParseMultipleAccountUI extends VBox {
     }
 
     private HBox createActionRow() {
-        HBox row = new HBox(10, saveButton, clearButton);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox row = new HBox(10, saveButton, clearButton, spacer, closeButton);
         row.getStyleClass().add("bulk-import-actions");
+        row.setPadding(new Insets(8, 10, 12, 10));
         row.setAlignment(Pos.CENTER_LEFT);
         row.setFillHeight(false);
         row.setMaxWidth(Double.MAX_VALUE);
@@ -297,24 +310,13 @@ public class ParseMultipleAccountUI extends VBox {
                     onSaveCallback.call(null);
                 }
                 showMessageAlert(I18n.tr("autoAccountsParsedAndSaved"));
-                if (startVerificationAfterParsing && createdAccounts != null && !createdAccounts.isEmpty()) {
-                    openVerificationPopup(createdAccounts);
+                if (startVerificationAfterParsing && onReloadRequested != null) {
+                    onReloadRequested.accept(createdAccounts);
                 }
             } catch (Exception _) {
                 showErrorAlert(I18n.tr("autoErrorParsingOrSavingAccounts"));
             }
         });
-    }
-
-    private void openVerificationPopup(List<Account> accountsToVerify) {
-        ReloadCachePopup.showPopup(RootApplication.getPrimaryStage(), accountsToVerify,
-                this::notifyAccountsChanged, this::notifyAccountsChanged);
-    }
-
-    private void notifyAccountsChanged() {
-        if (onSaveCallback != null) {
-            onSaveCallback.call(null);
-        }
     }
 
     private String resolveBulkHintPrompt() {

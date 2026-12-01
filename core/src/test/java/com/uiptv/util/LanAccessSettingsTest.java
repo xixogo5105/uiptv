@@ -32,6 +32,7 @@ class LanAccessSettingsTest {
     @Test
     void isDisabledByDefaultAndStoresOnlyAHashOfThePairingKey() throws BackingStoreException {
         assertFalse(settings.isEnabled());
+        assertTrue(settings.isAccessKeyRequired());
 
         String accessKey = settings.enableAndCreateAccessKey();
 
@@ -45,6 +46,15 @@ class LanAccessSettingsTest {
     }
 
     @Test
+    void enablesLanAccessWithoutPairingKeyWhenLegacyModeIsSelected() {
+        settings.enableWithoutAccessKey();
+
+        assertTrue(settings.isEnabled());
+        assertFalse(settings.isAccessKeyRequired());
+        assertFalse(settings.isAuthorized("any-key"));
+    }
+
+    @Test
     void disablingRevokesTheCurrentPairingKey() {
         String accessKey = settings.enableAndCreateAccessKey();
 
@@ -52,5 +62,6 @@ class LanAccessSettingsTest {
 
         assertFalse(settings.isEnabled());
         assertFalse(settings.isAuthorized(accessKey));
+        assertTrue(settings.isAccessKeyRequired());
     }
 }

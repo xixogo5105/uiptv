@@ -45,6 +45,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -86,9 +87,6 @@ public class ConfigurationUI extends VBox {
     private static final String I18N_COMMON_SAVE = "commonSave";
     private static final Duration STATUS_TITLE_REFRESH_INTERVAL = Duration.seconds(30);
     private static final double DATABASE_SYNC_INLINE_WIDTH = 672;
-    private static final double SETTINGS_CARD_WIDTH = 440;
-    private static final double SETTINGS_MIN_COMPACT_CARD_WIDTH = 280;
-    private static final double SETTINGS_CARD_HGAP = 14;
     private static final double SETTINGS_SWITCH_WIDTH = 52;
     private static final AtomicReference<Stage> activePublishM3u8PopupStage = new AtomicReference<>();
     private static final AtomicReference<Stage> activeVlcOptionsPopupStage = new AtomicReference<>();
@@ -101,8 +99,6 @@ public class ConfigurationUI extends VBox {
     private final VBox contentContainer = new VBox();
     private final TextField settingsSearchTextField = new TextField();
     private final HBox searchRow = new HBox(8);
-    private final PillBar<SettingsPanelFilter> settingsPillBar =
-            new PillBar<>(SettingsPanelFilter::title, SettingsPanelFilter::id);
     private final PillBar<ThemeModeOption> themeModePillBar =
             new PillBar<>(ThemeModeOption::title, ThemeModeOption::id);
     private final SwitchToggle thumbnailModeSwitch = new SwitchToggle();
@@ -111,7 +107,13 @@ public class ConfigurationUI extends VBox {
     private final SwitchToggle filterPasswordProtectionSwitch = new SwitchToggle();
     private final SwitchToggle wideViewSwitch = new SwitchToggle();
     private final SwitchToggle resolveChainAndDeepRedirectsSwitch = new SwitchToggle();
-    private final FlowPane settingsCardPane = new SettingsCardsFlowPane();
+    private final VBox settingsCardPane = new VBox(24);
+    private final VBox settingsNavigation = new VBox(2);
+    private final ScrollPane settingsScroll = new ScrollPane(settingsCardPane);
+    private final ToggleGroup settingsNavSelection = new ToggleGroup();
+    private final ToggleGroup settingsShortcutSelection = new ToggleGroup();
+    private final Map<SettingsSection, VBox> settingsCards = new LinkedHashMap<>();
+    private Map<String, List<SettingsShortcut>> settingsShortcuts = Map.of();
     private final List<SettingsSection> settingsSections = new ArrayList<>();
     private final RadioButton defaultPlayer1 = new RadioButton("");
     private final RadioButton defaultPlayer2 = new RadioButton("");
@@ -170,7 +172,9 @@ public class ConfigurationUI extends VBox {
     private final MenuItem clearRecentMenuItem = new MenuItem(I18n.tr("configClearRecent"));
     private final ProgressIndicator clearDataActivity = new ProgressIndicator(ProgressIndicator.INDETERMINATE_PROGRESS);
     private final Label clearDataStatus = new Label();
+    private final List<PauseTransition> settingsFeedbackTimers = new ArrayList<>();
     private PauseTransition clearDataStatusHideTimer;
+    private Task<Void> clearDataTask;
     private final Hyperlink importDatabaseButton = new Hyperlink(I18n.tr(CONFIG_IMPORT_DATABASE));
     private final Hyperlink exportDatabaseButton = new Hyperlink(I18n.tr(CONFIG_EXPORT_DATABASE));
     private final FileChooser databaseFileChooser = new FileChooser();
@@ -181,7 +185,7 @@ public class ConfigurationUI extends VBox {
     private final RemoteSyncClientService remoteSyncClientService = new RemoteSyncClientService();
     private final DatabaseBackupArchiveService databaseBackupArchiveService = DatabaseBackupArchiveService.getInstance();
     private final HostServices hostServices;
-    private final Runnable themeToggleHandler;
+    private final Runnable closeHandler;
     private String dbId;
     private String persistedFilterCategoriesValue = "";
     private String persistedFilterChannelsValue = "";
@@ -208,7 +212,6 @@ public class ConfigurationUI extends VBox {
     private boolean playerSelectionSaveDeferred;
     private boolean playerOptionSwitchesConfigured;
     private PlayerOptionCard embeddedPlayerCard;
-    private AppHeaderActions pageHeaderActions;
     @SuppressWarnings("java:S1450")
     private Timeline serverStatusTimeline;
     @SuppressWarnings("java:S1450")
@@ -224,23 +227,26 @@ public class ConfigurationUI extends VBox {
         this(onSaveCallback, null, null);
     }
 
-    public ConfigurationUI(Callback<Object> onSaveCallback, HostServices hostServices, Runnable themeToggleHandler) {
+    public ConfigurationUI(Callback<Object> onSaveCallback, HostServices hostServices, Runnable closeHandler) {
         this.onSaveCallback = onSaveCallback;
         this.hostServices = hostServices;
-        this.themeToggleHandler = themeToggleHandler;
+        this.closeHandler = closeHandler;
         initWidgets();
     }
 
 
-
-    private record SettingsPanelFilter(String id, String title) {
-    }
 
     private record ThemeModeOption(String id, String title, ThemeMode mode) {
     }
 
     private record SettingsSection(String id, String title, Node statusIcon, Node content, Hyperlink helpLink,
                                    String searchText) {
+    }
+
+    private record SettingsShortcut(String labelKey, Node target) {
+        String title() {
+            return I18n.tr(labelKey);
+        }
     }
 
     static void clearWatchingNowStates() {
@@ -269,31 +275,13 @@ public class ConfigurationUI extends VBox {
         searchRow.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(settingsSearchTextField, Priority.ALWAYS);
         settingsSearchTextField.textProperty().addListener((_, _, _) -> refreshSettingsCards());
-        settingsPillBar.setNarrowReservedRowCount(3);
-        settingsPillBar.setMaxWidth(Double.MAX_VALUE);
-        settingsCardPane.getStyleClass().add("settings-section-grid");
-        settingsCardPane.setHgap(SETTINGS_CARD_HGAP);
-        settingsCardPane.setVgap(14);
+        settingsCardPane.getStyleClass().add("settings-popup-content");
         settingsCardPane.setMinWidth(0);
-        settingsCardPane.setMaxWidth(Double.MAX_VALUE);
-        settingsCardPane.setPrefWrapLength(SETTINGS_CARD_WIDTH * 3 + SETTINGS_CARD_HGAP * 2);
-        contentContainer.widthProperty().addListener((_, _, _) -> updateSettingsCardWidths());
-        settingsCardPane.widthProperty().addListener((_, _, _) -> updateSettingsCardWidths());
         databaseFileChooser.setTitle(I18n.tr("configSelectDatabaseFile"));
         databaseFileChooser.getExtensionFilters().setAll(
                 new FileChooser.ExtensionFilter(I18n.tr("configDatabaseFiles"), "*.zip"),
                 new FileChooser.ExtensionFilter(I18n.tr("commonAll"), "*.*")
         );
-
-        ScrollPane scrollPane = new ScrollPane(contentContainer);
-        scrollPane.setFitToWidth(true);
-        scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        scrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
-        scrollPane.setPannable(true);
-        scrollPane.setFocusTraversable(false);
-        scrollPane.getStyleClass().add("transparent-scroll-pane");
-        VBox.setVgrow(scrollPane, Priority.ALWAYS);
-        getChildren().setAll(scrollPane);
 
         Configuration configuration = service.read();
         initializeLanguageSelection(configuration);
@@ -443,10 +431,6 @@ public class ConfigurationUI extends VBox {
         serverGroup.setFillWidth(true);
         VBox databaseSyncGroup = buildDatabaseSyncGroup();
 
-        pageHeaderActions = new AppHeaderActions(hostServices, this::toggleThemeFromHeader, this::refreshConfigurationForm);
-        AppPageHeader pageHeader = new AppPageHeader(I18n.tr("autoSettings"), pageHeaderActions);
-        pageHeader.setHeaderTitleVisible(false);
-        pageHeader.setNavigationSelectionEnabled(false);
         settingsSections.clear();
         settingsSections.addAll(List.of(
                 new SettingsSection("players", I18n.tr("configVideoPlayers"), null, playersGroup, videoPlayersHelpLink, "players video playback embedded vlc wide view redirects"),
@@ -456,9 +440,26 @@ public class ConfigurationUI extends VBox {
                 new SettingsSection("server", I18n.tr("configWebServer"), null, serverGroup, webServerHelpLink, "web server https lan access port m3u publish startup"),
                 new SettingsSection("tmdb", I18n.tr("configTmdbMetadata"), null, tmdbConfigSection, tmdbMetadataHelpLink, "tmdb metadata api token")
         ));
-        configureSettingsPillBar();
+        settingsShortcuts = Map.of(
+                "players", List.of(new SettingsShortcut("configWideView", wideViewRow),
+                        new SettingsShortcut("configResolveChainAndDeepRedirects", resolveChainRow)),
+                "filters", List.of(new SettingsShortcut("filterLockStateToggleLabel", filterLockStateRow),
+                        new SettingsShortcut(CONFIG_FILTER_CATEGORIES_PROMPT, filterCategoriesWithTextContains),
+                        new SettingsShortcut(CONFIG_FILTER_CHANNELS_PROMPT, filterChannelWithTextContains)),
+                "appearance", List.of(new SettingsShortcut("configLanguage", languageComboBox),
+                        new SettingsShortcut("configThemeZoom", themeZoomComboBox),
+                        new SettingsShortcut("configCacheExpiresInDays", cachePreferencesSection)),
+                "sync", List.of(new SettingsShortcut(CONFIG_EXPORT_DATABASE, databaseSyncGroup.getChildren().get(1)),
+                        new SettingsShortcut(CONFIG_IMPORT_DATABASE, databaseSyncGroup.getChildren().get(2))),
+                "server", List.of(new SettingsShortcut("configEnableLanAccess", lanAccessSwitch),
+                        new SettingsShortcut("configAutoRunServerOnStartup", autoRunServerOnStartupSwitch),
+                        new SettingsShortcut("configWebPlaybackProxyEnabled", webPlaybackProxyEnabledSwitch)),
+                "tmdb", List.of(new SettingsShortcut("configTmdbReadAccessToken", tmdbReadAccessToken),
+                        new SettingsShortcut("configTmdbApiGuideLink", tmdbLinksRow))
+        );
+        settingsSections.forEach(section -> settingsCards.put(section, createSettingsSectionCard(section)));
+        configureSettingsLayout();
         refreshSettingsCards();
-        contentContainer.getChildren().setAll(pageHeader, settingsPillBar, searchRow, settingsCardPane);
         addBrowserButton1ClickHandler();
         addBrowserButton2ClickHandler();
         addBrowserButton3ClickHandler();
@@ -479,38 +480,116 @@ public class ConfigurationUI extends VBox {
         refreshFilterLockUi();
     }
 
-    private void configureSettingsPillBar() {
-        List<SettingsPanelFilter> filters = new ArrayList<>();
-        filters.add(new SettingsPanelFilter("all", I18n.tr("commonAll")));
-        filters.addAll(settingsSections.stream()
-                .map(section -> new SettingsPanelFilter(section.id(), section.title()))
-                .toList());
-        settingsPillBar.setItems(filters);
-        settingsPillBar.selectedItemProperty().addListener((_, _, _) -> refreshSettingsCards());
+    private void configureSettingsLayout() {
+        Label title = new Label(I18n.tr("autoSettings"));
+        title.getStyleClass().add("settings-section-title");
+        CloseIconButton close = new CloseIconButton(I18n.tr(I18N_COMMON_CLOSE));
+        close.setFocusTraversable(true);
+        close.setOnAction(event -> {
+            if (closeHandler != null) {
+                closeHandler.run();
+            }
+        });
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox header = new HBox(10, title, spacer, close);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("settings-popup-header");
+        ScrollPane navigationScroll = new ScrollPane(settingsNavigation);
+        configureSettingsScroll(navigationScroll);
+        VBox.setVgrow(navigationScroll, Priority.ALWAYS);
+        VBox sidebar = new VBox(6, searchRow, navigationScroll);
+        sidebar.getStyleClass().add("settings-popup-sidebar");
+        sidebar.setMinWidth(164);
+        sidebar.setPrefWidth(224);
+        sidebar.setMaxWidth(224);
+        configureSettingsScroll(settingsScroll);
+        HBox.setHgrow(settingsScroll, Priority.ALWAYS);
+
+        HBox body = new HBox(sidebar, settingsScroll);
+        body.setMinHeight(0);
+        VBox.setVgrow(body, Priority.ALWAYS);
+        contentContainer.getChildren().setAll(header, body);
+        VBox.setVgrow(contentContainer, Priority.ALWAYS);
+        getChildren().setAll(contentContainer);
+    }
+
+    private void configureSettingsScroll(ScrollPane scroll) {
+        scroll.setFitToWidth(true);
+        scroll.setMinSize(0, 0);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("transparent-scroll-pane");
     }
 
     private void refreshSettingsCards() {
-        if (settingsCardPane == null || settingsSections.isEmpty()) {
-            return;
+        String query = settingsSearchTextField.getText().trim().toLowerCase(Locale.ROOT);
+        settingsNavSelection.getToggles().clear();
+        settingsShortcutSelection.getToggles().clear();
+        settingsNavigation.getChildren().clear();
+        settingsCardPane.getChildren().setAll(settingsCards.entrySet().stream()
+                .filter(entry -> matchesSettingsSearch(entry.getKey(), query))
+                .map(entry -> {
+                    SettingsSection section = entry.getKey();
+                    ToggleButton button = new ToggleButton(section.title());
+                    button.setId("settings-nav-" + section.id());
+                    button.setToggleGroup(settingsNavSelection);
+                    button.setMaxWidth(Double.MAX_VALUE);
+                    button.getStyleClass().add("settings-popup-nav-item");
+                    button.setOnAction(event -> {
+                        button.setSelected(true);
+                        settingsShortcutSelection.selectToggle(null);
+                        scrollToSettingsNode(entry.getValue());
+                    });
+                    settingsNavigation.getChildren().add(button);
+                    VBox shortcuts = new VBox();
+                    shortcuts.getStyleClass().add("settings-popup-nav-shortcuts");
+                    VBox.setMargin(shortcuts, new Insets(0, 0, 3, 12));
+                    if (query.isEmpty()) {
+                        shortcuts.visibleProperty().bind(button.selectedProperty());
+                        shortcuts.managedProperty().bind(shortcuts.visibleProperty());
+                    }
+                    for (SettingsShortcut shortcut : settingsShortcuts.getOrDefault(section.id(), List.of())) {
+                        ToggleButton link = new ToggleButton(shortcut.title());
+                        link.setToggleGroup(settingsShortcutSelection);
+                        Region marker = new Region();
+                        marker.getStyleClass().add("settings-popup-nav-marker");
+                        link.setGraphic(marker);
+                        link.setMaxWidth(Double.MAX_VALUE);
+                        link.getStyleClass().addAll("settings-popup-nav-item", "settings-popup-nav-shortcut");
+                        link.setOnAction(event -> {
+                            button.setSelected(true);
+                            link.setSelected(true);
+                            Node target = shortcut.target();
+                            scrollToSettingsNode(target.isVisible() ? target : entry.getValue());
+                        });
+                        shortcuts.getChildren().add(link);
+                    }
+                    if (!shortcuts.getChildren().isEmpty()) {
+                        settingsNavigation.getChildren().add(shortcuts);
+                    }
+                    return entry.getValue();
+                })
+                .toList());
+        if (!settingsNavSelection.getToggles().isEmpty()) {
+            settingsNavSelection.selectToggle(settingsNavSelection.getToggles().getFirst());
         }
-        String selectedFilterId = settingsPillBar.getSelectedItem() == null ? "all" : settingsPillBar.getSelectedItem().id();
-        String query = settingsSearchTextField.getText() == null
-                ? ""
-                : settingsSearchTextField.getText().trim().toLowerCase(Locale.ROOT);
-        settingsCardPane.getChildren().clear();
-        for (SettingsSection section : settingsSections) {
-            boolean matchesFilter = "all".equals(selectedFilterId) || section.id().equals(selectedFilterId);
-            boolean matchesQuery = query.isEmpty() || matchesSettingsSearch(section, query);
-            if (matchesFilter && matchesQuery) {
-                settingsCardPane.getChildren().add(createSettingsSectionCard(section));
-            }
+        settingsScroll.setVvalue(0);
+    }
+
+    private void scrollToSettingsNode(Node node) {
+        settingsCardPane.layout();
+        double scrollableHeight = settingsCardPane.getHeight() - settingsScroll.getViewportBounds().getHeight();
+        if (scrollableHeight > 0 && node.getScene() != null) {
+            double y = settingsCardPane.sceneToLocal(node.localToScene(node.getBoundsInLocal())).getMinY();
+            settingsScroll.setVvalue(Math.clamp((y - settingsCardPane.getPadding().getTop()) / scrollableHeight, 0, 1));
         }
-        updateSettingsCardWidths();
     }
 
     private boolean matchesSettingsSearch(SettingsSection section, String query) {
         return section.title().toLowerCase(Locale.ROOT).contains(query)
-                || section.searchText().toLowerCase(Locale.ROOT).contains(query);
+                || section.searchText().toLowerCase(Locale.ROOT).contains(query)
+                || settingsShortcuts.getOrDefault(section.id(), List.of()).stream()
+                        .anyMatch(shortcut -> shortcut.title().toLowerCase(Locale.ROOT).contains(query));
     }
 
     private VBox createSettingsSectionCard(SettingsSection section) {
@@ -518,9 +597,8 @@ public class ConfigurationUI extends VBox {
         VBox card = new VBox(12);
         card.getStyleClass().add("settings-section-card");
         UiRenderQuality.optimizeLayout(card);
-        card.setMinWidth(SETTINGS_MIN_COMPACT_CARD_WIDTH);
-        card.setPrefWidth(SETTINGS_CARD_WIDTH);
-        card.setMaxWidth(SETTINGS_CARD_WIDTH);
+        card.setMinWidth(0);
+        card.setMaxWidth(Double.MAX_VALUE);
         card.setFocusTraversable(false);
 
         Label titleLabel = new Label(section.title());
@@ -565,7 +643,7 @@ public class ConfigurationUI extends VBox {
                     saveButton.getStyleClass().remove(STYLE_CLASS_CONFIGURATION_STATUS_ICON_ON);
                     saveButton.setDisable(false);
                 });
-                pt.play();
+                playSettingsFeedback(pt);
             } else {
                 // save failed or suppressed - re-enable button so user can try again
                 saveButton.setDisable(false);
@@ -584,7 +662,7 @@ public class ConfigurationUI extends VBox {
                 resetButton.getStyleClass().remove(STYLE_CLASS_CONFIGURATION_STATUS_ICON_OFF);
                 resetButton.setDisable(false);
             });
-            ptReset.play();
+            playSettingsFeedback(ptReset);
         });
         Node sectionContent = section.content();
         if (sectionContent instanceof Region contentRegion) {
@@ -599,142 +677,6 @@ public class ConfigurationUI extends VBox {
         return card;
     }
 
-    private void updateSettingsCardWidths() {
-        double availableWidth = getSettingsCardAvailableWidth();
-        double cardWidth = availableWidth < SETTINGS_CARD_WIDTH + 8
-                ? Math.max(SETTINGS_MIN_COMPACT_CARD_WIDTH, availableWidth)
-                : SETTINGS_CARD_WIDTH;
-        settingsCardPane.setPrefWrapLength(Math.max(1, availableWidth));
-        for (Node node : settingsCardPane.getChildren()) {
-            if (node instanceof Region region) {
-                region.setMinWidth(Math.min(SETTINGS_MIN_COMPACT_CARD_WIDTH, cardWidth));
-                region.setPrefWidth(cardWidth);
-                region.setMaxWidth(cardWidth);
-            }
-        }
-    }
-
-    /**
-     * Keeps cards in the same wrapped row at the same height.  A regular
-     * FlowPane sizes each card to its own preferred height, which leaves the
-     * action buttons at different vertical positions.  The row height is
-     * calculated from the natural card heights and applied only to that row.
-     */
-    private static final class SettingsCardsFlowPane extends FlowPane {
-        private static final double ROW_Y_TOLERANCE = 0.5;
-        private final Map<Region, Double> lastNaturalHeights = new java.util.IdentityHashMap<>();
-        private List<Node> lastChildren = List.of();
-        private double lastWidth = Double.NaN;
-
-        @Override
-        protected void layoutChildren() {
-            List<Node> children = getChildren().stream()
-                    .filter(Node::isManaged)
-                    .toList();
-            boolean needsRowHeights = Double.compare(lastWidth, getWidth()) != 0
-                    || children.size() != lastChildren.size()
-                    || !sameChildren(children)
-                    || naturalHeightsChanged(children);
-
-            if (!needsRowHeights) {
-                super.layoutChildren();
-                return;
-            }
-
-            resetCardHeightConstraints(children);
-            super.layoutChildren();
-
-            Map<Double, List<Region>> rows = new java.util.LinkedHashMap<>();
-            Map<Region, Double> naturalHeights = new java.util.IdentityHashMap<>();
-            for (Node child : children) {
-                if (!(child instanceof Region card)) {
-                    continue;
-                }
-                double naturalHeight = card.prefHeight(card.getWidth());
-                naturalHeights.put(card, naturalHeight);
-                double rowY = card.getLayoutY();
-                Double matchingRow = rows.keySet().stream()
-                        .filter(existingY -> Math.abs(existingY - rowY) <= ROW_Y_TOLERANCE)
-                        .findFirst()
-                        .orElse(null);
-                rows.computeIfAbsent(matchingRow == null ? rowY : matchingRow, _ -> new ArrayList<>()).add(card);
-            }
-
-            for (List<Region> row : rows.values()) {
-                double rowHeight = row.stream()
-                        .mapToDouble(card -> naturalHeights.getOrDefault(card, card.getLayoutBounds().getHeight()))
-                        .max()
-                        .orElse(0);
-                if (rowHeight <= 0) {
-                    continue;
-                }
-                for (Region card : row) {
-                    card.setMinHeight(rowHeight);
-                    card.setMaxHeight(rowHeight);
-                }
-            }
-            super.layoutChildren();
-            lastNaturalHeights.clear();
-            lastNaturalHeights.putAll(naturalHeights);
-            lastChildren = List.copyOf(children);
-            lastWidth = getWidth();
-        }
-
-        private boolean sameChildren(List<Node> children) {
-            if (children.size() != lastChildren.size()) {
-                return false;
-            }
-            for (int index = 0; index < children.size(); index++) {
-                if (children.get(index) != lastChildren.get(index)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        private boolean naturalHeightsChanged(List<Node> children) {
-            for (Node child : children) {
-                if (!(child instanceof Region card)) {
-                    continue;
-                }
-                Double previousHeight = lastNaturalHeights.get(card);
-                if (previousHeight == null
-                        || Math.abs(previousHeight - card.prefHeight(card.getWidth())) > ROW_Y_TOLERANCE) {
-                    return true;
-                }
-            }
-            return lastNaturalHeights.size() != children.stream().filter(Region.class::isInstance).count();
-        }
-
-        private void resetCardHeightConstraints(List<Node> children) {
-            for (Node child : children) {
-                if (child instanceof Region card) {
-                    card.setMinHeight(Region.USE_COMPUTED_SIZE);
-                    card.setMaxHeight(Double.MAX_VALUE);
-                }
-            }
-        }
-    }
-
-    private double getSettingsCardAvailableWidth() {
-        double availableWidth = settingsCardPane.getWidth();
-        if (availableWidth <= 0) {
-            availableWidth = contentContainer.getWidth();
-            Insets contentInsets = contentContainer.getInsets();
-            if (contentInsets != null) {
-                availableWidth -= contentInsets.getLeft() + contentInsets.getRight();
-            }
-        }
-        Insets cardPaneInsets = settingsCardPane.getInsets();
-        if (cardPaneInsets != null) {
-            availableWidth -= cardPaneInsets.getLeft() + cardPaneInsets.getRight();
-        }
-        if (availableWidth <= 0) {
-            availableWidth = Math.max(0, getWidth() - 56);
-        }
-        return Math.max(0, availableWidth);
-    }
-
     private void detachFromParent(Node node) {
         if (node == null || node.getParent() == null) {
             return;
@@ -742,16 +684,6 @@ public class ConfigurationUI extends VBox {
         if (node.getParent() instanceof Pane pane) {
             pane.getChildren().remove(node);
         }
-    }
-
-    private void toggleThemeFromHeader() {
-        if (themeToggleHandler != null) {
-            themeToggleHandler.run();
-            syncThemeModeSelector(service.read());
-            return;
-        }
-        syncThemeModeSelector(getSelectedThemeMode().next());
-        applyThemePreview();
     }
 
     private void installDigitsOnlyFilter(TextInputControl control) {
@@ -1317,18 +1249,23 @@ public class ConfigurationUI extends VBox {
         clearDataStatus.setManaged(true);
         clearDataStatus.setText("");
 
-        Task<Void> clearing = new Task<>() {
+        clearDataTask = createClearDataTask(operation);
+        clearDataTask.setOnSucceeded(_ -> finishClearData(I18n.tr(successKey)));
+        clearDataTask.setOnFailed(_ -> finishClearData(I18n.tr(failureKey)));
+        Thread.ofVirtual().name("clear-settings-data").start(clearDataTask);
+    }
+
+    private static Task<Void> createClearDataTask(Runnable operation) {
+        return new Task<>() {
             @Override protected Void call() {
                 operation.run();
                 return null;
             }
         };
-        clearing.setOnSucceeded(_ -> finishClearData(I18n.tr(successKey)));
-        clearing.setOnFailed(_ -> finishClearData(I18n.tr(failureKey)));
-        Thread.ofVirtual().name("clear-settings-data").start(clearing);
     }
 
     private void finishClearData(String result) {
+        clearDataTask = null;
         endClearOperation();
         clearDataActivity.setVisible(false);
         clearDataActivity.setManaged(false);
@@ -1394,13 +1331,10 @@ public class ConfigurationUI extends VBox {
         refreshServerStatusUI();
         serverStatusTimeline = new Timeline(new KeyFrame(Duration.seconds(1), event -> refreshServerStatusUI()));
         serverStatusTimeline.setCycleCount(Animation.INDEFINITE);
-        serverStatusTimeline.play();
-
         sceneProperty().addListener((_, _, newScene) -> {
             if (newScene == null) {
                 if (serverStatusTimeline != null) {
                     serverStatusTimeline.stop();
-                    clearConfigurationState();
                 }
             } else if (serverStatusTimeline != null) {
                 serverStatusTimeline.play();
@@ -1413,13 +1347,10 @@ public class ConfigurationUI extends VBox {
         refreshConfigurationBlockTitles();
         statusTitleTimeline = new Timeline(new KeyFrame(STATUS_TITLE_REFRESH_INTERVAL, event -> refreshConfigurationBlockTitles()));
         statusTitleTimeline.setCycleCount(Animation.INDEFINITE);
-        statusTitleTimeline.play();
-
         sceneProperty().addListener((_, _, newScene) -> {
             if (newScene == null) {
                 if (statusTitleTimeline != null) {
                     statusTitleTimeline.stop();
-                    clearConfigurationState();
                 }
             } else if (statusTitleTimeline != null) {
                 statusTitleTimeline.play();
@@ -1661,12 +1592,42 @@ public class ConfigurationUI extends VBox {
         return embeddedPlayerCard;
     }
 
+    private void playSettingsFeedback(PauseTransition timer) {
+        var onFinished = timer.getOnFinished();
+        timer.setOnFinished(event -> {
+            settingsFeedbackTimers.remove(timer);
+            onFinished.handle(event);
+        });
+        settingsFeedbackTimers.add(timer);
+        timer.play();
+    }
+
+    private void releaseSettingsFeedback() {
+        for (PauseTransition timer : settingsFeedbackTimers) {
+            timer.stop();
+            timer.setOnFinished(null);
+        }
+        settingsFeedbackTimers.clear();
+        if (clearDataStatusHideTimer != null) {
+            clearDataStatusHideTimer.stop();
+            clearDataStatusHideTimer.setOnFinished(null);
+            clearDataStatusHideTimer = null;
+        }
+        if (clearDataTask != null) {
+            // Let the database operation finish without callbacks into the closed window.
+            clearDataTask.setOnSucceeded(null);
+            clearDataTask.setOnFailed(null);
+            clearDataTask = null;
+        }
+    }
+
     private void registerConfigurationChangeListener() {
         sceneProperty().addListener((obs, oldScene, newScene) -> {
             if (oldScene == null && newScene != null) {
                 service.addChangeListener(configurationChangeListener);
                 FilterLockService.getInstance().addLockStateChangeListener(filterLockStateChangeListener);
             } else if (oldScene != null && newScene == null) {
+                releaseSettingsFeedback();
                 service.removeChangeListener(configurationChangeListener);
                 FilterLockService.getInstance().removeLockStateChangeListener(filterLockStateChangeListener);
             }
@@ -1682,15 +1643,6 @@ public class ConfigurationUI extends VBox {
         } catch (IllegalStateException _) {
             // The JavaFX runtime may already be shutting down.
         }
-    }
-
-    private void clearConfigurationState() {
-        // Clear any cached UI state
-        settingsSections.clear();
-        settingsCardPane.getChildren().clear();
-        // Timelines are already stopped by sceneProperty listeners
-        statusTitleTimeline = null;
-        serverStatusTimeline = null;
     }
 
     private void refreshConfigurationForm() {
@@ -1715,7 +1667,6 @@ public class ConfigurationUI extends VBox {
         } finally {
             syncingConfigurationToForm = wasSyncing;
         }
-        refreshHeaderActions();
     }
 
     private void refreshFilterLockUi() {
@@ -1730,7 +1681,6 @@ public class ConfigurationUI extends VBox {
 
     private void refreshFilterLockUiWithoutAutoSaveGuard() {
         refreshConfigurationBlockTitles();
-        refreshHeaderActions();
         FilterLockService filterLockService = FilterLockService.getInstance();
         boolean passwordSet = filterLockService.hasPasswordConfigured();
         boolean unlocked = filterLockService.isUnlocked();
@@ -1871,11 +1821,17 @@ public class ConfigurationUI extends VBox {
             if (!ensureFilterAccessForPendingSave()) {
                 return false;
             }
+            LanAccessSetupChoice lanAccessChoice = null;
+            if (lanAccessChanged && lanAccessEnabled) {
+                lanAccessChoice = promptForLanAccessKeyRequirement();
+                if (lanAccessChoice == null) {
+                    return false;
+                }
+            }
             Configuration newConfiguration = buildConfigurationToSave(previous);
             if (Objects.equals(previous, newConfiguration) && !lanAccessChanged) {
                 updatePersistedFilterState(newConfiguration);
                 refreshConfigurationBlockTitles();
-                refreshHeaderActions();
                 if (!wasAlreadyUnlocked) {
                     FilterLockService.getInstance().clearUnlockSession();
                 }
@@ -1889,7 +1845,11 @@ public class ConfigurationUI extends VBox {
             IOException serverRestartFailure = null;
             if (lanAccessChanged) {
                 if (lanAccessEnabled) {
-                    issuedLanAccessKey = LanAccessSettings.getInstance().enableAndCreateAccessKey();
+                    if (lanAccessChoice.requireKey()) {
+                        issuedLanAccessKey = LanAccessSettings.getInstance().enableAndCreateAccessKey();
+                    } else {
+                        LanAccessSettings.getInstance().enableWithoutAccessKey();
+                    }
                 } else {
                     LanAccessSettings.getInstance().disable();
                 }
@@ -1903,7 +1863,6 @@ public class ConfigurationUI extends VBox {
             }
             updatePersistedFilterState(newConfiguration);
             refreshConfigurationBlockTitles();
-            refreshHeaderActions();
 
             if (!wasAlreadyUnlocked) {
                 FilterLockService.getInstance().clearUnlockSession();
@@ -1915,11 +1874,34 @@ public class ConfigurationUI extends VBox {
             if (issuedLanAccessKey != null) {
                 try {
                     List<String> lanUrls = ServerUrlUtil.getLanSecureServerUrls();
-                    showLanAccessKey(issuedLanAccessKey,
-                            ServerUrlUtil.getHttpsCertificateFingerprint(),
-                            lanUrls.isEmpty()
-                                    ? I18n.tr("configLanAccessAddressesUnavailable")
-                                    : String.join("\n", lanUrls));
+                    showLanAccessDetails(
+                            lanAccessChoice,
+                            I18n.tr(
+                                    "configLanAccessKeyIssued",
+                                    issuedLanAccessKey,
+                                    ServerUrlUtil.getHttpsCertificateFingerprint(),
+                                    lanUrls.isEmpty()
+                                            ? I18n.tr("configLanAccessAddressesUnavailable")
+                                            : String.join("\n", lanUrls)
+                            )
+                    );
+                } catch (IOException certificateError) {
+                    showErrorAlert(I18n.tr("configLanAccessEnableFailed", certificateError.getMessage()));
+                }
+            } else if (lanAccessChanged && lanAccessEnabled) {
+                try {
+                    String secureUrls = String.join("\n", ServerUrlUtil.getLanSecureServerUrls());
+                    if (secureUrls.isBlank()) {
+                        secureUrls = I18n.tr("configLanAccessAddressesUnavailable");
+                    }
+                    showLanAccessDetails(
+                            lanAccessChoice,
+                            I18n.tr(
+                                    "configLanAccessNoKeyIssued",
+                                    secureUrls,
+                                    ServerUrlUtil.getHttpsCertificateFingerprint()
+                            )
+                    );
                 } catch (IOException certificateError) {
                     showErrorAlert(I18n.tr("configLanAccessEnableFailed", certificateError.getMessage()));
                 }
@@ -1934,12 +1916,6 @@ public class ConfigurationUI extends VBox {
             return false;
         } finally {
             savingConfiguration = false;
-        }
-    }
-
-    private void refreshHeaderActions() {
-        if (pageHeaderActions != null) {
-            pageHeaderActions.refreshState();
         }
     }
 
@@ -1995,8 +1971,39 @@ public class ConfigurationUI extends VBox {
         return configuration;
     }
 
-    private void showLanAccessKey(String accessKey, String certificateFingerprint, String secureUrls) {
-        TextArea details = new TextArea(I18n.tr("configLanAccessKeyIssued", accessKey, certificateFingerprint, secureUrls));
+    private LanAccessSetupChoice promptForLanAccessKeyRequirement() {
+        CheckBox requireKey = new CheckBox(I18n.tr("configLanAccessRequireKey"));
+        requireKey.setSelected(true);
+        VBox content = new VBox(14, requireKey);
+        content.setPadding(new Insets(12));
+
+        ButtonType enableButton = new ButtonType(
+                I18n.tr("configEnableLanAccess"),
+                ButtonBar.ButtonData.OK_DONE
+        );
+        ButtonType cancelButton = new ButtonType(
+                I18n.tr("autoCancel"),
+                ButtonBar.ButtonData.CANCEL_CLOSE
+        );
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(I18n.tr("configEnableLanAccess"));
+        dialog.setHeaderText(I18n.tr("configEnableLanAccess"));
+        dialog.setResultConverter(buttonType -> buttonType);
+        dialog.getDialogPane().getButtonTypes().setAll(enableButton, cancelButton);
+        dialog.getDialogPane().setContent(content);
+        ThemedDialogSupport.prepare(
+                dialog,
+                getScene() == null ? ThemedDialogSupport.activeOwnerWindow() : getScene().getWindow(),
+                "uiptv-alert-dialog"
+        );
+        ButtonType selected = dialog.showAndWait().orElse(null);
+        return enableButton.equals(selected)
+                ? new LanAccessSetupChoice(requireKey.isSelected(), dialog)
+                : null;
+    }
+
+    private void showLanAccessDetails(LanAccessSetupChoice choice, String message) {
+        TextArea details = new TextArea(message);
         details.setEditable(false);
         details.setWrapText(true);
         details.setPrefRowCount(9);
@@ -2005,16 +2012,14 @@ public class ConfigurationUI extends VBox {
         details.setMaxWidth(720);
 
         ButtonType closeButton = new ButtonType(I18n.tr(I18N_COMMON_CLOSE), ButtonBar.ButtonData.OK_DONE);
-        Alert alert = new Alert(Alert.AlertType.INFORMATION, "", closeButton);
-        alert.setTitle(I18n.tr("configWebServer"));
-        alert.setHeaderText(I18n.tr("configEnableLanAccess"));
-        alert.getDialogPane().setContent(details);
-        javafx.stage.Window ownerWindow = getScene() == null
-                ? ThemedDialogSupport.activeOwnerWindow()
-                : getScene().getWindow();
-        ThemedDialogSupport.prepare(alert, ownerWindow, "uiptv-alert-dialog");
-        ThemedDialogSupport.showAndWait(alert, ownerWindow);
+        Dialog<ButtonType> dialog = choice.dialog();
+        dialog.getDialogPane().getButtonTypes().setAll(closeButton);
+        dialog.getDialogPane().setContent(details);
+        ThemedDialogSupport.styleDialogButtons(dialog);
+        dialog.showAndWait();
     }
+
+    private record LanAccessSetupChoice(boolean requireKey, Dialog<ButtonType> dialog) {}
 
     private boolean wasFilterAlreadyUnlocked() {
         FilterLockService filterLockService = FilterLockService.getInstance();

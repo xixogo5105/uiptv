@@ -10,6 +10,7 @@ import java.util.prefs.Preferences;
 /** Machine-local LAN access state and a revocable shared pairing key. */
 public final class LanAccessSettings {
     private static final String ENABLED_KEY = "lanAccessEnabled";
+    private static final String ACCESS_KEY_REQUIRED_KEY = "lanAccessKeyRequired";
     private static final String SALT_KEY = "lanAccessKeySalt";
     private static final String HASH_KEY = "lanAccessKeyHash";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -30,6 +31,11 @@ public final class LanAccessSettings {
         return preferences.getBoolean(ENABLED_KEY, false);
     }
 
+    /** Older LAN-enabled installations continue to require their existing pairing key. */
+    public boolean isAccessKeyRequired() {
+        return preferences.getBoolean(ACCESS_KEY_REQUIRED_KEY, true);
+    }
+
     /** Enables LAN access and returns a one-time 256-bit key for the owner to share with devices. */
     public synchronized String enableAndCreateAccessKey() {
         byte[] tokenBytes = new byte[32];
@@ -42,6 +48,7 @@ public final class LanAccessSettings {
             preferences.put(SALT_KEY, Base64.getEncoder().encodeToString(salt));
             preferences.put(HASH_KEY, Base64.getEncoder().encodeToString(hash));
             preferences.putBoolean(ENABLED_KEY, true);
+            preferences.putBoolean(ACCESS_KEY_REQUIRED_KEY, true);
             preferences.flush();
             return accessKey;
         } catch (BackingStoreException | RuntimeException error) {
@@ -61,11 +68,27 @@ public final class LanAccessSettings {
         }
     }
 
+    /** Enables HTTPS LAN access without pairing-key authentication for legacy clients. */
+    public synchronized void enableWithoutAccessKey() {
+        try {
+            preferences.remove(SALT_KEY);
+            preferences.remove(HASH_KEY);
+            preferences.putBoolean(ACCESS_KEY_REQUIRED_KEY, false);
+            preferences.putBoolean(ENABLED_KEY, true);
+            preferences.flush();
+        } catch (BackingStoreException | RuntimeException error) {
+            preferences.remove(ENABLED_KEY);
+            preferences.remove(ACCESS_KEY_REQUIRED_KEY);
+            throw new IllegalStateException("Unable to persist LAN access settings", error);
+        }
+    }
+
     /** Disables LAN access and revokes the shared key. */
     public synchronized void disable() {
         preferences.remove(ENABLED_KEY);
         preferences.remove(SALT_KEY);
         preferences.remove(HASH_KEY);
+        preferences.remove(ACCESS_KEY_REQUIRED_KEY);
         try {
             preferences.flush();
         } catch (BackingStoreException error) {

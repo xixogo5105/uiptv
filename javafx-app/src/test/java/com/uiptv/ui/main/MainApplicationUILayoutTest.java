@@ -8,6 +8,7 @@ import com.uiptv.service.ConfigurationService;
 import com.uiptv.ui.AccountListUI;
 import com.uiptv.ui.BookmarkChannelListUI;
 import com.uiptv.ui.ManageAccountUI;
+import com.uiptv.ui.ParseMultipleAccountUI;
 import com.uiptv.ui.WatchingNowUI;
 import com.uiptv.util.I18n;
 import com.uiptv.widget.AppNavigationController;
@@ -45,6 +46,26 @@ class MainApplicationUILayoutTest {
     @BeforeAll
     static void setUpJavaFx() throws Exception {
         initJavaFx();
+    }
+
+    @Test
+    void bulkImportCloseStaysAtTheRightOfTheFooterOutsideTheScrollPane() throws Exception {
+        runOnFxThread(() -> {
+            var content = new ParseMultipleAccountUI();
+            new Scene(content, 900, 480);
+            content.applyCss();
+            content.layout();
+
+            var footer = (HBox) content.lookup(".bulk-import-actions");
+            var close = (Button) content.lookup(".bulk-import-close-button");
+            assertEquals(I18n.tr("commonClose"), close.getText());
+            assertEquals(content, footer.getParent());
+            assertEquals(close, footer.getChildren().getLast());
+            assertEquals(footer.getWidth() - footer.getPadding().getRight(),
+                    close.getBoundsInParent().getMaxX(), 1.0);
+            assertNotNull(close.getOnAction());
+            return null;
+        });
     }
 
     @Test
@@ -353,13 +374,11 @@ MainApplicationUI ui = new MainApplicationUI(null, null, configurationService, n
         runOnFxThread(() -> {
             MainApplicationUI ui = new MainApplicationUI(null, null, null, null, 1368, 720, false);
             AppNavigationPane tabPane = new AppNavigationPane();
-            Tab settingsTab = new Tab("Settings");
             Tab accountsTab = new Tab("Accounts");
-            Tab importTab = new Tab("Import");
             Tab logsTab = new Tab("Logs");
             Tab watchingNowTab = new Tab("Watching");
             Tab bookmarksTab = new Tab("Bookmarks");
-            tabPane.getTabs().addAll(settingsTab, accountsTab, importTab, logsTab, watchingNowTab, bookmarksTab);
+            tabPane.getTabs().addAll(accountsTab, logsTab, watchingNowTab, bookmarksTab);
 
             Object manageAccountColumn = createManageAccountColumn();
             Node dockNode = manageAccountColumnNode(manageAccountColumn);
@@ -370,9 +389,7 @@ MainApplicationUI ui = new MainApplicationUI(null, null, configurationService, n
             configureAppNavigation(
                     ui,
                     tabPane,
-                    settingsTab,
                     accountsTab,
-                    importTab,
                     logsTab,
                     watchingNowTab,
                     bookmarksTab,
@@ -462,9 +479,7 @@ MainApplicationUI ui = new MainApplicationUI(null, null, configurationService, n
 
     private static void configureAppNavigation(MainApplicationUI ui,
                                                TabPane tabPane,
-                                               Tab configurationTab,
                                                Tab manageAccountTab,
-                                               Tab parseMultipleAccountTab,
                                                Tab logDisplayTab,
                                                Tab watchingNowTab,
                                                Tab bookmarkChannelListTab,
@@ -478,8 +493,6 @@ MainApplicationUI ui = new MainApplicationUI(null, null, configurationService, n
                 Tab.class,
                 Tab.class,
                 Tab.class,
-                Tab.class,
-                Tab.class,
                 AccountListUI.class,
                 BookmarkChannelListUI.class,
                 AtomicReference.class
@@ -488,9 +501,7 @@ MainApplicationUI ui = new MainApplicationUI(null, null, configurationService, n
         method.invoke(
                 ui,
                 tabPane,
-                configurationTab,
                 manageAccountTab,
-                parseMultipleAccountTab,
                 logDisplayTab,
                 watchingNowTab,
                 bookmarkChannelListTab,

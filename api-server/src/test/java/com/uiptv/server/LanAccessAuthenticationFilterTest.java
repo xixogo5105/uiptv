@@ -62,6 +62,23 @@ class LanAccessAuthenticationFilterTest {
     }
 
     @Test
+    void allowsSecureLanRequestsWithoutPairingWhenKeyProtectionIsDisabled() throws Exception {
+        LanAccessSettings settings = enabledSettings();
+        when(settings.isAccessKeyRequired()).thenReturn(false);
+        HttpServletRequest request = request("192.168.1.55", true, "/accounts", null);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        FilterChain chain = mock(FilterChain.class);
+        try (MockedStatic<LanAccessSettings> mocked = mockStatic(LanAccessSettings.class)) {
+            mocked.when(LanAccessSettings::getInstance).thenReturn(settings);
+
+            new LanAccessAuthenticationFilter().doFilter(request, response, chain);
+
+            verify(chain).doFilter(request, response);
+            verify(response, never()).sendError(org.mockito.ArgumentMatchers.anyInt());
+        }
+    }
+
+    @Test
     void challengesForMissingOrInvalidLanKey() throws Exception {
         LanAccessSettings settings = enabledSettings();
         HttpServletRequest request = request("192.168.1.52", true, "/accounts", null);
@@ -118,6 +135,7 @@ class LanAccessAuthenticationFilterTest {
     private static LanAccessSettings enabledSettings() {
         LanAccessSettings settings = mock(LanAccessSettings.class);
         when(settings.isEnabled()).thenReturn(true);
+        when(settings.isAccessKeyRequired()).thenReturn(true);
         return settings;
     }
 

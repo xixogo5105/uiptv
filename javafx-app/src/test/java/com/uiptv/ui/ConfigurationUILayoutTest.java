@@ -29,33 +29,33 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     }
 
     @Test
-    void settingsPillBarReservesRowsFromFiveItemNarrowAllocation() throws Exception {
-        List<Double> heights = runOnFxThread(() -> {
+    void settingsSidebarSitsBesideTheScrollableSettings() throws Exception {
+        runOnFxThread(() -> {
             ConfigurationUI ui = new ConfigurationUI(null, null, null);
-            Scene scene = new Scene(ui, 520, 720);
-            scene.getStylesheets().add(Objects.requireNonNull(
-                    ConfigurationUILayoutTest.class.getResource("/application.css")
-            ).toExternalForm());
+            Scene scene = new Scene(ui, 960, 760);
             ui.applyCss();
+            ui.layout();
 
-            Region pillBar = (Region) findByStyle(ui, "uiptv-pill-bar");
-            ui.resize(1800, 720);
-            ui.layout();
-            ui.layout();
-            double wideLayoutHeight = pillBar.getHeight();
-
-            ui.resize(520, 720);
-            ui.layout();
-            ui.layout();
-            double narrowLayoutHeight = pillBar.getHeight();
-
+            Node sidebar = findByStyle(ui, "settings-popup-sidebar");
+            Node content = findByStyle(ui, "settings-popup-content");
+            assertTrue(sidebar.localToScene(sidebar.getBoundsInLocal()).getMaxX()
+                    <= content.localToScene(content.getBoundsInLocal()).getMinX());
+            List<Node> navigation = new ArrayList<>();
+            collectByStyle(sidebar, "settings-popup-nav-item", navigation);
+            assertEquals(6, navigation.stream().filter(node -> node.getId() != null && node.getId().startsWith("settings-nav-")).count());
+            assertTrue(navigation.stream().anyMatch(node -> "settings-nav-server".equals(node.getId())));
+            List<Node> shortcutGroups = new ArrayList<>();
+            collectByStyle(sidebar, "settings-popup-nav-shortcuts", shortcutGroups);
+            assertEquals(1, shortcutGroups.stream().filter(Node::isVisible).count());
+            var search = (javafx.scene.control.TextField) sidebar.lookup(".text-field");
+            search.setText(I18n.tr("configWebServer"));
+            List<Node> visibleCards = new ArrayList<>();
+            collectByStyle(content, "settings-section-card", visibleCards);
+            assertEquals(1, visibleCards.size());
             scene.setRoot(new Pane());
-            return List.of(wideLayoutHeight, narrowLayoutHeight);
+            return null;
         });
         waitForFxEvents();
-
-        assertEquals(40, heights.get(0), 0.01);
-        assertEquals(44, heights.get(1), 0.01);
     }
 
     @Test
@@ -148,7 +148,7 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     }
 
     @Test
-    void settingsCardsAnchorActionsToBottomAndAlignWithinEachRow() throws Exception {
+    void settingsCardsStackVerticallyWithActionsAtTheBottom() throws Exception {
         List<double[]> cards = runOnFxThread(() -> {
             ConfigurationUI ui = new ConfigurationUI(null, null, null);
             Scene scene = new Scene(ui, 1800, 1600);
@@ -187,13 +187,10 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
         for (double[] card : cards) {
             assertEquals(card[3], card[2], 1.0, "Save/Restore actions should stay at the card bottom");
         }
-        for (int first = 0; first < cards.size(); first++) {
-            for (int second = first + 1; second < cards.size(); second++) {
-                if (Math.abs(cards.get(first)[0] - cards.get(second)[0]) <= 0.5) {
-                    assertEquals(cards.get(first)[1], cards.get(second)[1], 1.0,
-                            "Cards in the same row should have the same height");
-                }
-            }
+        for (int index = 1; index < cards.size(); index++) {
+            double[] previous = cards.get(index - 1);
+            assertTrue(cards.get(index)[0] >= previous[0] + previous[1],
+                    "Settings sections should stack in a single column");
         }
     }
 

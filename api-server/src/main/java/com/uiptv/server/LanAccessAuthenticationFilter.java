@@ -43,6 +43,10 @@ final class LanAccessAuthenticationFilter implements Filter {
             chain.doFilter(request, response);
             return;
         }
+        if (!LanAccessSettings.getInstance().isAccessKeyRequired()) {
+            chain.doFilter(request, response);
+            return;
+        }
 
         String clientAddress = httpRequest.getRemoteAddr();
         if (isAuthorized(httpRequest.getHeader("Authorization"))) {

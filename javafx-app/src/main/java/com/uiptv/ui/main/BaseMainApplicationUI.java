@@ -20,6 +20,8 @@ import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.stage.Modality;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 
@@ -66,7 +68,6 @@ public abstract class BaseMainApplicationUI {
         ManageAccountUI manageAccountUI = new ManageAccountUI();
         ManageAccountColumn manageAccountColumn = new ManageAccountColumn(manageAccountUI);
         BookmarkChannelListUI bookmarkChannelListUI = new BookmarkChannelListUI(hostServices, this::toggleTheme);
-        AtomicReference<ConfigurationUI> configurationRef = new AtomicReference<>();
         AtomicReference<WatchingNowUI> watchingNowRef = new AtomicReference<>();
         setMinWidthForPane(bookmarkChannelListUI);
         setMinWidthForPane(accountListUI);
@@ -78,29 +79,19 @@ public abstract class BaseMainApplicationUI {
                 AppNavigationPane.ICON_ACCOUNT,
                 wrapToFill(accountListUI)
         );
-        Tab parseMultipleAccountTab = tabPane.createTab(I18n.tr("autoImportBulkAccounts"), AppNavigationPane.ICON_IMPORT, createDeferredPlaceholder());
         Tab bookmarkChannelListTab = tabPane.createTab(I18n.tr("autoFavoritesTitle"), AppNavigationPane.ICON_FAVORITE, bookmarkChannelListUI);
         Tab watchingNowTab = tabPane.createTab(I18n.tr("autoWatchingNow"), AppNavigationPane.ICON_WATCHING, createDeferredPlaceholder());
         Tab logDisplayTab = tabPane.createTab(I18n.tr("autoLogs"), AppNavigationPane.ICON_LOGS, createDeferredPlaceholder());
-        Tab configurationTab = tabPane.createTab(I18n.tr("autoSettings"), AppNavigationPane.ICON_SETTINGS, createDeferredPlaceholder());
 
         tabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
             AppNavigationController.setCurrentTarget(targetForTab(
                     newTab,
-                    configurationTab,
                     manageAccountTab,
-                    parseMultipleAccountTab,
                     logDisplayTab,
                     watchingNowTab,
                     bookmarkChannelListTab
             ));
             LogDisplayUI.setLoggingEnabled(newTab == logDisplayTab);
-            if (newTab == configurationTab) {
-                ConfigurationUI configurationUI = configurationRef.get();
-                if (configurationUI != null) {
-                    configurationUI.refreshFromCurrentConfiguration();
-                }
-            }
             if (newTab == watchingNowTab) {
                 WatchingNowUI watchingNowUI = watchingNowRef.get();
                 if (watchingNowUI != null) {
@@ -112,12 +103,10 @@ public abstract class BaseMainApplicationUI {
             }
         });
 
-        tabPane.getTabs().addAll(configurationTab, manageAccountTab, parseMultipleAccountTab, logDisplayTab, watchingNowTab, bookmarkChannelListTab);
+        tabPane.getTabs().addAll(manageAccountTab, logDisplayTab, watchingNowTab, bookmarkChannelListTab);
         configureAppNavigation(
                 tabPane,
-                configurationTab,
                 manageAccountTab,
-                parseMultipleAccountTab,
                 logDisplayTab,
                 watchingNowTab,
                 bookmarkChannelListTab,
@@ -156,14 +145,8 @@ public abstract class BaseMainApplicationUI {
         configureManageAccountUI(manageAccountUI, accountListUI, bookmarkChannelListUI, watchingNowSupplier);
 
         initializeDeferredTabs(new DeferredTabsContext(
-                configurationTab,
-                manageAccountTab,
-                parseMultipleAccountTab,
                 logDisplayTab,
                 watchingNowTab,
-                accountListUI,
-                bookmarkChannelListUI,
-                configurationRef,
                 watchingNowRef
         ));
         return scene;
@@ -171,9 +154,7 @@ public abstract class BaseMainApplicationUI {
 
     @SuppressWarnings("java:S107")
     private void configureAppNavigation(TabPane tabPane,
-                                        Tab configurationTab,
                                         Tab manageAccountTab,
-                                        Tab parseMultipleAccountTab,
                                         Tab logDisplayTab,
                                         Tab watchingNowTab,
                                         Tab bookmarkChannelListTab,
@@ -181,10 +162,20 @@ public abstract class BaseMainApplicationUI {
                                         BookmarkChannelListUI bookmarkChannelListUI,
                                         AtomicReference<WatchingNowUI> watchingNowRef) {
         EnumMap<AppNavigationController.Target, Runnable> actions = new EnumMap<>(AppNavigationController.Target.class);
-        actions.put(AppNavigationController.Target.SETTINGS, () -> selectTab(tabPane, configurationTab));
+        actions.put(AppNavigationController.Target.SETTINGS,
+                () -> showSettings(accountListUI, bookmarkChannelListUI, watchingNowRef));
         actions.put(AppNavigationController.Target.ACCOUNTS,
                 () -> selectTabAndFocus(tabPane, manageAccountTab, accountListUI::requestContentFocus));
-        actions.put(AppNavigationController.Target.IMPORT, () -> selectTab(tabPane, parseMultipleAccountTab));
+        actions.put(AppNavigationController.Target.IMPORT, () -> {
+            var previousTarget = AppNavigationController.currentTarget();
+            Platform.runLater(() -> {
+                try {
+                    ParseMultipleAccountUI.showPopup(primaryStage, accountListUI::refresh);
+                } finally {
+                    AppNavigationController.setCurrentTarget(previousTarget);
+                }
+            });
+        });
         actions.put(AppNavigationController.Target.LOGS, () -> selectTab(tabPane, logDisplayTab));
         actions.put(AppNavigationController.Target.WATCHING_NOW,
                 () -> selectTabAndFocus(tabPane, watchingNowTab, () -> {
@@ -256,20 +247,12 @@ public abstract class BaseMainApplicationUI {
     }
 
     private AppNavigationController.Target targetForTab(Tab selectedTab,
-                                                        Tab configurationTab,
                                                         Tab manageAccountTab,
-                                                        Tab parseMultipleAccountTab,
                                                         Tab logDisplayTab,
                                                         Tab watchingNowTab,
                                                         Tab bookmarkChannelListTab) {
-        if (selectedTab == configurationTab) {
-            return AppNavigationController.Target.SETTINGS;
-        }
         if (selectedTab == manageAccountTab) {
             return AppNavigationController.Target.ACCOUNTS;
-        }
-        if (selectedTab == parseMultipleAccountTab) {
-            return AppNavigationController.Target.IMPORT;
         }
         if (selectedTab == logDisplayTab) {
             return AppNavigationController.Target.LOGS;
@@ -388,38 +371,62 @@ public abstract class BaseMainApplicationUI {
             context.logDisplayTab().setContent(AppNavigationPane.wrapContent(logDisplayUI));
         };
 
-        Runnable loadParseMultiple = () -> {
-            ParseMultipleAccountUI parseMultipleAccountUI = new ParseMultipleAccountUI(hostServices, this::toggleTheme);
-            setMinWidthForPane(parseMultipleAccountUI);
-            configureParseMultipleAccountUI(parseMultipleAccountUI, context.accountListUI());
-            context.parseMultipleAccountTab().setContent(AppNavigationPane.wrapContent(parseMultipleAccountUI));
-        };
+        scheduleDeferredTabLoad(loadLogDisplay,
+                () -> scheduleDeferredTabLoad(loadWatchingNow, null));
+    }
 
-        Runnable loadConfiguration = () -> {
-            ConfigurationUI configurationUI = new ConfigurationUI(param -> {
-                Scene currentScene = primaryStage.getScene();
-                if (currentScene != null) {
-                    fontStyleConfigurer.accept(currentScene);
-                }
-                context.accountListUI().refresh();
-                context.bookmarkChannelListUI().forceReload();
-                WatchingNowUI watchingNowUI = context.watchingNowRef().get();
-                if (watchingNowUI != null) {
-                    watchingNowUI.forceReload();
-                }
-            }, hostServices, this::toggleTheme);
-            setMinWidthForPane(configurationUI);
-            context.configurationRef().set(configurationUI);
-            context.configurationTab().setContent(AppNavigationPane.wrapContent(configurationUI));
-            if (context.configurationTab().isSelected()) {
-                configurationUI.refreshFromCurrentConfiguration();
+    private void showSettings(AccountListUI accounts, BookmarkChannelListUI bookmarks,
+                              AtomicReference<WatchingNowUI> watchingNowRef) {
+        var previousTarget = AppNavigationController.currentTarget();
+        Stage popup = new Stage();
+        popup.initOwner(primaryStage);
+        popup.initModality(Modality.WINDOW_MODAL);
+        popup.setTitle(I18n.tr("autoSettings"));
+
+        ConfigurationUI settings = new ConfigurationUI(param -> {
+            fontStyleConfigurer.accept(primaryStage.getScene());
+            if (popup.getScene() != null) {
+                fontStyleConfigurer.accept(popup.getScene());
             }
-        };
+            accounts.refresh();
+            bookmarks.forceReload();
+            WatchingNowUI watchingNow = watchingNowRef.get();
+            if (watchingNow != null) {
+                watchingNow.forceReload();
+            }
+        }, hostServices, popup::close);
 
-        scheduleDeferredTabLoad(loadConfiguration,
-                () -> scheduleDeferredTabLoad(loadParseMultiple,
-                        () -> scheduleDeferredTabLoad(loadLogDisplay,
-                                () -> scheduleDeferredTabLoad(loadWatchingNow, null))));
+        var screen = Screen.getScreensForRectangle(primaryStage.getX(), primaryStage.getY(),
+                primaryStage.getWidth(), primaryStage.getHeight()).stream().findFirst().orElse(Screen.getPrimary());
+        var bounds = screen.getVisualBounds();
+        Scene scene = new Scene(settings, Math.min(960, bounds.getWidth() - 48), Math.min(760, bounds.getHeight() - 80));
+        UiI18n.applySceneOrientation(scene);
+        fontStyleConfigurer.accept(scene);
+        scene.setOnKeyPressed(event -> {
+            if (event.getCode() == javafx.scene.input.KeyCode.ESCAPE) {
+                popup.close();
+            }
+        });
+        popup.setScene(scene);
+        popup.setMinWidth(Math.min(620, bounds.getWidth()));
+        popup.setMinHeight(Math.min(420, bounds.getHeight()));
+        popup.setOnShown(event -> {
+            popup.setX(Math.clamp(primaryStage.getX() + (primaryStage.getWidth() - popup.getWidth()) / 2,
+                    bounds.getMinX(), Math.max(bounds.getMinX(), bounds.getMaxX() - popup.getWidth())));
+            popup.setY(Math.clamp(primaryStage.getY() + (primaryStage.getHeight() - popup.getHeight()) / 2,
+                    bounds.getMinY(), Math.max(bounds.getMinY(), bounds.getMaxY() - popup.getHeight())));
+        });
+        popup.setOnHidden(event -> {
+            AppNavigationController.setCurrentTarget(previousTarget);
+            scene.getPreferences().colorSchemeProperty().unbind();
+            scene.setOnKeyPressed(null);
+            scene.setRoot(new Pane());
+            popup.setScene(null);
+            popup.setOnShown(null);
+            popup.setOnHidden(null);
+            fontStyleConfigurer.accept(primaryStage.getScene());
+        });
+        popup.show();
     }
 
     private void scheduleDeferredTabLoad(Runnable loader, Runnable nextStep) {
@@ -525,10 +532,6 @@ public abstract class BaseMainApplicationUI {
         });
     }
 
-    private void configureParseMultipleAccountUI(ParseMultipleAccountUI parseMultipleAccountUI, AccountListUI accountListUI) {
-        parseMultipleAccountUI.addCallbackHandler(param -> accountListUI.refresh());
-    }
-
     private void setMinWidthForPane(Region pane) {
         pane.setMinWidth((double) guidedMaxWidthPixels / 4);
     }
@@ -612,14 +615,8 @@ public abstract class BaseMainApplicationUI {
     }
 
     private record DeferredTabsContext(
-            Tab configurationTab,
-            Tab manageAccountTab,
-            Tab parseMultipleAccountTab,
             Tab logDisplayTab,
             Tab watchingNowTab,
-            AccountListUI accountListUI,
-            BookmarkChannelListUI bookmarkChannelListUI,
-            AtomicReference<ConfigurationUI> configurationRef,
             AtomicReference<WatchingNowUI> watchingNowRef
     ) {
     }
