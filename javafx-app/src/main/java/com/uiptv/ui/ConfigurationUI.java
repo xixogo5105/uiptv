@@ -110,6 +110,7 @@ public class ConfigurationUI extends VBox {
     private final VBox settingsCardPane = new VBox(24);
     private final VBox settingsNavigation = new VBox(2);
     private final ScrollPane settingsScroll = new ScrollPane(settingsCardPane);
+    private final Map<Node, SettingsNavTarget> settingsNavTargets = new LinkedHashMap<>();
     private final ToggleGroup settingsNavSelection = new ToggleGroup();
     private final ToggleGroup settingsShortcutSelection = new ToggleGroup();
     private final Map<SettingsSection, VBox> settingsCards = new LinkedHashMap<>();
@@ -241,6 +242,9 @@ public class ConfigurationUI extends VBox {
 
     private record SettingsSection(String id, String title, Node statusIcon, Node content, Hyperlink helpLink,
                                    String searchText) {
+    }
+
+    private record SettingsNavTarget(ToggleButton section, ToggleButton shortcut) {
     }
 
     private record SettingsShortcut(String labelKey, Node target) {
@@ -504,6 +508,9 @@ public class ConfigurationUI extends VBox {
         sidebar.setPrefWidth(224);
         sidebar.setMaxWidth(224);
         configureSettingsScroll(settingsScroll);
+        settingsScroll.setId("settings-content-scroll");
+        settingsScroll.vvalueProperty().addListener((_, _, _) -> updateSettingsScrollHighlight());
+        settingsScroll.viewportBoundsProperty().addListener((_, _, _) -> updateSettingsScrollHighlight());
         HBox.setHgrow(settingsScroll, Priority.ALWAYS);
 
         HBox body = new HBox(sidebar, settingsScroll);
@@ -523,6 +530,7 @@ public class ConfigurationUI extends VBox {
 
     private void refreshSettingsCards() {
         String query = settingsSearchTextField.getText().trim().toLowerCase(Locale.ROOT);
+        settingsNavTargets.clear();
         settingsNavSelection.getToggles().clear();
         settingsShortcutSelection.getToggles().clear();
         settingsNavigation.getChildren().clear();
@@ -535,10 +543,11 @@ public class ConfigurationUI extends VBox {
                     button.setToggleGroup(settingsNavSelection);
                     button.setMaxWidth(Double.MAX_VALUE);
                     button.getStyleClass().add("settings-popup-nav-item");
+                    var sectionTarget = new SettingsNavTarget(button, null);
+                    settingsNavTargets.put(entry.getValue(), sectionTarget);
                     button.setOnAction(event -> {
-                        button.setSelected(true);
-                        settingsShortcutSelection.selectToggle(null);
                         scrollToSettingsNode(entry.getValue());
+                        selectSettingsNavTarget(sectionTarget);
                     });
                     settingsNavigation.getChildren().add(button);
                     VBox shortcuts = new VBox();
@@ -556,11 +565,12 @@ public class ConfigurationUI extends VBox {
                         link.setGraphic(marker);
                         link.setMaxWidth(Double.MAX_VALUE);
                         link.getStyleClass().addAll("settings-popup-nav-item", "settings-popup-nav-shortcut");
+                        var shortcutTarget = new SettingsNavTarget(button, link);
+                        Node target = shortcut.target();
+                        settingsNavTargets.put(target, shortcutTarget);
                         link.setOnAction(event -> {
-                            button.setSelected(true);
-                            link.setSelected(true);
-                            Node target = shortcut.target();
-                            scrollToSettingsNode(target.isVisible() ? target : entry.getValue());
+                            scrollToSettingsNode(isSettingsAnchorVisible(target) ? target : entry.getValue());
+                            selectSettingsNavTarget(shortcutTarget);
                         });
                         shortcuts.getChildren().add(link);
                     }
@@ -576,12 +586,63 @@ public class ConfigurationUI extends VBox {
         settingsScroll.setVvalue(0);
     }
 
+    private void updateSettingsScrollHighlight() {
+        double viewportHeight = settingsScroll.getViewportBounds().getHeight();
+        double scrollableHeight = settingsCardPane.getHeight() - viewportHeight;
+        if (viewportHeight <= 0 || scrollableHeight <= 0) {
+            return;
+        }
+
+        double scrollTop = settingsScroll.getVvalue() * scrollableHeight;
+        // At the bottom, include the final anchors that cannot reach the top of the viewport.
+        double readingPosition = settingsScroll.getVvalue() >= 1
+                ? scrollTop + viewportHeight
+                : scrollTop + settingsCardPane.getPadding().getTop() + 8;
+        SettingsNavTarget active = null;
+        double closest = Double.NEGATIVE_INFINITY;
+        for (var entry : settingsNavTargets.entrySet()) {
+            Node anchor = entry.getKey();
+            if (!isSettingsAnchorVisible(anchor)) {
+                continue;
+            }
+            double top = settingsAnchorTop(anchor);
+            if (top <= readingPosition && top >= closest) {
+                active = entry.getValue();
+                closest = top;
+            }
+        }
+        if (active != null) {
+            selectSettingsNavTarget(active);
+        }
+    }
+
+    private boolean isSettingsAnchorVisible(Node anchor) {
+        for (Node node = anchor; node != null; node = node.getParent()) {
+            if (!node.isVisible() || !node.isManaged()) {
+                return false;
+            }
+            if (node == settingsCardPane) {
+                return anchor.getScene() != null;
+            }
+        }
+        return false;
+    }
+
+    private double settingsAnchorTop(Node anchor) {
+        return settingsCardPane.sceneToLocal(anchor.localToScene(anchor.getBoundsInLocal())).getMinY();
+    }
+
+    private void selectSettingsNavTarget(SettingsNavTarget target) {
+        settingsNavSelection.selectToggle(target.section());
+        settingsShortcutSelection.selectToggle(target.shortcut());
+    }
+
     private void scrollToSettingsNode(Node node) {
         settingsCardPane.layout();
         double scrollableHeight = settingsCardPane.getHeight() - settingsScroll.getViewportBounds().getHeight();
         if (scrollableHeight > 0 && node.getScene() != null) {
-            double y = settingsCardPane.sceneToLocal(node.localToScene(node.getBoundsInLocal())).getMinY();
-            settingsScroll.setVvalue(Math.clamp((y - settingsCardPane.getPadding().getTop()) / scrollableHeight, 0, 1));
+            double top = settingsAnchorTop(node) - settingsCardPane.getPadding().getTop();
+            settingsScroll.setVvalue(Math.clamp(top / scrollableHeight, 0, 1));
         }
     }
 

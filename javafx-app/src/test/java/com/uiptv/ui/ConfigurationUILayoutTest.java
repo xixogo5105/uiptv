@@ -7,6 +7,8 @@ import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Labeled;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import org.junit.jupiter.api.BeforeAll;
@@ -52,6 +54,47 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
             List<Node> visibleCards = new ArrayList<>();
             collectByStyle(content, "settings-section-card", visibleCards);
             assertEquals(1, visibleCards.size());
+            scene.setRoot(new Pane());
+            return null;
+        });
+        waitForFxEvents();
+    }
+
+    @Test
+    void scrollingSelectsTheSectionAndSubsectionInBothDirections() throws Exception {
+        runOnFxThread(() -> {
+            ConfigurationUI ui = new ConfigurationUI(null, null, null);
+            Scene scene = new Scene(ui, 960, 480);
+            ui.applyCss();
+            ui.layout();
+
+            var scroll = (ScrollPane) ui.lookup("#settings-content-scroll");
+            var players = (ToggleButton) ui.lookup("#settings-nav-players");
+            var appearance = (ToggleButton) ui.lookup("#settings-nav-appearance");
+            var tmdb = (ToggleButton) ui.lookup("#settings-nav-tmdb");
+            var pane = (Region) scroll.getContent();
+            var sections = new ArrayList<Node>();
+            collectByStyle(pane, "settings-section-card", sections);
+            double scrollableHeight = pane.getHeight() - scroll.getViewportBounds().getHeight();
+
+            double appearancePosition = sections.get(2).getLayoutY() / scrollableHeight;
+            assertTrue(appearancePosition > 0 && appearancePosition < 1);
+            scroll.setVvalue(appearancePosition);
+            assertTrue(appearance.isSelected());
+            scroll.setVvalue(1);
+            assertTrue(tmdb.isSelected());
+            var shortcuts = new ArrayList<Node>();
+            collectByStyle(ui, "settings-popup-nav-shortcut", shortcuts);
+            assertEquals(List.of(I18n.tr("configTmdbApiGuideLink")), shortcuts.stream()
+                    .map(ToggleButton.class::cast)
+                    .filter(ToggleButton::isSelected)
+                    .map(ToggleButton::getText)
+                    .toList());
+
+            scroll.setVvalue(0);
+            assertTrue(players.isSelected());
+            assertFalse(tmdb.isSelected());
+            assertTrue(shortcuts.stream().map(ToggleButton.class::cast).noneMatch(ToggleButton::isSelected));
             scene.setRoot(new Pane());
             return null;
         });
