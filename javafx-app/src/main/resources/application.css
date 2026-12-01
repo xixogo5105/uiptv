@@ -4044,7 +4044,7 @@
 }
 
 .watching-now-episode-card.selected-card .episode-menu-button .play-menu-icon-ring {
-    -fx-stroke: transparent;
+    -fx-stroke: -uiptv-selected-card-fg;
 }
 
 .watching-now-episode-card.selected-card .episode-menu-button .play-menu-icon-dot {

@@ -1,6 +1,5 @@
 package com.uiptv.ui;
 
-import javafx.event.Event;
 import com.uiptv.model.Account;
 import com.uiptv.model.AccountMediaContext;
 import com.uiptv.model.Channel;
@@ -1618,10 +1617,19 @@ public abstract class BaseWatchingNowUI extends VBox implements SearchTarget {
         watching.setMaxWidth(Double.MAX_VALUE);
         watching.setVisible(row.watched);
         watching.setManaged(row.watched);
-        Button play = new PlayMenuButton(I18n.tr("autoPlay2"));
-        play.getStyleClass().add("episode-play-button");
-        play.setOnAction(Event::consume);
-        badges.getChildren().add(play);
+        PlayMenuButton menuButton = new PlayMenuButton(I18n.tr("autoPlay2"));
+        menuButton.getStyleClass().add("episode-menu-button");
+        // Watching Now episode cards do not use ResponsiveCardGrid's hover reveal hook.
+        // Keep the action visible on every episode so its menu is discoverable.
+        menuButton.reveal();
+        menuButton.setOnAction(event -> {
+            event.consume();
+            ContextMenu menu = new ContextMenu();
+            menu.getStyleClass().add("episode-context-menu");
+            UiI18n.preparePopupControl(menu, menuButton);
+            showEpisodeContextMenu(menu, menuButton, data, row);
+        });
+        badges.getChildren().add(menuButton);
         badges.getChildren().add(watching);
         data.watchingLabels.put(row, watching);
         return badges;
@@ -1761,7 +1769,6 @@ public abstract class BaseWatchingNowUI extends VBox implements SearchTarget {
             } else if (event.getClickCount() == 1) {
                 setSelectedEpisodeCard(data, root);
                 root.requestFocus();
-                showEpisodeContextMenu(episodeMenu, root, data, row);
             }
         }
     }
@@ -2044,6 +2051,13 @@ public abstract class BaseWatchingNowUI extends VBox implements SearchTarget {
         double x = target.localToScreen(target.getBoundsInLocal()).getMinX() + target.getWidth() - 8;
         double y = target.localToScreen(target.getBoundsInLocal()).getMinY() + 8;
         showEpisodeContextMenu(rowMenu, target, data, item, x, y);
+    }
+
+    private void showEpisodeContextMenu(ContextMenu rowMenu, Button owner, SeriesPanelData data, WatchingEpisode item) {
+        populateEpisodeContextMenu(rowMenu, data, item);
+        if (!rowMenu.getItems().isEmpty()) {
+            rowMenu.show(owner, javafx.geometry.Side.BOTTOM, 0, 0);
+        }
     }
 
     private void showEpisodeContextMenu(ContextMenu rowMenu,
