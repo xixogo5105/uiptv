@@ -5774,7 +5774,7 @@ private fun AppTabs(
             if (brandMark != null) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(80.dp)
                         .padding(top = 8.dp, bottom = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
