@@ -194,7 +194,10 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             val stream = if (status >= 300) connection.errorStream else connection.inputStream
             val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
             if (status >= 300) {
-                if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                val authenticationChallenge = connection.getHeaderField("WWW-Authenticate").orEmpty()
+                if (status == HttpURLConnection.HTTP_UNAUTHORIZED &&
+                    authenticationChallenge.contains("realm=\"UIPTV LAN\"", ignoreCase = true)
+                ) {
                     throw IOException("The desktop server requires a valid LAN access key. Enter it in Desktop sync settings.")
                 }
                 val message = bytes.toString(Charsets.UTF_8).ifBlank { "Remote sync request failed with status $status." }
