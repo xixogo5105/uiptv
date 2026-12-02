@@ -20,8 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,6 +47,7 @@ import com.uiptv.mobile.shared.logging.AndroidAppLog
 import com.uiptv.mobile.shared.playback.PlayerChoice
 import com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository
 import com.uiptv.mobile.shared.settings.AndroidSQLiteFilterSettingsRepository
+import com.uiptv.mobile.shared.settings.AndroidSQLiteThemeSettingsRepository
 import com.uiptv.mobile.shared.settings.MobileBackupArchive
 import com.uiptv.mobile.shared.sync.AndroidRemoteSyncClient
 import com.uiptv.mobile.shared.sync.AndroidRemoteSyncPullService
@@ -89,6 +88,7 @@ class MainActivity : ComponentActivity() {
         val browseRepository = AndroidSQLiteBrowseRepository(databaseHelper)
         val epgRepository = com.uiptv.mobile.shared.epg.AndroidEpgRepository(this, databaseHelper, preferences)
         val filterRepository = AndroidSQLiteFilterSettingsRepository(databaseHelper)
+        val themeSettingsRepository = AndroidSQLiteThemeSettingsRepository(databaseHelper)
         val backupManager = AndroidDatabaseBackupManager(this, databaseHelper)
         val cacheScheduler = AndroidCacheRefreshScheduler(this)
         val localDataResetter = AndroidLocalDataResetter(databaseHelper)
@@ -114,13 +114,6 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val darkTheme = isSystemInDarkTheme()
-            val deviceColorScheme: ColorScheme? = remember(darkTheme) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (darkTheme) dynamicDarkColorScheme(this@MainActivity)
-                    else dynamicLightColorScheme(this@MainActivity)
-                } else null
-            }
             val timeZoneOptions = remember {
                 java.util.TimeZone.getAvailableIDs().toList().sorted()
             }
@@ -162,7 +155,13 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 UiptvMobileApp(
-                    colorScheme = deviceColorScheme,
+                    themeSettingsActions = themeSettingsRepository,
+                    colorScheme = { darkTheme ->
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            if (darkTheme) dynamicDarkColorScheme(this@MainActivity)
+                            else dynamicLightColorScheme(this@MainActivity)
+                        } else null
+                    },
                     navigationBrandMark = {
                         Image(
                             painter = painterResource(R.mipmap.ic_launcher_round),

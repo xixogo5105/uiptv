@@ -173,6 +173,9 @@ import com.uiptv.mobile.shared.settings.AndroidPlayerPreference
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import com.uiptv.mobile.shared.settings.AndroidPreferenceSnapshot
 import com.uiptv.mobile.shared.settings.AndroidFilterSettings
+import com.uiptv.mobile.shared.settings.MobileThemeAccent
+import com.uiptv.mobile.shared.settings.MobileThemeMode
+import com.uiptv.mobile.shared.settings.MobileThemeSettingsActions
 import com.uiptv.mobile.shared.settings.BackupRestoreResult
 import com.uiptv.mobile.shared.settings.MobileBackupArchive
 import com.uiptv.mobile.shared.settings.PanelVisibilityPreference
@@ -334,6 +337,7 @@ fun UiptvMobileApp(
     filterActions: FilterUiActions = FilterUiActions.preview(),
     panelVisibilityActions: PanelVisibilityUiActions = PanelVisibilityUiActions.preview(),
     backupRestoreActions: BackupRestoreUiActions = BackupRestoreUiActions.preview(),
+    themeSettingsActions: MobileThemeSettingsActions = MobileThemeSettingsActions.preview(),
     proActions: ProBillingUiActions = ProBillingUiActions.preview(),
     localPlaylistPicker: LocalPlaylistPicker? = null,
     backupFileCreator: BackupFileCreator? = null,
@@ -341,7 +345,7 @@ fun UiptvMobileApp(
     logoRenderer: LogoRenderer = { _, _, _ -> },
     playerIconRenderer: PlayerIconRenderer = { choice, modifier -> DefaultPlayerIcon(choice, modifier) },
     backHandler: @Composable (enabled: Boolean, onBack: () -> Unit) -> Unit = { _, _ -> },
-    colorScheme: ColorScheme? = null,
+    colorScheme: (darkTheme: Boolean) -> ColorScheme? = { null },
     navigationBrandMark: (@Composable () -> Unit)? = null,
     timeZoneOptions: List<String> = DefaultMobileTimeZones
 ) {
@@ -350,6 +354,8 @@ fun UiptvMobileApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedBrowseAccount by remember { mutableStateOf<MobileAccount?>(null) }
     var showThumbnails by remember { mutableStateOf(false) }
+    var selectedThemeMode by remember { mutableStateOf(MobileThemeMode.SYSTEM) }
+    var selectedThemeAccent by remember { mutableStateOf(MobileThemeAccent.BLUE) }
     var wideSearchVisible by rememberSaveable { mutableStateOf(false) }
     var wideNavigationVisible by rememberSaveable { mutableStateOf(false) }
     var panelVisibilityPreference by remember { mutableStateOf(PanelVisibilityPreference()) }
@@ -377,23 +383,35 @@ fun UiptvMobileApp(
             .onSuccess { panelVisibilityPreference = it }
     }
 
-    val useDarkTheme = isSystemInDarkTheme()
-    val baseColorScheme = colorScheme ?: if (useDarkTheme) UiptvDarkColorScheme else UiptvLightColorScheme
-    val blueAccent = if (useDarkTheme) Color(0xFFB5CEFF) else Color(0xFF356AC3)
-    val blueOnAccent = if (useDarkTheme) Color(0xFF17365F) else Color.White
-    val blueContainer = if (useDarkTheme) Color(0xFF2B4468) else Color(0xFFE6EFFD)
-    val blueOnContainer = if (useDarkTheme) Color(0xFFE3EEFF) else Color(0xFF17365F)
+    LaunchedEffect(themeSettingsActions) {
+        runCatching { themeSettingsActions.load() }.onSuccess {
+            selectedThemeMode = it.mode
+            selectedThemeAccent = it.accent
+        }
+    }
+
+    val useDarkTheme = when (selectedThemeMode) {
+        MobileThemeMode.LIGHT -> false
+        MobileThemeMode.DARK -> true
+        MobileThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val baseColorScheme = colorScheme(useDarkTheme)
+        ?: if (useDarkTheme) UiptvDarkColorScheme else UiptvLightColorScheme
+    val selectedAccent = Color(0xFF000000.toInt() or selectedThemeAccent.rgb)
+    val accentOnColor = if (selectedThemeAccent == MobileThemeAccent.YELLOW || selectedThemeAccent == MobileThemeAccent.ORANGE) Color.Black else Color.White
+    val accentContainer = if (useDarkTheme) selectedAccent.copy(alpha = 0.30f) else selectedAccent.copy(alpha = 0.16f)
+    val accentOnContainer = if (useDarkTheme) Color(0xFFF5F5F5) else Color(0xFF202020)
     val activeColorScheme = baseColorScheme.copy(
-        primary = blueAccent,
-        onPrimary = blueOnAccent,
-        primaryContainer = blueContainer,
-        onPrimaryContainer = blueOnContainer,
-        secondary = if (useDarkTheme) Color(0xFFB6CCF2) else Color(0xFF4F6F9F),
-        onSecondary = blueOnAccent,
-        secondaryContainer = blueContainer,
-        onSecondaryContainer = blueOnContainer,
-        tertiary = if (useDarkTheme) Color(0xFFAFC7EC) else Color(0xFF56759F),
-        onTertiary = blueOnAccent
+        primary = selectedAccent,
+        onPrimary = accentOnColor,
+        primaryContainer = accentContainer,
+        onPrimaryContainer = accentOnContainer,
+        secondary = selectedAccent,
+        onSecondary = accentOnColor,
+        secondaryContainer = accentContainer,
+        onSecondaryContainer = accentOnContainer,
+        tertiary = selectedAccent,
+        onTertiary = accentOnColor
     )
     val palette = UiptvPalette(
         primary = activeColorScheme.primary,
@@ -461,6 +479,11 @@ fun UiptvMobileApp(
                                 playbackActions = playbackActions,
                                 filterActions = filterActions,
                                 backupRestoreActions = backupRestoreActions,
+                                themeSettingsActions = themeSettingsActions,
+                                selectedThemeMode = selectedThemeMode,
+                                selectedThemeAccent = selectedThemeAccent,
+                                onThemeModeSelected = { selectedThemeMode = it },
+                                onThemeAccentSelected = { selectedThemeAccent = it },
                                 proActions = proActions,
                                 localPlaylistPicker = localPlaylistPicker,
                                 backupFileCreator = backupFileCreator,
@@ -501,6 +524,11 @@ fun UiptvMobileApp(
                                 playbackActions = playbackActions,
                                 filterActions = filterActions,
                                 backupRestoreActions = backupRestoreActions,
+                                themeSettingsActions = themeSettingsActions,
+                                selectedThemeMode = selectedThemeMode,
+                                selectedThemeAccent = selectedThemeAccent,
+                                onThemeModeSelected = { selectedThemeMode = it },
+                                onThemeAccentSelected = { selectedThemeAccent = it },
                                 proActions = proActions,
                                 localPlaylistPicker = localPlaylistPicker,
                                 backupFileCreator = backupFileCreator,
@@ -543,6 +571,11 @@ private fun CurrentTab(
     playbackActions: PlaybackUiActions,
     filterActions: FilterUiActions,
     backupRestoreActions: BackupRestoreUiActions,
+    themeSettingsActions: MobileThemeSettingsActions,
+    selectedThemeMode: MobileThemeMode,
+    selectedThemeAccent: MobileThemeAccent,
+    onThemeModeSelected: (MobileThemeMode) -> Unit,
+    onThemeAccentSelected: (MobileThemeAccent) -> Unit,
     proActions: ProBillingUiActions,
     localPlaylistPicker: LocalPlaylistPicker?,
     backupFileCreator: BackupFileCreator?,
@@ -641,6 +674,11 @@ private fun CurrentTab(
                     playbackActions,
                     filterActions,
                     backupRestoreActions,
+                    themeSettingsActions,
+                    selectedThemeMode,
+                    selectedThemeAccent,
+                    onThemeModeSelected,
+                    onThemeAccentSelected,
                     proActions,
                     backupFileCreator,
                     restoreFilePicker,
@@ -3132,6 +3170,11 @@ private fun RemoteSyncScreen(
     playbackActions: PlaybackUiActions,
     filterActions: FilterUiActions,
     backupRestoreActions: BackupRestoreUiActions,
+    themeSettingsActions: MobileThemeSettingsActions,
+    selectedThemeMode: MobileThemeMode,
+    selectedThemeAccent: MobileThemeAccent,
+    onThemeModeSelected: (MobileThemeMode) -> Unit,
+    onThemeAccentSelected: (MobileThemeAccent) -> Unit,
     proActions: ProBillingUiActions,
     backupFileCreator: BackupFileCreator?,
     restoreFilePicker: RestoreFilePicker?,
@@ -3480,6 +3523,52 @@ private fun RemoteSyncScreen(
         }
         if (settingsPage == "appearance") {
         SettingsPanel {
+            Text(MobileMessages.text("configDarkTheme"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MobileThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = selectedThemeMode == mode,
+                        onClick = {
+                            scope.launch {
+                                runCatching { themeSettingsActions.saveMode(mode) }
+                                    .onSuccess { onThemeModeSelected(mode) }
+                            }
+                        },
+                        label = {
+                            Text(MobileMessages.text(when (mode) {
+                                MobileThemeMode.LIGHT -> "commonLight"
+                                MobileThemeMode.DARK -> "commonDark"
+                                MobileThemeMode.SYSTEM -> "commonSystem"
+                            }))
+                        }
+                    )
+                }
+            }
+            Text(MobileMessages.text("configAccentColor"), style = MaterialTheme.typography.bodyLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MobileThemeAccent.entries.forEach { accent ->
+                    val selected = selectedThemeAccent == accent
+                    Box(
+                        modifier = Modifier
+                            .size(if (selected) 38.dp else 30.dp)
+                            .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
+                            .padding(if (selected) 4.dp else 0.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF000000.toInt() or accent.rgb))
+                            .clickable {
+                                scope.launch {
+                                    runCatching { themeSettingsActions.saveAccent(accent) }
+                                        .onSuccess { onThemeAccentSelected(accent) }
+                                }
+                            }
+                            .semantics { contentDescription = MobileMessages.text(accent.messageKey) }
+                    )
+                }
+            }
             SettingsSwitchRow(
                 title = if (filters.enableThumbnails) "Thumbnail Mode is enabled" else "Plaintext mode is enabled",
                 description = "Show channel and title artwork.",
