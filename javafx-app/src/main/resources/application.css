@@ -1197,10 +1197,22 @@
 }
 
 .manage-account-dock-save {
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
     -fx-min-height: 30;
     -fx-pref-height: 30;
-    -fx-padding: 5 10 5 10;
+    -fx-padding: 5 12 5 12;
     -fx-font-size: 0.86em;
+    -fx-font-weight: bold;
+}
+
+.manage-account-dock-save:hover,
+.manage-account-dock-save:focused {
+    -fx-background-color: -uiptv-nav-selected-bg;
 }
 
 .account-list-panel {
@@ -4427,15 +4439,15 @@
 .manage-account-info-profile-button,
 .account-info-popup-copy-button,
 .account-info-popup-close-button {
-    -fx-background-color: -uiptv-action-bg;
-    -fx-border-color: -uiptv-action-bg;
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-border-color: -uiptv-glass-border;
     -fx-border-width: 1;
-    -fx-background-radius: 999;
-    -fx-border-radius: 999;
-    -fx-padding: 5 10 5 10;
-    -fx-text-fill: -uiptv-action-fg;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-padding: 5 12 5 12;
+    -fx-text-fill: -uiptv-text-primary;
     -fx-font-size: 0.82em;
-    -fx-font-weight: 900;
+    -fx-font-weight: bold;
 }
 
 .manage-account-info-profile-button:hover,
@@ -4444,8 +4456,8 @@
 .account-info-popup-copy-button:focused,
 .account-info-popup-close-button:hover,
 .account-info-popup-close-button:focused {
-    -fx-background-color: -uiptv-action-hover-bg;
-    -fx-border-color: -uiptv-action-hover-bg;
+    -fx-background-color: -uiptv-nav-selected-bg;
+    -fx-border-color: -uiptv-glass-border;
 }
 
 .account-info-popup-root {

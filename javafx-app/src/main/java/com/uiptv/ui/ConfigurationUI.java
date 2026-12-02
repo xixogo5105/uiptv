@@ -520,8 +520,7 @@ public class ConfigurationUI extends VBox {
         });
         Region footerSpacer = new Region();
         HBox.setHgrow(footerSpacer, Priority.ALWAYS);
-        HBox footerActions = new HBox(8, saveButton, closeButton);
-        HBox footer = new HBox(8, restoreButton, footerSpacer, footerActions);
+        HBox footer = new HBox(8, restoreButton, closeButton, footerSpacer, saveButton);
         footer.getStyleClass().add("settings-popup-footer");
         contentContainer.getChildren().setAll(body, footer);
         VBox.setVgrow(contentContainer, Priority.ALWAYS);
