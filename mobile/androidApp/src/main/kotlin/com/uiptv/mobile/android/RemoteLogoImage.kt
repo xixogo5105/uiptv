@@ -2,7 +2,7 @@ package com.uiptv.mobile.android
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +53,7 @@ fun RemoteLogoImage(
         val fallbackModifier = if (isChannelLogo) {
             modifier
                 .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp))
         } else {
             modifier
         }
@@ -63,7 +63,7 @@ fun RemoteLogoImage(
         ) {
             Text(
                 text = remember(contentDescription) { fallbackInitials(contentDescription) },
-                color = if (isChannelLogo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isChannelLogo) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 16.sp),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
