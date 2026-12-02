@@ -1046,9 +1046,12 @@ public class AccountListUI extends HBox implements SearchTarget {
         }
         if (expiryText != null && !expiryText.isBlank()) {
             typeLine.getChildren().add(createAccountTypeText(typeText.isBlank() ? "" : " ("));
+            Text expirySignal = createAccountTypeText("● ");
+            expirySignal.getStyleClass().add("account-card-expiry-signal");
+            expirySignal.setStyle("-fx-fill: " + AccountInfoUiUtil.colorForExpiry(item.getExpiryState()) + ";");
+            typeLine.getChildren().add(expirySignal);
             Text expiryDate = createAccountTypeText(expiryText);
             expiryDate.getStyleClass().add("account-card-expiry-date");
-            expiryDate.setStyle("-fx-fill: " + AccountInfoUiUtil.colorForExpiry(item.getExpiryState()) + ";");
             typeLine.getChildren().add(expiryDate);
             if (!typeText.isBlank()) {
                 typeLine.getChildren().add(createAccountTypeText(")"));

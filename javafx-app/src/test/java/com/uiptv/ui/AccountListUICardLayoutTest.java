@@ -10,6 +10,8 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.scene.Node;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
+import javafx.scene.text.Text;
+import javafx.scene.text.TextFlow;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -102,6 +104,39 @@ class AccountListUICardLayoutTest extends DbBackedUiTest {
 
         assertFalse(runOnFxThread(() -> hasStyleClass(card, "account-card-pin-icon")),
                 "Unpinned accounts must not render a pin marker");
+    }
+
+    @Test
+    void accountExpiryDateUsesAccentAndHasTrafficLightSignal() throws Exception {
+        AccountListUI ui = runOnFxThread(() -> new AccountListUI(null, null));
+        AccountListUI.AccountItem item = new AccountListUI.AccountItem(
+                new SimpleStringProperty("Expiry"),
+                new SimpleStringProperty("expiry-id"),
+                new SimpleStringProperty("Stalker Portal"),
+                false,
+                0,
+                0,
+                0,
+                "14 Apr 27",
+                AccountInfoUiUtil.ExpiryState.WARNING
+        );
+
+        TextFlow typeLine = runOnFxThread(() -> (TextFlow) invoke(ui, "createAccountTypeLine",
+                new Class<?>[]{AccountListUI.AccountItem.class}, item));
+
+        assertTrue(runOnFxThread(() -> typeLine.getChildren().stream()
+                        .filter(Text.class::isInstance)
+                        .map(Text.class::cast)
+                        .anyMatch(text -> text.getStyleClass().contains("account-card-expiry-date")
+                                && text.getStyle().isEmpty())),
+                "Expiry date text should use its theme accent style class without an inline traffic color");
+        assertTrue(runOnFxThread(() -> typeLine.getChildren().stream()
+                        .filter(Text.class::isInstance)
+                        .map(Text.class::cast)
+                        .anyMatch(text -> text.getStyleClass().contains("account-card-expiry-signal")
+                                && text.getText().equals("● ")
+                                && text.getStyle().contains(AccountInfoUiUtil.colorForExpiry(AccountInfoUiUtil.ExpiryState.WARNING)))),
+                "Expiry date should have a warning colored traffic light signal");
     }
 
     @Test
