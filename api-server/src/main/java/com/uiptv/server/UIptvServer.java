@@ -18,6 +18,7 @@ import org.eclipse.jetty.ee9.websocket.server.config.JettyWebSocketServletContai
 
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 
 import static com.uiptv.util.AppLog.addInfoLog;
@@ -37,7 +38,7 @@ public class UIptvServer {
         boolean httpsEnabled = isHttpsServerEnabled();
         String httpsPort = getHttpsPort();
         int securePort = Integer.parseInt(httpsPort);
-        if (httpsEnabled && securePort == port) {
+        if (httpsEnabled && port != 0 && securePort != 0 && securePort == port) {
             throw new IOException("HTTPS server port must be different from HTTP server port.");
         }
         int workerThreads = Math.max(MIN_HTTP_WORKERS, Runtime.getRuntime().availableProcessors() * 4);
@@ -213,6 +214,29 @@ public class UIptvServer {
 
     public static synchronized boolean isRunning() {
         return httpServer != null && httpServer.isRunning();
+    }
+
+    static synchronized int getBoundHttpPort() {
+        return getBoundPort(false);
+    }
+
+    static synchronized int getBoundHttpsPort() {
+        return getBoundPort(true);
+    }
+
+    private static int getBoundPort(boolean secure) {
+        if (httpServer == null || !httpServer.isRunning()) {
+            throw new IllegalStateException("Server is not running");
+        }
+        return Arrays.stream(httpServer.getConnectors())
+                .filter(ServerConnector.class::isInstance)
+                .map(ServerConnector.class::cast)
+                .filter(connector -> connector.getConnectionFactories().stream()
+                        .anyMatch(SslConnectionFactory.class::isInstance) == secure)
+                .mapToInt(ServerConnector::getLocalPort)
+                .filter(port -> port > 0)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("No " + (secure ? "HTTPS" : "HTTP") + " connector is running"));
     }
 
     public static String getHttpsCertificateFingerprint() throws IOException {

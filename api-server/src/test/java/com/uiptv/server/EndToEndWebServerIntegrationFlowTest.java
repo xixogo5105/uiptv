@@ -34,6 +34,7 @@ import com.uiptv.service.PlayerService;
 import com.uiptv.service.SeriesWatchStateService;
 import com.uiptv.util.AccountType;
 import com.uiptv.util.LogUtil;
+import com.uiptv.util.LanAccessSettings;
 import com.uiptv.util.XtremeCredentialsJson;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -47,7 +48,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -112,8 +112,8 @@ class EndToEndWebServerIntegrationFlowTest extends DbBackedTest {
         stalkerPortalUrl = providerBaseUrl + "/portal.php";
         xtremeBaseUrl = providerBaseUrl + "/xtreme/";
 
-        appPort = findFreePort();
-        appBaseUrl = "http://127.0.0.1:" + appPort;
+        appPort = 0;
+        appBaseUrl = null;
     }
 
     @AfterEach
@@ -169,8 +169,12 @@ class EndToEndWebServerIntegrationFlowTest extends DbBackedTest {
         saveAccounts();
         warmUpCacheAndData();
 
-        try (MockedStatic<LogUtil> logUtilMock = mockStatic(LogUtil.class);
+        LanAccessSettings lanAccessSettings = mock(LanAccessSettings.class);
+        when(lanAccessSettings.isEnabled()).thenReturn(false);
+        try (MockedStatic<LanAccessSettings> lanSettingsMock = mockStatic(LanAccessSettings.class);
+             MockedStatic<LogUtil> logUtilMock = mockStatic(LogUtil.class);
              MockedStatic<ImdbMetadataService> imdbStatic = mockStatic(ImdbMetadataService.class)) {
+            lanSettingsMock.when(LanAccessSettings::getInstance).thenReturn(lanAccessSettings);
             logUtilMock.when(() -> LogUtil.httpLog(anyString(), any(), anyMap())).thenAnswer(i -> null);
 
             ImdbMetadataService imdb = mock(ImdbMetadataService.class);
@@ -186,6 +190,10 @@ class EndToEndWebServerIntegrationFlowTest extends DbBackedTest {
 
             UIptvServer.start();
             assertTrue(UIptvServer.isRunning());
+            appPort = UIptvServer.getBoundHttpPort();
+            appBaseUrl = "http://127.0.0.1:" + appPort;
+            cfg.setServerPort(String.valueOf(appPort));
+            ConfigurationService.getInstance().save(cfg);
 
             assertSpaPages();
             assertStaticBootstrapApis();
@@ -1057,12 +1065,6 @@ class EndToEndWebServerIntegrationFlowTest extends DbBackedTest {
                 }
             }
             return "";
-        }
-    }
-
-    private int findFreePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0)) {
-            return socket.getLocalPort();
         }
     }
 

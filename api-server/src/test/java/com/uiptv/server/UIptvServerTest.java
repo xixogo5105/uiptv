@@ -3,22 +3,29 @@ package com.uiptv.server;
 import com.uiptv.model.Configuration;
 import com.uiptv.service.ConfigurationService;
 import com.uiptv.testsupport.DbBackedTest;
+import com.uiptv.util.LanAccessSettings;
 import com.uiptv.util.Platform;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 import java.lang.reflect.Method;
 import java.net.URI;
-import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,6 +37,22 @@ class UIptvServerTest extends DbBackedTest {
 
     @TempDir
     Path tempDir;
+
+    private MockedStatic<LanAccessSettings> lanAccessSettingsMock;
+
+    @BeforeEach
+    void isolateMachineLanSettings() {
+        LanAccessSettings settings = mock(LanAccessSettings.class);
+        when(settings.isEnabled()).thenReturn(false);
+        lanAccessSettingsMock = mockStatic(LanAccessSettings.class);
+        lanAccessSettingsMock.when(LanAccessSettings::getInstance).thenReturn(settings);
+    }
+
+    @AfterEach
+    void closeLanSettingsMock() {
+        UIptvServer.stop();
+        lanAccessSettingsMock.close();
+    }
 
     @Test
     void startEnsureStop_lifecycleWorks() throws Exception {
@@ -82,13 +105,13 @@ class UIptvServerTest extends DbBackedTest {
         try {
             Configuration configuration = ConfigurationService.getInstance().read();
             configuration.setServerPort("0");
-            int httpsPort = freePort();
             configuration.setHttpsServerEnabled(true);
-            configuration.setHttpsServerPort(String.valueOf(httpsPort));
+            configuration.setHttpsServerPort("0");
             ConfigurationService.getInstance().save(configuration);
 
             UIptvServer.start();
             assertTrue(UIptvServer.isRunning());
+            int httpsPort = UIptvServer.getBoundHttpsPort();
             assertEquals(200, httpsStatus(httpsPort));
             Path certificateDirectory = Path.of(Platform.getUserHomeDirPath());
             assertOwnerOnly(certificateDirectory.resolve(HTTPS_KEYSTORE_FILENAME));
@@ -117,12 +140,6 @@ class UIptvServerTest extends DbBackedTest {
         Method method = UIptvServer.class.getDeclaredMethod("getHttpsPort");
         method.setAccessible(true);
         assertEquals("8443", method.invoke(null));
-    }
-
-    private int freePort() throws Exception {
-        try (ServerSocket serverSocket = new ServerSocket(0)) {
-            return serverSocket.getLocalPort();
-        }
     }
 
     private int httpsStatus(int port) throws Exception {
