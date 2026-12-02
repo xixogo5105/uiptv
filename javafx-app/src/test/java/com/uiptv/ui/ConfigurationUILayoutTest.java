@@ -54,6 +54,34 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     }
 
     @Test
+    void webServerLinksAreNotUnderlinedAndHelpLinkUsesAccentInDarkTheme() throws Exception {
+        record Snapshot(boolean httpUnderlined, boolean httpsUnderlined, Paint helpColor) {}
+        Snapshot snapshot = runOnFxThread(() -> {
+            ConfigurationUI ui = new ConfigurationUI(null, null);
+            ui.setStyle("-uiptv-accent: #34c759;");
+            Scene scene = new Scene(ui, 900, 720);
+            scene.getStylesheets().add(Objects.requireNonNull(
+                    ConfigurationUILayoutTest.class.getResource("/dark-application.css")
+            ).toExternalForm());
+            ui.applyCss();
+            ui.layout();
+
+            Snapshot result = new Snapshot(
+                    settingsLink(ui, "openServerLink").isUnderline(),
+                    settingsLink(ui, "openSecureServerLink").isUnderline(),
+                    settingsLink(ui, "webServerHelpLink").getTextFill()
+            );
+            scene.setRoot(new Pane());
+            return result;
+        });
+        waitForFxEvents();
+
+        assertFalse(snapshot.httpUnderlined());
+        assertFalse(snapshot.httpsUnderlined());
+        assertEquals(Color.web("#34c759"), snapshot.helpColor());
+    }
+
+    @Test
     void openingSettingsAndSavingAnotherPreferencePreservesSystemTheme() throws Exception {
         var service = com.uiptv.service.ConfigurationService.getInstance();
         var configuration = service.read();
@@ -338,6 +366,10 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     }
 
     private static Hyperlink tmdbLink(ConfigurationUI ui, String fieldName) {
+        return settingsLink(ui, fieldName);
+    }
+
+    private static Hyperlink settingsLink(ConfigurationUI ui, String fieldName) {
         try {
             Field field = ConfigurationUI.class.getDeclaredField(fieldName);
             field.setAccessible(true);

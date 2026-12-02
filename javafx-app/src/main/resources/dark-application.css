@@ -810,6 +810,14 @@
     -fx-padding: 0;
 }
 
+.section-help-link,
+.section-help-link:hover,
+.section-help-link:visited,
+.section-help-link:armed,
+.section-help-link:focused {
+    -fx-text-fill: -uiptv-accent;
+}
+
 .hyperlink:hover {
     -fx-text-fill: #ffffff;
 }
@@ -3006,7 +3014,7 @@
     -fx-padding: 0 2 0 2;
     -fx-text-fill: -uiptv-accent;
     -fx-font-weight: bold;
-    -fx-underline: true;
+    -fx-underline: false;
     -fx-cursor: hand;
 }
 
