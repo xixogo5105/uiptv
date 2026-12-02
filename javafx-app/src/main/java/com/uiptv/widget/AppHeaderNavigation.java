@@ -27,13 +27,15 @@ import java.util.concurrent.CompletableFuture;
 public class AppHeaderNavigation extends HBox {
     private static final String STYLE_ACTIVE = "app-header-nav-button-active";
     private static final String STYLE_ICON_ONLY = "app-header-nav-button-icon-only";
-    private static final String ICON_ACCOUNT_HEADER = "M4 4 H20 C21.1 4 22 4.9 22 6 V18 "
-            + "C22 19.1 21.1 20 20 20 H4 C2.9 20 2 19.1 2 18 V6 C2 4.9 2.9 4 4 4 Z "
-            + "M4 6 V18 H20 V6 Z M6 8 H10 V12 H6 Z M12 8 H18 V9.5 H12 Z M6 14 H18 V15.5 H6 Z";
-    private static final String ICON_WATCHING_HEADER = "M5 3 H19 C20.1 3 21 3.9 21 5 V15 "
-            + "C21 16.1 20.1 17 19 17 H5 C3.9 17 3 16.1 3 15 V5 C3 3.9 3.9 3 5 3 Z "
-            + "M5 5 V15 H19 V5 Z M10 7.1 V12.9 L14.8 10 Z "
-            + "M11 17 V19 H8 V21 H16 V19 H13 V17 Z";
+    private static final String ICON_ACCOUNT_HEADER = "M2 9.5 L10.9 3.2 C11.6 2.7 12.4 2.7 13.1 3.2 L22 9.5 "
+            + "L20.6 11.2 L12 5.1 L3.4 11.2 Z "
+            + "M5 11.2 H19 C20.7 11.2 22 12.5 22 14.2 V18 C22 19.7 20.7 21 19 21 H5 "
+            + "C3.3 21 2 19.7 2 18 V14.2 C2 12.5 3.3 11.2 5 11.2 Z "
+            + "M5.6 13 H14.7 C15.5 13 16.1 13.6 16.1 14.4 V17.4 C16.1 18.2 15.5 18.8 14.7 18.8 H5.6 "
+            + "C4.8 18.8 4.2 18.2 4.2 17.4 V14.4 C4.2 13.6 4.8 13 5.6 13 Z "
+            + "M18.4 13.2 A1.1 1.1 0 1 0 18.4 15.4 A1.1 1.1 0 1 0 18.4 13.2 Z "
+            + "M18.4 16.5 A1.1 1.1 0 1 0 18.4 18.7 A1.1 1.1 0 1 0 18.4 16.5 Z";
+    private static final String ICON_WATCHING_HEADER = AppNavigationPane.ICON_WATCHING;
     private static final double NAV_BUTTON_SIZE = 34;
     private static final double NAV_ICON_CONTAINER_SIZE = 20;
 
