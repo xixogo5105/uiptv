@@ -372,6 +372,8 @@ public class ConfigurationUI extends VBox {
         tmdbReadAccessToken.setMinWidth(0);
         tmdbReadAccessToken.setPrefWidth(295);
         tmdbReadAccessToken.setMaxWidth(Double.MAX_VALUE);
+        tmdbApiGuideLink.getStyleClass().add("settings-tmdb-link");
+        tmdbApiKeyPageLink.getStyleClass().add("settings-tmdb-link");
         configurePlayerOptionSwitches();
         wideViewRow = createSettingSwitchHelpRow("configWideView", wideViewSwitch, wideViewHelpLink);
         Node resolveChainRow = createSettingSwitchHelpRow("configResolveChainAndDeepRedirects", resolveChainAndDeepRedirectsSwitch, resolveChainAndDeepRedirectsHelpLink);

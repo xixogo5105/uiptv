@@ -820,6 +820,14 @@
     -fx-text-fill: #e2e2e2;
 }
 
+.settings-tmdb-link,
+.settings-tmdb-link:hover,
+.settings-tmdb-link:visited,
+.settings-tmdb-link:armed,
+.settings-tmdb-link:focused {
+    -fx-text-fill: -uiptv-accent;
+}
+
 .channel-logo-view {
     /*-fx-background-color: #cccccc;*/
     -fx-background-radius: 5;

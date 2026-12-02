@@ -6,14 +6,18 @@ import com.uiptv.util.I18n;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Labeled;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.Paint;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -25,6 +29,30 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConfigurationUILayoutTest extends DbBackedUiTest {
+    @Test
+    void tmdbLinksUseAccentInDarkTheme() throws Exception {
+        List<Paint> linkColors = runOnFxThread(() -> {
+            ConfigurationUI ui = new ConfigurationUI(null, null);
+            ui.setStyle("-uiptv-accent: #34c759;");
+            Scene scene = new Scene(ui, 900, 720);
+            scene.getStylesheets().add(Objects.requireNonNull(
+                    ConfigurationUILayoutTest.class.getResource("/dark-application.css")
+            ).toExternalForm());
+            ui.applyCss();
+            ui.layout();
+
+            List<Paint> colors = List.of(
+                    tmdbLink(ui, "tmdbApiGuideLink").getTextFill(),
+                    tmdbLink(ui, "tmdbApiKeyPageLink").getTextFill()
+            );
+            scene.setRoot(new Pane());
+            return colors;
+        });
+        waitForFxEvents();
+
+        assertEquals(List.of(Color.web("#34c759"), Color.web("#34c759")), linkColors);
+    }
+
     @Test
     void openingSettingsAndSavingAnotherPreferencePreservesSystemTheme() throws Exception {
         var service = com.uiptv.service.ConfigurationService.getInstance();
@@ -307,5 +335,15 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
             }
         }
         return false;
+    }
+
+    private static Hyperlink tmdbLink(ConfigurationUI ui, String fieldName) {
+        try {
+            Field field = ConfigurationUI.class.getDeclaredField(fieldName);
+            field.setAccessible(true);
+            return (Hyperlink) field.get(ui);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }
