@@ -8,6 +8,12 @@ import java.util.regex.Pattern;
 import static com.uiptv.util.StringUtils.isBlank;
 
 public final class EpisodeTitleFormatter {
+    private static final Pattern SEASON_MARKER_PATTERN = Pattern.compile("(?i)\\bseason\\s*0*(\\d+)\\b");
+    private static final Pattern SHORT_SEASON_MARKER_PATTERN = Pattern.compile("(?i)\\bs\\s*0*(\\d+)\\b");
+    private static final Pattern EPISODE_MARKER_PATTERN = Pattern.compile("(?i)\\b(?:episode|ep)\\.?\\s*#?\\s*0*(\\d+)\\b");
+    private static final Pattern SHORT_EPISODE_MARKER_PATTERN = Pattern.compile("(?i)\\be\\s*0*(\\d+)\\b");
+    private static final Pattern SEASON_EPISODE_MARKER_PATTERN = Pattern.compile("(?i)(?:\\bseason\\s*|\\bs\\s*)0*(\\d+)\\s*(?:[-:._ /]*\\s*(?:episode|ep|e)\\.?\\s*#?\\s*|x\\s*)0*(\\d+)\\b");
+    private static final Pattern COMPACT_SEASON_EPISODE_MARKER_PATTERN = Pattern.compile("(?i)\\b0*(\\d+)\\s*x\\s*0*(\\d+)\\b");
     private static final List<String> ORDINAL_URDU_PREFIXES = List.of(
             "pehla", "pehli", "doosra", "doosri", "teesra", "teesri",
             "chautha", "chauthi", "paanchva", "paanchvi", "paanchwa", "paanchwi",
@@ -21,14 +27,88 @@ public final class EpisodeTitleFormatter {
 
     public static String buildEpisodeDisplayTitle(String season, String episodeNumber, String title) {
         String normalizedSeason = isBlank(season) ? "1" : season;
-        String seasonLabel = I18n.formatSeasonLabel(normalizedSeason);
-        String episodeLabel = I18n.formatEpisodeLabel(episodeNumber);
-        String cleanTitle = stripGenericEpisodeTitle(normalizedSeason, episodeNumber, title);
+        String originalTitle = safe(title).trim();
+        boolean hasSeasonMarker = containsMatchingSeasonMarker(originalTitle, normalizedSeason);
+        boolean hasEpisodeMarker = containsMatchingEpisodeMarker(originalTitle, episodeNumber);
+        if (containsMatchingSeasonAndEpisode(originalTitle, normalizedSeason, episodeNumber)
+                || (hasSeasonMarker && hasEpisodeMarker)) {
+            return originalTitle;
+        }
+        String seasonLabel = hasSeasonMarker ? "" : I18n.formatSeasonLabel(normalizedSeason);
+        String episodeLabel = hasEpisodeMarker ? "" : I18n.formatEpisodeLabel(episodeNumber);
+        String prefix = List.of(seasonLabel, episodeLabel).stream()
+                .filter(label -> !isBlank(label))
+                .reduce((left, right) -> left + " - " + right)
+                .orElse("");
+        String cleanTitle = stripGenericEpisodeTitle(normalizedSeason, episodeNumber, originalTitle);
         cleanTitle = stripLeadingEpisodeMarker(normalizedSeason, episodeNumber, cleanTitle);
         if (isBlank(cleanTitle)) {
-            return seasonLabel + " - " + episodeLabel;
+            return prefix;
         }
-        return seasonLabel + " - " + episodeLabel + ": " + cleanTitle;
+        return isBlank(prefix) ? cleanTitle : prefix + ": " + cleanTitle;
+    }
+
+    private static boolean containsMatchingSeasonMarker(String title, String season) {
+        String normalizedTitle = normalizeDigitsToAscii(title);
+        String expected = normalizedNumber(season);
+        return containsNumber(SEASON_MARKER_PATTERN, normalizedTitle, expected)
+                || containsNumber(SHORT_SEASON_MARKER_PATTERN, normalizedTitle, expected);
+    }
+
+    private static boolean containsMatchingEpisodeMarker(String title, String episode) {
+        String normalizedTitle = normalizeDigitsToAscii(title);
+        String expected = normalizedNumber(episode);
+        return containsNumber(EPISODE_MARKER_PATTERN, normalizedTitle, expected)
+                || containsNumber(SHORT_EPISODE_MARKER_PATTERN, normalizedTitle, expected);
+    }
+
+    private static boolean containsMatchingSeasonAndEpisode(String title, String season, String episodeNumber) {
+        String normalizedTitle = normalizeDigitsToAscii(title);
+        String expectedSeason = normalizedNumber(season);
+        String expectedEpisode = normalizedNumber(episodeNumber);
+        if (isBlank(expectedSeason) || isBlank(expectedEpisode)) {
+            return false;
+        }
+
+        var matcher = SEASON_EPISODE_MARKER_PATTERN.matcher(normalizedTitle);
+        while (matcher.find()) {
+            if (expectedSeason.equals(normalizedNumber(matcher.group(1)))
+                    && expectedEpisode.equals(normalizedNumber(matcher.group(2)))) {
+                return true;
+            }
+        }
+
+        matcher = COMPACT_SEASON_EPISODE_MARKER_PATTERN.matcher(normalizedTitle);
+        while (matcher.find()) {
+            if (expectedSeason.equals(normalizedNumber(matcher.group(1)))
+                    && expectedEpisode.equals(normalizedNumber(matcher.group(2)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static boolean containsNumber(Pattern pattern, String title, String expected) {
+        var matcher = pattern.matcher(title);
+        while (matcher.find()) {
+            if (expected.equals(normalizedNumber(matcher.group(1)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizedNumber(String value) {
+        String digits = normalizeDigitsToAscii(safe(value)).replaceAll("\\D+", "");
+        if (isBlank(digits)) {
+            return "";
+        }
+        try {
+            return Long.toString(Long.parseLong(digits));
+        } catch (NumberFormatException _) {
+            return digits.replaceFirst("^0+(?!$)", "");
+        }
     }
 
     public static boolean isGenericEpisodeTitle(String title) {

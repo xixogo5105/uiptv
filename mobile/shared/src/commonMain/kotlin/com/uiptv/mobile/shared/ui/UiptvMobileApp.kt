@@ -154,6 +154,7 @@ import com.uiptv.mobile.shared.browse.RECENTLY_PLAYED_BOOKMARKS_CATEGORY_ID
 import com.uiptv.mobile.shared.browse.MobileSeriesDetails
 import com.uiptv.mobile.shared.browse.MobileSeriesSeasonTab
 import com.uiptv.mobile.shared.browse.MobileWatchingNowEpisode
+import com.uiptv.mobile.shared.browse.displayTitle
 import com.uiptv.mobile.shared.browse.MobileWatchingNowItem
 import com.uiptv.mobile.shared.browse.resolvedEpisodeNumber
 import com.uiptv.mobile.shared.browse.resolvedSeason
@@ -2618,7 +2619,7 @@ private fun EpisodeDetails(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                episodeDisplayTitle(episode),
+                episode.displayTitle(),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium,
                 color = textColor,
@@ -2641,17 +2642,6 @@ private fun EpisodeDetails(
             style = MaterialTheme.typography.bodyMedium
         )
     }
-}
-
-private fun episodeDisplayTitle(episode: MobileWatchingNowEpisode): String {
-    val season = episode.resolvedSeason().trim()
-    val episodeNumber = episode.resolvedEpisodeNumber().trim()
-    if (season.isBlank() || episodeNumber.isBlank()) return episode.title
-
-    fun padded(value: String): String = value.toIntOrNull()?.toString()?.padStart(2, '0') ?: value
-    val prefix = "${MobileMessages.text("autoSeasonNumber", padded(season))} - " +
-        MobileMessages.text("autoEpisodeNumber", padded(episodeNumber))
-    return "$prefix: ${episode.title}"
 }
 
 @Composable

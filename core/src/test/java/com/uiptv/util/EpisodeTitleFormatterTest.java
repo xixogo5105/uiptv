@@ -49,6 +49,30 @@ class EpisodeTitleFormatterTest {
     }
 
     @Test
+    void existingSeasonEpisodeMarkersAreNotRepeated() {
+        I18n.setLocale("en-US");
+
+        assertEquals("IN - Gullak Season 5 - S05E01",
+                EpisodeTitleFormatter.buildEpisodeDisplayTitle("5", "1", "IN - Gullak Season 5 - S05E01"));
+        assertEquals("Season 5 - Episode 1: Pilot",
+                EpisodeTitleFormatter.buildEpisodeDisplayTitle("05", "01", "Season 5 - Episode 1: Pilot"));
+        assertEquals("Gullak 5x01 - Pilot",
+                EpisodeTitleFormatter.buildEpisodeDisplayTitle("5", "1", "Gullak 5x01 - Pilot"));
+        assertEquals("S05 E01 - Pilot",
+                EpisodeTitleFormatter.buildEpisodeDisplayTitle("5", "1", "S05 E01 - Pilot"));
+    }
+
+    @Test
+    void onlyMatchingSeasonAndEpisodeNumbersSuppressThePrefix() {
+        I18n.setLocale("en-US");
+
+        assertEquals("Episode 2: Season 01 - Episode 01: Pilot",
+                EpisodeTitleFormatter.buildEpisodeDisplayTitle("1", "2", "Season 01 - Episode 01: Pilot"));
+        assertEquals("Episode 2: Season 1: Pilot",
+                EpisodeTitleFormatter.buildEpisodeDisplayTitle("1", "2", "Season 1: Pilot"));
+    }
+
+    @Test
     void genericEpisodePatternsAndLocalizedLabelsAreCollapsed() {
         I18n.setLocale("en-US");
 

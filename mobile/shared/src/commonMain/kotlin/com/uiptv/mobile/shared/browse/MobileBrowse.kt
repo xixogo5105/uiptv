@@ -1,7 +1,13 @@
 package com.uiptv.mobile.shared.browse
 
 import com.uiptv.mobile.shared.accounts.MobileAccountType
+import com.uiptv.mobile.shared.i18n.MobileMessages
 import androidx.compose.runtime.Immutable
+
+private val SEASON_MARKER_PATTERN = Regex("""(?i)\b(?:season|s)\s*0*(\d+)\b""")
+private val EPISODE_MARKER_PATTERN = Regex("""(?i)\b(?:episode|ep)\.?\s*#?\s*0*(\d+)\b""")
+private val SEASON_EPISODE_MARKER_PATTERN = Regex("""(?i)(?:\bseason\s*|\bs\s*)0*(\d+)\s*(?:[-:._ /]*\s*(?:episode|ep|e)\.?\s*#?\s*|x\s*)0*(\d+)\b""")
+private val COMPACT_SEASON_EPISODE_MARKER_PATTERN = Regex("""(?i)\b0*(\d+)\s*x\s*0*(\d+)\b""")
 
 enum class BrowseMode(val label: String) {
     LIVE("Live"),
@@ -210,6 +216,67 @@ fun MobileWatchingNowEpisode.resolvedSeason(): String =
 
 fun MobileWatchingNowEpisode.resolvedEpisodeNumber(): String =
     episodeNumber.trim().ifBlank { inferEpisodeFromText(title) }
+
+fun MobileWatchingNowEpisode.displayTitle(): String {
+    val resolvedSeason = resolvedSeason().trim().ifBlank { "1" }
+    val resolvedEpisode = resolvedEpisodeNumber().trim()
+    if (resolvedEpisode.isBlank()) return title
+    val hasSeason = hasMatchingSeasonMarker(title, resolvedSeason)
+    val hasEpisode = hasMatchingEpisodeMarker(title, resolvedEpisode)
+    if (hasMatchingSeasonEpisodeMarkers(title, resolvedSeason, resolvedEpisode) || (hasSeason && hasEpisode)) return title
+
+    fun padded(value: String): String = value.toLongOrNull()?.toString()?.padStart(2, '0') ?: value
+    val prefix = buildList {
+        if (!hasSeason) add(MobileMessages.text("autoSeasonNumber", padded(resolvedSeason)))
+        if (!hasEpisode) add(MobileMessages.text("autoEpisodeNumber", padded(resolvedEpisode)))
+    }.joinToString(" - ")
+    return if (title.isBlank()) prefix else "$prefix: $title"
+}
+
+private fun hasMatchingSeasonMarker(title: String, season: String): Boolean {
+    val expected = season.canonicalEpisodeNumber()
+    val normalizedTitle = title.normalizeEpisodeDigits()
+    return SEASON_MARKER_PATTERN.findAll(normalizedTitle).any {
+        it.groupValues[1].canonicalEpisodeNumber() == expected
+    }
+}
+
+private fun hasMatchingEpisodeMarker(title: String, episode: String): Boolean {
+    val expected = episode.canonicalEpisodeNumber()
+    val normalizedTitle = title.normalizeEpisodeDigits()
+    return EPISODE_MARKER_PATTERN.findAll(normalizedTitle).any {
+        it.groupValues[1].canonicalEpisodeNumber() == expected
+    }
+}
+
+private fun hasMatchingSeasonEpisodeMarkers(title: String, season: String, episode: String): Boolean {
+    val expectedSeason = season.canonicalEpisodeNumber()
+    val expectedEpisode = episode.canonicalEpisodeNumber()
+    if (expectedSeason.isBlank() || expectedEpisode.isBlank()) return false
+
+    val normalizedTitle = title.normalizeEpisodeDigits()
+    if (SEASON_EPISODE_MARKER_PATTERN.findAll(normalizedTitle).any { match ->
+            match.groupValues[1].canonicalEpisodeNumber() == expectedSeason &&
+                match.groupValues[2].canonicalEpisodeNumber() == expectedEpisode
+        }) return true
+
+    if (COMPACT_SEASON_EPISODE_MARKER_PATTERN.findAll(normalizedTitle).any { match ->
+            match.groupValues[1].canonicalEpisodeNumber() == expectedSeason &&
+                match.groupValues[2].canonicalEpisodeNumber() == expectedEpisode
+        }) return true
+
+    return false
+}
+
+private fun String.canonicalEpisodeNumber(): String =
+    trim().toLongOrNull()?.toString() ?: trim().trimStart('0').ifBlank { "0" }
+
+private fun String.normalizeEpisodeDigits(): String = buildString(length) {
+    for (char in this@normalizeEpisodeDigits) {
+        val digit = char.digitToIntOrNull()
+        append(if (digit == null) char else ('0'.code + digit).toChar())
+    }
+}
 
 interface BrowseRepository {
     suspend fun loadBrowse(

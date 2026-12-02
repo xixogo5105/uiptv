@@ -1,6 +1,7 @@
 package com.uiptv.mobile.shared.browse
 
 import com.uiptv.mobile.shared.accounts.MobileAccountType
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -158,6 +159,50 @@ class MobileBrowseTest {
         assertEquals(listOf("4", "5", "6"), episodes.seasonTabs().map { it.label })
         assertEquals("4", episodes[0].resolvedSeason())
         assertEquals("2", episodes[2].resolvedEpisodeNumber())
+    }
+
+    @Test
+    fun episodeDisplayTitleDoesNotRepeatMatchingSeasonAndEpisodeMarkers() {
+        val originalLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            assertEquals(
+                "IN - Gullak Season 5 - S05E01",
+                watchingEpisode("IN - Gullak Season 5 - S05E01", season = "5", episodeNumber = "1").displayTitle()
+            )
+            assertEquals(
+                "Season 5 - Episode 01: Pilot",
+                watchingEpisode("Season 5 - Episode 01: Pilot", season = "05", episodeNumber = "01").displayTitle()
+            )
+            assertEquals(
+                "Gullak 5x01 - Pilot",
+                watchingEpisode("Gullak 5x01 - Pilot", season = "5", episodeNumber = "1").displayTitle()
+            )
+            assertEquals(
+                "S05 E01 - Pilot",
+                watchingEpisode("S05 E01 - Pilot", season = "5", episodeNumber = "1").displayTitle()
+            )
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
+    }
+
+    @Test
+    fun episodeDisplayTitleAddsLabelsWhenTheTitleHasNoMatchingMarkers() {
+        val originalLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            assertEquals(
+                "Season 01 - Episode 01: Pilot",
+                watchingEpisode("Pilot", season = "1", episodeNumber = "1").displayTitle()
+            )
+            assertEquals(
+                "Episode 02: Season 01 - Episode 01: Pilot",
+                watchingEpisode("Season 01 - Episode 01: Pilot", season = "1", episodeNumber = "2").displayTitle()
+            )
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
     }
 
     private fun watchingEpisode(title: String, season: String, episodeNumber: String = ""): MobileWatchingNowEpisode =
