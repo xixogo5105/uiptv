@@ -103,7 +103,7 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             .put("message", message)
             .toString()
         withContext(Dispatchers.IO) {
-            executeJson("$safeBaseUrl/remote-sync/complete", "POST", body, sessionSecret = transferSecret)
+            executeJson(buildRemoteSyncCompleteUrl(safeBaseUrl, sessionId), "POST", body, sessionSecret = transferSecret)
         }
     }
 
@@ -372,6 +372,12 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             "${parsed.host}:$port"
         }.getOrElse { this }
 
+}
+
+internal fun buildRemoteSyncCompleteUrl(baseUrl: String, sessionId: String): String {
+    val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
+    val encodedSessionId = java.net.URLEncoder.encode(sessionId, Charsets.UTF_8.name())
+    return "$safeBaseUrl/remote-sync/complete?sessionId=$encodedSessionId"
 }
 
 internal fun validateRemoteSyncBaseUrl(baseUrl: String): String {

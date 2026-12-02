@@ -343,6 +343,7 @@ fun UiptvMobileApp(
     playerIconRenderer: PlayerIconRenderer = { choice, modifier -> DefaultPlayerIcon(choice, modifier) },
     backHandler: @Composable (enabled: Boolean, onBack: () -> Unit) -> Unit = { _, _ -> },
     colorScheme: ColorScheme? = null,
+    navigationBrandMark: (@Composable () -> Unit)? = null,
     timeZoneOptions: List<String> = DefaultMobileTimeZones
 ) {
     var epgEnabled by remember { mutableStateOf(false) }
@@ -440,6 +441,7 @@ fun UiptvMobileApp(
                                 selectedTab = selectedTab,
                                 onSelect = ::selectTab,
                                 vertical = true,
+                                brandMark = navigationBrandMark,
                                 compact = layoutMode == UiptvLayoutMode.WidePhone,
                                 searchEnabled = wideSearchEnabled,
                                 searchActive = wideSearchVisible && wideSearchEnabled,
@@ -5754,6 +5756,7 @@ private fun AppTabs(
     selectedTab: Int,
     onSelect: (Int) -> Unit,
     vertical: Boolean = false,
+    brandMark: (@Composable () -> Unit)? = null,
     compact: Boolean = false,
     searchEnabled: Boolean = false,
     searchActive: Boolean = false,
@@ -5761,21 +5764,28 @@ private fun AppTabs(
     onHideNavigation: () -> Unit = {}
 ) {
     val tabs = listOf(
-        BottomTab(MobileMessages.text("autoFavoritesTitle"), Icons.Filled.Favorite),
+        BottomTab(MobileMessages.text("autoFavoritesTitle"), Icons.Outlined.FavoriteBorder),
         BottomTab("Accounts", Icons.Outlined.AccountCircle),
         BottomTab("Watching", Icons.Outlined.PlayCircle),
         BottomTab("Settings", Icons.Outlined.Settings)
     )
     if (vertical) {
         androidx.compose.material3.NavigationRail {
+            if (brandMark != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    brandMark()
+                }
+            }
             IconButton(onClick = onHideNavigation) { Icon(Icons.Outlined.ChevronLeft, contentDescription = "Hide navigation") }
             tabs.forEachIndexed { index, tab ->
                 androidx.compose.material3.NavigationRailItem(
                     selected = selectedTab == index, onClick = { onSelect(index) },
-                    icon = {
-                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = MobileFavoriteRed)
-                        else Icon(tab.icon, contentDescription = tab.label)
-                    },
+                    icon = { Icon(tab.icon, contentDescription = tab.label) },
                     alwaysShowLabel = false
                 )
             }
@@ -5785,10 +5795,7 @@ private fun AppTabs(
             tabs.forEachIndexed { index, tab ->
                 NavigationBarItem(
                     selected = selectedTab == index, onClick = { onSelect(index) },
-                    icon = {
-                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = MobileFavoriteRed)
-                        else Icon(tab.icon, contentDescription = tab.label)
-                    }
+                    icon = { Icon(tab.icon, contentDescription = tab.label) }
                 )
             }
         }

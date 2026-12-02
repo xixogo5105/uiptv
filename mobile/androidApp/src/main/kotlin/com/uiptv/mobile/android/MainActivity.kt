@@ -17,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.uiptv.mobile.shared.accounts.AndroidSQLiteAccountRepository
 import com.uiptv.mobile.shared.browse.AndroidSQLiteBrowseRepository
@@ -161,6 +163,14 @@ class MainActivity : ComponentActivity() {
             ) {
                 UiptvMobileApp(
                     colorScheme = deviceColorScheme,
+                    navigationBrandMark = {
+                        Image(
+                            painter = painterResource(R.mipmap.ic_launcher_round),
+                            contentDescription = "UIPTV",
+                            modifier = Modifier.size(40.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    },
                     timeZoneOptions = timeZoneOptions,
                     resumeSignal = appResumeSignal,
                     isForeground = appForeground,

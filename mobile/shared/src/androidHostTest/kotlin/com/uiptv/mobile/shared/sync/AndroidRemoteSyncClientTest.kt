@@ -80,4 +80,12 @@ class AndroidRemoteSyncClientTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun completeUrlIncludesSessionIdForServerAuthentication() {
+        assertEquals(
+            "http://127.0.0.1:8080/remote-sync/complete?sessionId=sync-session-42",
+            buildRemoteSyncCompleteUrl("http://127.0.0.1:8080", "sync-session-42")
+        )
+    }
 }
