@@ -1024,10 +1024,10 @@ public class AccountListUI extends HBox implements SearchTarget {
         if (item != null && item.isPinToTop()) {
             topRow.getChildren().add(createAccountPinIcon());
         }
-        topRow.getChildren().add(title);
         if (item != null && item.getExpiryText() != null && !item.getExpiryText().isBlank()) {
             topRow.getChildren().add(createAccountExpirySignal(item));
         }
+        topRow.getChildren().add(title);
         topRow.getChildren().add(menuButton);
 
         card.getChildren().addAll(topRow, type);

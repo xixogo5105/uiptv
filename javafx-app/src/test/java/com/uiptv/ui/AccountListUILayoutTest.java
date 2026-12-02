@@ -105,14 +105,18 @@ class AccountListUILayoutTest extends DbBackedUiTest {
 
             Region card = firstCard(grid);
             Node typeLine = findByStyle(card, "account-card-type");
+            Node title = findByStyle(card, "account-card-title");
             Text expiryDate = (Text) findByStyle(card, "account-card-expiry-date");
             Text expirySignal = (Text) findByStyle(card, "account-card-expiry-signal");
+            boolean signalPrecedesTitle = title.getParent().getChildrenUnmodifiable().indexOf(expirySignal)
+                    < title.getParent().getChildrenUnmodifiable().indexOf(title);
             return new AccountExpiryCardSnapshot(
                     joinedText(typeLine),
                     expiryDate.getText(),
                     expiryDate.getStyle(),
                     expirySignal.getText(),
-                    expirySignal.getStyle()
+                    expirySignal.getStyle(),
+                    signalPrecedesTitle
             );
         });
 
@@ -122,6 +126,7 @@ class AccountListUILayoutTest extends DbBackedUiTest {
         assertEquals("●", snapshot.expirySignalText());
         assertTrue(snapshot.expirySignalStyle().contains(AccountInfoUiUtil.colorForExpiry(AccountInfoUiUtil.ExpiryState.WARNING)));
         assertTrue(snapshot.expirySignalStyle().contains("1.25em"));
+        assertTrue(snapshot.signalPrecedesTitle(), "Expiry signal should appear before the title on the first line");
     }
 
     @Test
@@ -871,7 +876,8 @@ class AccountListUILayoutTest extends DbBackedUiTest {
     }
 
     private record AccountExpiryCardSnapshot(String typeLineText, String expiryDateText, String expiryDateStyle,
-                                             String expirySignalText, String expirySignalStyle) {
+                                             String expirySignalText, String expirySignalStyle,
+                                             boolean signalPrecedesTitle) {
     }
 
     private record BrowserSearchClearSnapshot(List<String> visibleAccounts, List<String> browserQueries) {

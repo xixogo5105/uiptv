@@ -107,7 +107,7 @@ class AccountListUICardLayoutTest extends DbBackedUiTest {
     }
 
     @Test
-    void accountExpiryDateUsesAccentAndHasTrafficLightSignal() throws Exception {
+    void accountExpiryDateUsesTextColorAndHasTrafficLightSignal() throws Exception {
         AccountListUI ui = runOnFxThread(() -> new AccountListUI(null, null));
         AccountListUI.AccountItem item = new AccountListUI.AccountItem(
                 new SimpleStringProperty("Expiry"),
