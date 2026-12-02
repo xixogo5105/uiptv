@@ -1703,7 +1703,7 @@ public class ConfigurationUI extends VBox {
         timer.play();
     }
 
-    private void showSettingsActionFeedback(Button button, String messageKey) {
+    void showSettingsActionFeedback(Button button, String messageKey) {
         PauseTransition previousTimer = settingsActionFeedbackTimers.remove(button);
         if (previousTimer != null) {
             previousTimer.stop();

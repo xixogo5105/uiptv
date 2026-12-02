@@ -7,8 +7,8 @@ import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import static com.uiptv.testsupport.FxTestSupport.runOnFxThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,7 +23,7 @@ class ConfigurationUIFooterFeedbackTest extends DbBackedUiTest {
     }
 
     @Test
-    void saveAndRestoreShowACompletionTick() throws Exception {
+    void saveAndRestoreButtonsCanShowCompletionFeedback() throws Exception {
         ConfigurationUI ui = runOnFxThread(() -> new ConfigurationUI(null, null));
         Button saveButton = runOnFxThread(() -> findFooterButton(ui, I18n.tr("commonSave")));
         Button restoreButton = runOnFxThread(() -> findFooterButton(ui, I18n.tr("autoRestore")));
@@ -31,14 +31,16 @@ class ConfigurationUIFooterFeedbackTest extends DbBackedUiTest {
         assertNotNull(saveButton);
         assertNotNull(restoreButton);
 
+        // Exercise the completion presentation directly. Firing Save/Restore runs real persistence
+        // actions and can open restart or confirmation dialogs, which these headless tests must avoid.
         runOnFxThread(() -> {
-            saveButton.fire();
+            ui.showSettingsActionFeedback(saveButton, "configSettingsSaved");
             return null;
         });
         assertSuccessFeedback(saveButton, "configSettingsSaved");
 
         runOnFxThread(() -> {
-            restoreButton.fire();
+            ui.showSettingsActionFeedback(restoreButton, "configSettingsRestored");
             return null;
         });
         assertSuccessFeedback(restoreButton, "configSettingsRestored");
