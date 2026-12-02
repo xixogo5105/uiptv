@@ -138,6 +138,28 @@ class MpvNowPlayingPanelTest {
     }
 
     @Test
+    void darkThemeUsesAccentForUnselectedMpvIcons() throws Exception {
+        runOnFxThread(() -> {
+            var panel = new MpvNowPlayingPanel();
+            var strip = (HBox) panel.createControls();
+            VBox root = new VBox(strip);
+            root.setStyle("-uiptv-accent: #34c759;");
+            Scene scene = new Scene(root);
+            scene.getStylesheets().add(MpvNowPlayingPanelTest.class.getResource("/dark-application.css").toExternalForm());
+            panel.begin(null, null, true, null);
+            root.applyCss();
+            root.layout();
+
+            ButtonBase previousButton = button(strip, I18n.tr("playerPreviousItem"));
+            ButtonBase refreshButton = button(strip, I18n.tr("mpvRefreshStream"));
+            assertEquals(Color.web("#34c759"), ((SVGPath) previousButton.getGraphic()).getFill());
+            assertEquals(Color.web("#34c759"), ((SVGPath) refreshButton.getGraphic()).getFill());
+            panel.shutdown();
+            return null;
+        });
+    }
+
+    @Test
     void onDemandControlsKeepItemNavigationSeparateFromSeekingAndToggleRepeatIcon() throws Exception {
         record Setup(MpvNowPlayingPanel panel, HBox strip, AtomicInteger previous, AtomicInteger next,
                      ExternalMpvPlayer.Controls controls) {}
