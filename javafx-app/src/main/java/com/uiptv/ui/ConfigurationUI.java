@@ -20,8 +20,11 @@ import com.uiptv.util.LanAccessSettings;
 import com.uiptv.util.ServerUrlUtil;
 import com.uiptv.widget.*;
 import javafx.animation.Animation;
+import javafx.animation.FadeTransition;
 import javafx.animation.KeyFrame;
+import javafx.animation.ParallelTransition;
 import javafx.animation.PauseTransition;
+import javafx.animation.ScaleTransition;
 import javafx.animation.Timeline;
 import javafx.application.HostServices;
 import javafx.application.Platform;
@@ -105,6 +108,9 @@ public class ConfigurationUI extends VBox {
     private final HBox searchRow = new HBox(8);
     private final PillBar<ThemeModeOption> themeModePillBar =
             new PillBar<>(ThemeModeOption::title, ThemeModeOption::id);
+    private final ToggleGroup themeAccentToggleGroup = new ToggleGroup();
+    private final HBox themeAccentSwatches = new HBox(5);
+    private final Map<ThemeAccent, ToggleButton> themeAccentButtons = new LinkedHashMap<>();
     private final SwitchToggle thumbnailModeSwitch = new SwitchToggle();
     private final SwitchToggle epgEnabledSwitch = new SwitchToggle();
     private final SwitchToggle showBookmarkAndAccountCountsSwitch = new SwitchToggle();
@@ -311,6 +317,7 @@ public class ConfigurationUI extends VBox {
         configureHelpLinks();
         defaultEmbedPlayer.setSelected(true);
         configureThemeModeSelector();
+        configureThemeAccentSelector();
         applyConfigurationToForm(configuration);
         selectDefaultPlayer(configuration);
         updateVlcOptionsLinkVisibility();
@@ -1285,12 +1292,8 @@ public class ConfigurationUI extends VBox {
     private Scene createPopupScene(Parent root, double width, double height) {
         Scene scene = new Scene(root, width, height);
         UiI18n.applySceneOrientation(scene);
-        String currentTheme = RootApplication.getCurrentTheme();
-        if (currentTheme != null && !scene.getStylesheets().contains(currentTheme)) {
-            scene.getStylesheets().add(currentTheme);
-        } else if (getScene() != null) {
-            scene.getStylesheets().addAll(getScene().getStylesheets());
-        }
+        RootApplication.applyTheme(scene, getClass(), getSelectedThemeMode(), getSelectedThemeZoomPercent(),
+                getSelectedThemeAccent());
         return scene;
     }
 
@@ -1702,12 +1705,56 @@ public class ConfigurationUI extends VBox {
         timer.play();
     }
 
+    private void showSettingsActionFeedback(Button button, String messageKey) {
+        PauseTransition previousTimer = settingsActionFeedbackTimers.remove(button);
+        if (previousTimer != null) {
+            previousTimer.stop();
+            settingsFeedbackTimers.remove(previousTimer);
+        }
+
+        String message = I18n.tr(messageKey);
+        Label checkmark = new Label("✓");
+        checkmark.getStyleClass().add("settings-footer-success-icon");
+        checkmark.setAlignment(Pos.CENTER);
+        checkmark.setMinWidth(18);
+        checkmark.setPrefWidth(18);
+        checkmark.setMaxWidth(18);
+        checkmark.setAccessibleText(message);
+        checkmark.setOpacity(0);
+        checkmark.setScaleX(0.65);
+        checkmark.setScaleY(0.65);
+        button.setGraphic(checkmark);
+        button.setAccessibleText(message);
+        button.getStyleClass().add("settings-footer-button-success");
+
+        FadeTransition fadeIn = new FadeTransition(Duration.millis(180), checkmark);
+        fadeIn.setFromValue(0);
+        fadeIn.setToValue(1);
+        ScaleTransition scaleIn = new ScaleTransition(Duration.millis(180), checkmark);
+        scaleIn.setFromX(0.65);
+        scaleIn.setFromY(0.65);
+        scaleIn.setToX(1);
+        scaleIn.setToY(1);
+        new ParallelTransition(fadeIn, scaleIn).play();
+
+        PauseTransition reset = new PauseTransition(Duration.seconds(1.8));
+        reset.setOnFinished(_ -> {
+            button.setGraphic(null);
+            button.setAccessibleText(null);
+            button.getStyleClass().remove("settings-footer-button-success");
+            settingsActionFeedbackTimers.remove(button, reset);
+        });
+        settingsActionFeedbackTimers.put(button, reset);
+        playSettingsFeedback(reset);
+    }
+
     private void releaseSettingsFeedback() {
         for (PauseTransition timer : settingsFeedbackTimers) {
             timer.stop();
             timer.setOnFinished(null);
         }
         settingsFeedbackTimers.clear();
+        settingsActionFeedbackTimers.clear();
         if (clearDataStatusHideTimer != null) {
             clearDataStatusHideTimer.stop();
             clearDataStatusHideTimer.setOnFinished(null);

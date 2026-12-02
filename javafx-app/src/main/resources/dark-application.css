@@ -2605,6 +2605,19 @@
     -fx-padding: 16 22 28 22;
 }
 
+.settings-footer-button-success,
+.settings-footer-button-success:hover,
+.settings-footer-button-success:focused {
+    -fx-background-color: rgba(34, 197, 94, 0.18);
+    -fx-border-color: rgba(74, 222, 128, 0.55);
+}
+
+.settings-footer-success-icon {
+    -fx-text-fill: #4ade80;
+    -fx-font-size: 1.2em;
+    -fx-font-weight: bold;
+}
+
 .settings-popup-nav-item,
 .settings-popup-nav-item:hover,
 .settings-popup-nav-item:focused,
