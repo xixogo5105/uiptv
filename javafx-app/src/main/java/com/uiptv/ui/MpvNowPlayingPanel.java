@@ -298,7 +298,6 @@ final class MpvNowPlayingPanel {
         render();
         if (selection.controls != null) {
             selection.controls.setRepeating(repeat);
-            selection.controls.refresh();
         }
     }
 

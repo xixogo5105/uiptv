@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 class MpvNowPlayingPanelTest {
@@ -136,12 +136,12 @@ class MpvNowPlayingPanelTest {
             assertTrue(repeatButton.isSelected());
             assertTrue(((ImageView) repeatButton.getGraphic()).getImage().getUrl().endsWith("repeat-on.png"));
             verify(setup.controls()).setRepeating(true);
-            verify(setup.controls()).refresh();
+            verify(setup.controls(), never()).refresh();
             repeatButton.fire();
             assertFalse(repeatButton.isSelected());
             assertTrue(((ImageView) repeatButton.getGraphic()).getImage().getUrl().endsWith("repeat-off.png"));
             verify(setup.controls()).setRepeating(false);
-            verify(setup.controls(), times(2)).refresh();
+            verify(setup.controls(), never()).refresh();
             setup.panel().shutdown();
             return null;
         });

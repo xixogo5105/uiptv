@@ -59,6 +59,14 @@ public final class ExternalMpvPlayer {
         }
     }
 
+    static boolean shouldContinueRecovery(int attempt, boolean repeating) {
+        return attempt <= RECOVERY_SECONDS.length || repeating;
+    }
+
+    static int recoveryDelaySeconds(int attempt) {
+        return RECOVERY_SECONDS[Math.min(Math.max(attempt - 1, 0), RECOVERY_SECONDS.length - 1)];
+    }
+
     record Guide(String text, boolean pinned, long previewUntil) {
     }
 
@@ -164,7 +172,7 @@ public final class ExternalMpvPlayer {
         ResumePosition position = new ResumePosition();
         int attempt = 0;
         boolean manual = false;
-        while (attempt <= RECOVERY_SECONDS.length) {
+        while (shouldContinueRecovery(attempt, controls.isRepeating())) {
             if (Thread.interrupted()) throw new InterruptedException();
             try {
                 if (session == null || !session.process.isAlive()) {
@@ -176,10 +184,10 @@ public final class ExternalMpvPlayer {
                 String url = initialUrl;
                 if (attempt > 0 || manual) {
                     if (!manual) {
-                        Status retry = new Status(Phase.RETRYING, attempt);
+                        Status retry = new Status(Phase.RETRYING, Math.min(attempt, RECOVERY_SECONDS.length));
                         onStatus.accept(retry);
                         session.showStatus(retry.text());
-                        long deadline = System.nanoTime() + Duration.ofSeconds(RECOVERY_SECONDS[attempt - 1]).toNanos();
+                        long deadline = System.nanoTime() + Duration.ofSeconds(recoveryDelaySeconds(attempt)).toNanos();
                         while (System.nanoTime() < deadline && session.process.isAlive()) {
                             if (controls.refresh.getAndSet(false)) {
                                 manual = true;
