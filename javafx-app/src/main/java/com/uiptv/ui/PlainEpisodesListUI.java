@@ -434,7 +434,7 @@ public class PlainEpisodesListUI extends BaseEpisodesListUI {
 
     private Label createWatchingBadge(EpisodeItem row) {
         Label watched = new Label(I18n.tr("autoWatching"));
-        watched.getStyleClass().add("drm-badge");
+        watched.getStyleClass().add("watching-badge");
         watched.setMinWidth(Region.USE_PREF_SIZE);
         watched.setMaxWidth(Region.USE_PREF_SIZE);
         watched.setMouseTransparent(true);

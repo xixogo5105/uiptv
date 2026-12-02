@@ -328,6 +328,7 @@ public class RootApplication extends Application {
     @Override
     public void stop() {
         unregisterTitleStatusUpdater();
+        PlaybackUIService.shutdownExternalMpv();
         // Stop EPG workers before tearing down the scene and media player. With EPG enabled,
         // leaving this to the JVM shutdown hook makes JavaFX close while cache refreshes and
         // the filesystem watcher are still active, which makes the window feel stuck.

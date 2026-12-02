@@ -394,7 +394,7 @@ public abstract class BaseMainApplicationUI {
             if (watchingNow != null) {
                 watchingNow.forceReload();
             }
-        }, hostServices, popup::close);
+        }, hostServices);
 
         var screen = Screen.getScreensForRectangle(primaryStage.getX(), primaryStage.getY(),
                 primaryStage.getWidth(), primaryStage.getHeight()).stream().findFirst().orElse(Screen.getPrimary());

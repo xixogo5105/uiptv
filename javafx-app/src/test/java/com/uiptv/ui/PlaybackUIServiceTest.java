@@ -4,6 +4,9 @@ import com.uiptv.model.Account;
 import com.uiptv.model.AccountMediaContext;
 import com.uiptv.model.Channel;
 import com.uiptv.model.Configuration;
+import com.uiptv.model.PlayerResponse;
+import com.uiptv.service.HandshakeService;
+import com.uiptv.service.PlayerService;
 import com.uiptv.util.AccountType;
 import com.uiptv.util.I18n;
 import org.junit.jupiter.api.Test;
@@ -13,6 +16,12 @@ import java.lang.reflect.Field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 class PlaybackUIServiceTest {
 
@@ -111,15 +120,42 @@ class PlaybackUIServiceTest {
                 build.setAccessible(true);
                 var context = build.invoke(null, configuration, request, request.accountForPlayback());
                 var launch = PlaybackUIService.class.getDeclaredMethod("launchResolvedPlayback", context.getClass(),
-                        PlaybackUIService.PlaybackRequest.class, com.uiptv.model.PlayerResponse.class);
+                        PlaybackUIService.PlaybackRequest.class, com.uiptv.model.PlayerResponse.class, long.class);
                 launch.setAccessible(true);
                 var response = new com.uiptv.model.PlayerResponse("http://example.test/live.m3u8?token=fresh");
-                launch.invoke(null, context, request, response);
+                launch.invoke(null, context, request, response, 0L);
                 org.mockito.Mockito.verify(player).play(response);
                 org.mockito.Mockito.verify(player, org.mockito.Mockito.never()).stopForReload();
             }
             return null;
         });
+    }
+
+    @Test
+    void mpvRecoveryRefreshesStalkerTokenBeforeResolvingTheOriginalSeriesRequest() throws Exception {
+        Account account = sampleAccount();
+        account.setType(AccountType.STALKER_PORTAL);
+        Channel episode = sampleChannel();
+        var request = new PlaybackUIService.PlaybackRequest(account, episode, "mpv")
+                .channelId("original-episode").series("original-series", "original-category");
+        var handshake = mock(HandshakeService.class);
+        var playerService = mock(PlayerService.class);
+        String freshUrl = "https://provider.test/episode?token=fresh";
+        doAnswer(invocation -> {
+            invocation.getArgument(0, Account.class).setToken("fresh");
+            return null;
+        }).when(handshake).hardTokenRefresh(any(Account.class));
+        when(playerService.get(any(Account.class), eq(episode), eq("original-episode"),
+                eq("original-series"), eq("original-category"))).thenAnswer(invocation -> {
+                    assertEquals("fresh", invocation.getArgument(0, Account.class).getToken());
+                    return new PlayerResponse(freshUrl);
+                });
+        try (var handshakes = mockStatic(HandshakeService.class); var players = mockStatic(PlayerService.class)) {
+            handshakes.when(HandshakeService::getInstance).thenReturn(handshake);
+            players.when(PlayerService::getInstance).thenReturn(playerService);
+
+            assertEquals(freshUrl, PlaybackUIService.resolveMpvRecoveryUrl(request));
+        }
     }
 
     private String readStringField(Object target, String name) throws Exception {

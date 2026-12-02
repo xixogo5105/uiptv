@@ -25,6 +25,24 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConfigurationUILayoutTest extends DbBackedUiTest {
+    @Test
+    void openingSettingsAndSavingAnotherPreferencePreservesSystemTheme() throws Exception {
+        var service = com.uiptv.service.ConfigurationService.getInstance();
+        var configuration = service.read();
+        configuration.applyThemeMode(com.uiptv.model.ThemeMode.SYSTEM);
+        service.save(configuration);
+
+        runOnFxThread(() -> {
+            var ui = new ConfigurationUI(null);
+            var build = ConfigurationUI.class.getDeclaredMethod(
+                    "buildConfigurationToSave", com.uiptv.model.Configuration.class);
+            build.setAccessible(true);
+            var saved = (com.uiptv.model.Configuration) build.invoke(ui, configuration);
+            assertEquals(com.uiptv.model.ThemeMode.SYSTEM, saved.resolveThemeMode());
+            return null;
+        });
+    }
+
     @BeforeAll
     static void setUpJavaFx() throws Exception {
         FxTestSupport.initJavaFx();
@@ -33,7 +51,7 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     @Test
     void settingsSidebarSitsBesideTheScrollableSettings() throws Exception {
         runOnFxThread(() -> {
-            ConfigurationUI ui = new ConfigurationUI(null, null, null);
+            ConfigurationUI ui = new ConfigurationUI(null, null);
             Scene scene = new Scene(ui, 960, 760);
             ui.applyCss();
             ui.layout();
@@ -63,7 +81,7 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     @Test
     void scrollingSelectsTheSectionAndSubsectionInBothDirections() throws Exception {
         runOnFxThread(() -> {
-            ConfigurationUI ui = new ConfigurationUI(null, null, null);
+            ConfigurationUI ui = new ConfigurationUI(null, null);
             Scene scene = new Scene(ui, 960, 480);
             ui.applyCss();
             ui.layout();
@@ -104,7 +122,7 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     @Test
     void parentalLockAccessIsOnlyRestrictionSwitchInSettingsForm() throws Exception {
         List<Boolean> labelPresence = runOnFxThread(() -> {
-            ConfigurationUI ui = new ConfigurationUI(null, null, null);
+            ConfigurationUI ui = new ConfigurationUI(null, null);
             Scene scene = new Scene(ui, 900, 720);
             scene.getStylesheets().add(Objects.requireNonNull(
                     ConfigurationUILayoutTest.class.getResource("/application.css")
@@ -127,7 +145,7 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     @Test
     void themePillBarKeepsTheLabelOnTheLeftAndTheOptionsOnOneRow() throws Exception {
         List<double[]> metrics = runOnFxThread(() -> {
-            ConfigurationUI ui = new ConfigurationUI(null, null, null);
+            ConfigurationUI ui = new ConfigurationUI(null, null);
             Scene scene = new Scene(ui, 520, 720);
             scene.getStylesheets().add(Objects.requireNonNull(
                     ConfigurationUILayoutTest.class.getResource("/application.css")
@@ -193,7 +211,7 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
     @Test
     void settingsCardsStackVerticallyWithActionsAtTheBottom() throws Exception {
         List<double[]> cards = runOnFxThread(() -> {
-            ConfigurationUI ui = new ConfigurationUI(null, null, null);
+            ConfigurationUI ui = new ConfigurationUI(null, null);
             Scene scene = new Scene(ui, 1800, 1600);
             scene.getStylesheets().add(Objects.requireNonNull(
                     ConfigurationUILayoutTest.class.getResource("/application.css")

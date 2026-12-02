@@ -10,11 +10,27 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CmdLineRunnerTest {
+
+    @Test
+    void recognizesMpvCommandsAndPathsWithoutMatchingOtherPlayers(@org.junit.jupiter.api.io.TempDir Path directory)
+            throws Exception {
+        Path executable = Files.createFile(Files.createDirectories(directory.resolve("My player")).resolve("mpv"));
+        Path bundle = directory.resolve("mpv.app");
+        Files.createFile(Files.createDirectories(bundle.resolve("Contents/MacOS")).resolve("mpv"));
+        assertTrue(ExternalPlayerCommand.isMpv("mpv --fullscreen"));
+        assertTrue(ExternalPlayerCommand.isMpv("\"C:\\Program Files\\mpv\\MPV.EXE\" --no-config"));
+        assertTrue(ExternalPlayerCommand.isMpv(executable.toString()));
+        assertTrue(ExternalPlayerCommand.isMpv(bundle.toString()));
+        assertFalse(ExternalPlayerCommand.isMpv("/usr/bin/not-mpv"));
+        assertFalse(ExternalPlayerCommand.isMpv("vlc /path/mpv"));
+        assertFalse(ExternalPlayerCommand.isMpv(null));
+    }
 
     @Test
     void testParseCommand() {

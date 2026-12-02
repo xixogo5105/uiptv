@@ -5,12 +5,16 @@ import com.uiptv.model.AccountMediaContext;
 import com.uiptv.model.Channel;
 import com.uiptv.model.Configuration;
 import com.uiptv.model.PlayerResponse;
+import com.uiptv.player.ExternalMpvPlayer;
 import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.application.PlaybackResolutionException;
 import com.uiptv.service.ConfigurationService;
+import com.uiptv.service.HandshakeService;
 import com.uiptv.service.PlayerService;
 import com.uiptv.ui.util.UiServerUrlUtil;
 import com.uiptv.util.I18n;
+import com.uiptv.util.AccountType;
+import com.uiptv.util.ExternalPlayerCommand;
 import com.uiptv.util.PlayerPathDisplayName;
 import com.uiptv.util.ServerUrlUtil;
 import javafx.scene.Node;
@@ -47,10 +51,21 @@ public final class PlaybackUIService {
     /** Prevent out-of-order URL resolution from repeatedly resetting the embedded player. */
     private static final AtomicLong PLAYBACK_REQUEST_SEQUENCE = new AtomicLong();
     private static final ExecutorService PLAYBACK_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+    private static final ExternalMpvPlayer EXTERNAL_MPV = new ExternalMpvPlayer();
+    private static final MpvNowPlayingPanel MPV_PANEL = new MpvNowPlayingPanel();
     private static final AtomicReference<Future<?>> currentPlaybackResolution = new AtomicReference<>();
     private static final AtomicReference<Node> currentPlaybackSource = new AtomicReference<>();
 
     private PlaybackUIService() {
+    }
+
+    static void shutdownExternalMpv() {
+        MPV_PANEL.shutdown();
+        EXTERNAL_MPV.shutdown();
+    }
+
+    public static Node createExternalMpvControls() {
+        return MPV_PANEL.createControls();
     }
 
     /** Invalidates late provider responses as well as interrupting cancellable HTTP work. */
@@ -85,6 +100,9 @@ public final class PlaybackUIService {
             return;
         }
         cancelPendingPlayback();
+        if (ExternalPlayerCommand.isMpv(request.playerPath)) {
+            EXTERNAL_MPV.suspendRecovery();
+        }
         long requestSequence = PLAYBACK_REQUEST_SEQUENCE.incrementAndGet();
         currentPlaybackSource.set(source);
         Configuration configuration = ConfigurationService.getInstance().read();
@@ -154,7 +172,9 @@ public final class PlaybackUIService {
 
     private static void launchIfCurrent(PlaybackModeContext context, PlaybackRequest request,
                                         PlayerResponse response, long requestSequence) {
-        if (requestSequence == PLAYBACK_REQUEST_SEQUENCE.get()) launchResolvedPlayback(context, request, response);
+        if (requestSequence == PLAYBACK_REQUEST_SEQUENCE.get()) {
+            launchResolvedPlayback(context, request, response, requestSequence);
+        }
     }
 
     private static java.util.concurrent.CompletionStage<Void> prepareEmbeddedPlayer(PlaybackRequest request,
@@ -230,7 +250,13 @@ public final class PlaybackUIService {
             showErrorAlert(I18n.tr("autoNoDefaultPlayerConfigured"));
             return;
         }
-        com.uiptv.util.Platform.executeCommand(playerPath, url);
+        if (ExternalPlayerCommand.isMpv(playerPath)) {
+            cancelPendingPlayback();
+            long sequence = PLAYBACK_REQUEST_SEQUENCE.get();
+            playExternalMpv(playerPath, url, playbackAccount, channel, null, () -> url, sequence);
+        } else {
+            com.uiptv.util.Platform.executeCommand(playerPath, url);
+        }
     }
 
     private static PlaybackModeContext buildPlaybackModeContext(Configuration configuration, PlaybackRequest request, Account playbackAccount) {
@@ -293,7 +319,8 @@ public final class PlaybackUIService {
         return PlayerService.getInstance().get(playbackAccount, request.channel, channelId, request.seriesId, request.seriesCategoryId);
     }
 
-    private static void launchResolvedPlayback(PlaybackModeContext context, PlaybackRequest request, PlayerResponse response) {
+    private static void launchResolvedPlayback(PlaybackModeContext context, PlaybackRequest request,
+                                               PlayerResponse response, long requestSequence) {
         if (context.playerPathIsEmbedded()) {
             playPreparedEmbedded(response);
             return;
@@ -306,7 +333,45 @@ public final class PlaybackUIService {
             }
             return;
         }
-        com.uiptv.util.Platform.executeCommand(request.playerPath, response.getUrl());
+        if (ExternalPlayerCommand.isMpv(request.playerPath)) {
+            Account account = request.accountForPlayback();
+            playExternalMpv(request.playerPath, response.getUrl(), account, request.channel, request.navigationQueue,
+                    () -> resolveMpvRecoveryUrl(request), requestSequence);
+        } else {
+            com.uiptv.util.Platform.executeCommand(request.playerPath, response.getUrl());
+        }
+    }
+
+    static String resolveMpvRecoveryUrl(PlaybackRequest request) throws IOException {
+        Account account = request.accountForPlayback();
+        if (account.getType() == AccountType.STALKER_PORTAL) {
+            HandshakeService.getInstance().hardTokenRefresh(account);
+            if (!account.isConnected() || Thread.currentThread().isInterrupted()) {
+                throw new IOException("Stalker playback token could not be refreshed");
+            }
+        }
+        PlayerResponse response = resolvePlayerResponse(request, account);
+        return response == null ? null : response.getUrl();
+    }
+
+    private static void playExternalMpv(String playerPath, String url, Account account, Channel channel,
+                                        PlayerChannelNavigation.Queue queue, ExternalMpvPlayer.RefreshUrl refresh,
+                                        long sequence) {
+        boolean live = account != null && !Account.NOT_LIVE_TV_CHANNELS.contains(account.getAction());
+        var selection = MPV_PANEL.begin(account, channel, live, queue);
+        var controls = EXTERNAL_MPV.play(playerPath, url, live, refresh,
+                status -> MPV_PANEL.status(selection, status),
+                () -> showMpvErrorIfCurrent(sequence, "autoCouldNotPlayVideoUnsupportedFormatOrNetworkError"),
+                () -> showMpvErrorIfCurrent(sequence, "autoFailedToReconnectAfter5Attempts"));
+        MPV_PANEL.connect(selection, controls);
+    }
+
+    private static void showMpvErrorIfCurrent(long sequence, String key) {
+        runLater(() -> {
+            if (sequence == PLAYBACK_REQUEST_SEQUENCE.get()) {
+                showErrorAlert(I18n.tr(key));
+            }
+        });
     }
 
     private static void playEmbedded(PlayerResponse response, boolean enabled) {

@@ -12,7 +12,8 @@ import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.HBox;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
@@ -30,7 +31,7 @@ public class WatchingNowUI extends VBox {
     private BaseWatchingNowUI seriesDelegate;
     private VodWatchingNowUI vodDelegate;
     private final TextField searchTextField = new TextField();
-    private final HBox searchRow = new HBox(8);
+    private final GridPane searchRow = new GridPane();
     private final PauseTransition searchDebounce = new PauseTransition(SEARCH_DEBOUNCE_DELAY);
     private final AppPageHeader header;
     private boolean thumbnailListenerRegistered = false;
@@ -109,14 +110,17 @@ public class WatchingNowUI extends VBox {
 
         searchTextField.setPromptText(I18n.tr("commonSearch"));
         SearchFieldBehavior.installMouseClear(searchTextField);
-        searchRow.getChildren().setAll(modePillBar, searchTextField);
+        searchRow.setHgap(8);
+        ColumnConstraints modeColumn = new ColumnConstraints();
+        modeColumn.setPercentWidth(50);
+        ColumnConstraints searchColumn = new ColumnConstraints();
+        searchColumn.setPercentWidth(50);
+        searchRow.getColumnConstraints().setAll(modeColumn, searchColumn);
+        searchRow.addRow(0, modePillBar, searchTextField);
         searchRow.getStyleClass().add("search-row");
         searchRow.setAlignment(Pos.CENTER_LEFT);
         searchRow.setMinWidth(0);
         searchRow.setMaxWidth(Double.MAX_VALUE);
-        modePillBar.setMaxWidth(240);
-        HBox.setHgrow(modePillBar, Priority.NEVER);
-        HBox.setHgrow(searchTextField, Priority.ALWAYS);
         modePillBar.prefHeightProperty().addListener((_, _, _) -> syncModeAndSearchHeights());
         syncModeAndSearchHeights();
 

@@ -808,6 +808,15 @@
     -fx-background-radius: 6;
 }
 
+.watching-badge {
+    -fx-background-color: #0d6efd;
+    -fx-text-fill: white;
+    -fx-font-size: 0.769em;
+    -fx-font-weight: bold;
+    -fx-padding: 2 6 2 6;
+    -fx-background-radius: 6;
+}
+
 .series-watch-badge {
     -fx-background-color: #0f766e;
     -fx-text-fill: white;
@@ -1578,6 +1587,47 @@
 
 .app-header-nav-button-active .app-header-nav-icon {
     -fx-fill: -uiptv-header-action-hover-fg;
+}
+
+.mpv-mini-player {
+    -fx-padding: 2 6;
+    -fx-background-color: -uiptv-surface-muted;
+    -fx-background-radius: 999;
+    -fx-border-color: -uiptv-border-subtle;
+    -fx-border-radius: 999;
+}
+
+.mpv-mini-player .mpv-mini-button {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+    -fx-background-radius: 999;
+    -fx-border-color: transparent;
+    -fx-border-radius: 999;
+    -fx-cursor: hand;
+}
+
+.mpv-mini-player .mpv-mini-primary {
+    -fx-background-color: -uiptv-surface;
+    -fx-border-color: -uiptv-border-subtle;
+}
+
+.mpv-mini-player .mpv-mini-button:hover,
+.mpv-mini-player .mpv-mini-button:selected {
+    -fx-background-color: -uiptv-header-action-hover-bg;
+    -fx-border-color: -uiptv-header-action-hover-border;
+}
+
+.mpv-mini-player .mpv-mini-button:focused {
+    -fx-border-color: -uiptv-accent;
+}
+
+.mpv-mini-icon {
+    -fx-fill: -uiptv-text-secondary;
+}
+
+.mpv-mini-player .mpv-mini-primary .mpv-mini-icon,
+.mpv-mini-player .mpv-mini-button:selected .mpv-mini-icon {
+    -fx-fill: -uiptv-text-primary;
 }
 
 .app-header-nav-badge {
@@ -2449,12 +2499,6 @@
     -fx-background-color: -uiptv-surface-hover;
     -fx-border-color: #555555;
     -fx-text-fill: -uiptv-text-primary;
-}
-
-.settings-popup-header {
-    -fx-padding: 8 14;
-    -fx-border-color: -uiptv-text-secondary;
-    -fx-border-width: 0 0 0.5 0;
 }
 
 .settings-popup-sidebar {
@@ -4010,6 +4054,7 @@
     -fx-border-color: transparent;
     -fx-border-width: 0;
     -fx-background-radius: 7;
+    -fx-background-insets: 0;
     -fx-border-radius: 7;
 }
 
@@ -4038,7 +4083,7 @@
 .play-menu-button.episode-menu-button:hover,
 .play-menu-button.episode-menu-button:focused {
     -fx-background-color: -uiptv-selected-card-bg;
-    -fx-border-color: -uiptv-selected-card-fg;
+    -fx-border-color: transparent;
     -fx-text-fill: -uiptv-selected-card-fg;
 }
 
@@ -4083,7 +4128,7 @@
 .episode-card.selected .play-menu-button.episode-menu-button:hover,
 .episode-card.selected .play-menu-button.episode-menu-button:focused {
     -fx-background-color: -uiptv-selected-card-bg;
-    -fx-border-color: -uiptv-selected-card-fg;
+    -fx-border-color: transparent;
     -fx-text-fill: -uiptv-selected-card-fg;
 }
 
@@ -4095,23 +4140,23 @@
 }
 
 .watching-now-episode-card.selected-card .episode-menu-button {
-    -fx-background-color: -uiptv-selected-card-bg;
-    -fx-border-color: -uiptv-selected-card-fg;
-    -fx-border-width: 2;
-    -fx-text-fill: -uiptv-selected-card-fg;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
 }
 
 .watching-now-episode-card.selected-card .episode-menu-button .play-menu-icon-ring {
-    -fx-stroke: -uiptv-selected-card-fg;
+    -fx-stroke: -uiptv-text-secondary;
 }
 
 .watching-now-episode-card.selected-card .episode-menu-button .play-menu-icon-dot {
-    -fx-fill: -uiptv-selected-card-fg;
+    -fx-fill: -uiptv-text-secondary;
 }
 
 .watching-now-episode-card.selected-card .episode-menu-button:hover,
 .watching-now-episode-card.selected-card .episode-menu-button:focused {
-    -fx-background-color: derive(-uiptv-selected-card-bg, 18%);
+    -fx-background-color: -uiptv-surface-hover;
+    -fx-border-color: transparent;
 }
 
 .small-pill-button:hover,

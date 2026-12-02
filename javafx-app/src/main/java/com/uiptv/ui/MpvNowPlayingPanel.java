@@ -1,0 +1,318 @@
+package com.uiptv.ui;
+
+import com.uiptv.application.EpgProgramme;
+import com.uiptv.application.PlayerEpgApplicationService;
+import com.uiptv.model.Account;
+import com.uiptv.model.Channel;
+import com.uiptv.player.ExternalMpvPlayer;
+import com.uiptv.player.ExternalMpvPlayer.Phase;
+import com.uiptv.player.PlayerChannelNavigation;
+import com.uiptv.util.I18n;
+import javafx.animation.PauseTransition;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
+import javafx.scene.shape.SVGPath;
+import javafx.util.Duration;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.function.Consumer;
+
+import static javafx.application.Platform.runLater;
+
+/** JavaFX view of UIPTV's current external MPV selection. */
+final class MpvNowPlayingPanel {
+    private static final String PREVIOUS_ICON = "M3 2h2v12H3z M13 2 5 8l8 6z";
+    private static final String NEXT_ICON = "M11 2h2v12h-2z M3 2l8 6-8 6z";
+    private static final String REWIND_ICON = "M8 3 1 8l7 5z M15 3 8 8l7 5z";
+    private static final String FORWARD_ICON = "M1 3l7 5-7 5z M8 3l7 5-7 5z";
+    private static final String PLAY_ICON = "M4 1l11 7-11 7z";
+    private static final String PAUSE_ICON = "M3 1h4v14H3z M9 1h4v14H9z";
+    private static final String REFRESH_ICON =
+            "M8 3a5 5 0 1 0 4.8 6.5h1.8A6.7 6.7 0 1 1 12.5 3V1L16 5l-3.5 4V5A5 5 0 0 0 8 3Z";
+    private static final String GUIDE_ICON =
+            "M1 1h14v3H1z M1 5h3v4H1z M5 5h10v4H5z M1 10h3v4H1z M5 10h10v4H5z";
+    private static final String CLOSE_ICON = "M4 2.6 8 6.6l4-4L13.4 4l-4 4 4 4-1.4 1.4-4-4-4 4L2.6 12l4-4-4-4z";
+    private final List<ControlStrip> attachedStrips = new ArrayList<>();
+    private Selection current;
+    private boolean dismissed;
+    private FutureTask<Void> guideTask;
+    private long guideGeneration;
+    private PauseTransition guideRollover;
+    private boolean guidePinned;
+
+    static final class Selection {
+        private final Account account;
+        private final Channel channel;
+        private final String title;
+        private final boolean live;
+        private final PlayerChannelNavigation.Queue queue;
+        private ExternalMpvPlayer.Controls controls;
+        private ExternalMpvPlayer.Status status = new ExternalMpvPlayer.Status(Phase.STARTING, 0);
+        private boolean showedGuide;
+        private String guideText = "";
+
+        private Selection(Account account, Channel channel, boolean live, PlayerChannelNavigation.Queue queue) {
+            this.account = account;
+            this.channel = channel;
+            String name = channel == null ? null : channel.getName();
+            title = name == null || name.isBlank() ? "MPV" : name;
+            this.live = live;
+            this.queue = live ? queue : null;
+        }
+    }
+
+    Selection begin(Account account, Channel channel, boolean live, PlayerChannelNavigation.Queue queue) {
+        cancelGuide();
+        current = new Selection(account, channel, live, queue);
+        dismissed = false;
+        render();
+        return current;
+    }
+
+    void connect(Selection selection, ExternalMpvPlayer.Controls controls) {
+        selection.controls = controls;
+        if (selection == current) render();
+    }
+
+    void status(Selection selection, ExternalMpvPlayer.Status status) {
+        runLater(() -> {
+            if (selection != current) return;
+            selection.status = status;
+            if (status.phase() == Phase.STOPPED) {
+                current = null;
+                cancelGuide();
+            } else if (selection.live && !selection.showedGuide && status.phase() == Phase.PLAYING) {
+                selection.showedGuide = true;
+                requestGuide(true, false);
+            }
+            render();
+        });
+    }
+
+    Node createControls() {
+        ControlStrip strip = new ControlStrip();
+        strip.sceneProperty().addListener((_, oldScene, newScene) -> {
+            if (oldScene != null) attachedStrips.remove(strip);
+            if (newScene != null) {
+                attachedStrips.add(strip);
+                render(strip);
+            }
+        });
+        render(strip);
+        return strip;
+    }
+
+    void dismiss() {
+        dismissed = true;
+        render();
+    }
+
+    void shutdown() {
+        cancelGuide();
+        current = null;
+        render();
+    }
+
+    private void toggleGuidePin(boolean pinned) {
+        guidePinned = pinned;
+        Selection selection = current;
+        if (selection == null || selection.controls == null) return;
+        selection.controls.setGuide(selection.guideText, pinned, false);
+        if (pinned && selection.guideText.isEmpty()) requestGuide(false, true);
+        render();
+    }
+
+    private void requestGuide(boolean preview, boolean manual) {
+        Selection selection = current;
+        if (selection == null || !selection.live || selection.channel == null || selection.controls == null) return;
+        cancelGuide();
+        long generation = guideGeneration;
+        guideTask = new FutureTask<>(() -> {
+            PlayerEpgApplicationService.Result guide;
+            try {
+                guide = new PlayerEpgApplicationService().currentForPlayback(selection.account, selection.channel);
+            } catch (RuntimeException _) {
+                guide = new PlayerEpgApplicationService.Result(selection.title, null, null);
+            }
+            String banner = guideBanner(selection.title, guide);
+            long nextUpdate = nextGuideUpdate(guide, System.currentTimeMillis());
+            if (!Thread.currentThread().isInterrupted()) {
+                runLater(() -> {
+                    if (selection != current || generation != guideGeneration) return;
+                    selection.guideText = banner.isEmpty() && manual
+                            ? selection.title + "\n" + I18n.tr("epgMobileNoGuide") : banner;
+                    selection.controls.setGuide(selection.guideText, guidePinned, preview);
+                    scheduleGuideRollover(nextUpdate);
+                    render();
+                });
+            }
+            return null;
+        });
+        Thread.ofVirtual().name("external-mpv-epg").start(guideTask);
+    }
+
+    private void scheduleGuideRollover(long nextUpdate) {
+        if (nextUpdate == 0) return;
+        guideRollover = new PauseTransition(Duration.millis(
+                Math.max(1_000, nextUpdate - System.currentTimeMillis() + 250)));
+        guideRollover.setOnFinished(event -> requestGuide(false, false));
+        guideRollover.play();
+    }
+
+    static long nextGuideUpdate(PlayerEpgApplicationService.Result guide, long now) {
+        long next = Long.MAX_VALUE;
+        if (guide.now() != null && guide.now().stop() > now) next = guide.now().stop();
+        if (guide.next() != null && guide.next().start() > now) next = Math.min(next, guide.next().start());
+        return next == Long.MAX_VALUE ? 0 : next;
+    }
+
+    private void cancelGuide() {
+        guideGeneration++;
+        if (guideTask != null) {
+            guideTask.cancel(true);
+            guideTask = null;
+        }
+        if (guideRollover != null) {
+            guideRollover.stop();
+            guideRollover.setOnFinished(null);
+            guideRollover = null;
+        }
+    }
+
+    static String guideBanner(String channel, PlayerEpgApplicationService.Result guide) {
+        if (guide.now() == null && guide.next() == null) return "";
+        DateTimeFormatter time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+                .withLocale(I18n.getCurrentLocale()).withZone(ZoneId.systemDefault());
+        List<String> lines = new ArrayList<>();
+        lines.add(oneLine(channel));
+        addProgramme(lines, "epgNow", guide.now(), time);
+        addProgramme(lines, "epgNext", guide.next(), time);
+        return String.join("\n", lines);
+    }
+
+    private static void addProgramme(List<String> lines, String key, EpgProgramme programme, DateTimeFormatter time) {
+        if (programme == null) return;
+        lines.add(I18n.tr(key) + " · " + time.format(Instant.ofEpochMilli(programme.start())) + "–"
+                + time.format(Instant.ofEpochMilli(programme.stop())) + " — " + oneLine(programme.title()));
+    }
+
+    private static String oneLine(String text) {
+        return text == null ? "" : text.replaceAll("[\\p{Cntrl}]", " ").strip();
+    }
+
+    private void move(int offset) {
+        Selection selection = current;
+        if (selection == null || selection.queue == null) return;
+        int index = selection.queue.currentIndex() + offset;
+        if (index >= 0 && index < selection.queue.actions().size()) {
+            selection.queue.actions().get(index).run();
+        }
+    }
+
+    private void render() {
+        attachedStrips.forEach(this::render);
+    }
+
+    private void render(ControlStrip strip) {
+        Selection selection = current;
+        visible(strip, selection != null && !dismissed);
+        if (selection == null || dismissed) return;
+
+        boolean live = selection.live;
+        boolean connected = selection.controls != null;
+        boolean transportReady = connected && switch (selection.status.phase()) {
+            case PLAYING, PAUSED, BUFFERING -> true;
+            default -> false;
+        };
+        boolean paused = selection.status.phase() == Phase.PAUSED;
+        strip.setAccessibleText(I18n.tr("mpvNowPlaying") + " · " + selection.title + " · " + selection.status.text());
+        configureIcon(strip.pause, paused ? PLAY_ICON : PAUSE_ICON, paused ? I18n.tr("autoPlay") : I18n.tr("mpvPause"));
+        strip.pause.setDisable(!transportReady);
+
+        configureIcon(strip.previous, live ? PREVIOUS_ICON : REWIND_ICON,
+                live ? I18n.tr("playerPreviousItem") : "−10 s");
+        configureIcon(strip.next, live ? NEXT_ICON : FORWARD_ICON,
+                live ? I18n.tr("playerNextItem") : "+10 s");
+        strip.previous.setDisable(live ? selection.queue == null || !selection.queue.canGoPrevious() : !transportReady);
+        strip.next.setDisable(live ? selection.queue == null || !selection.queue.canGoNext() : !transportReady);
+        strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING);
+        visible(strip.guide, live);
+        strip.guide.setDisable(!connected || selection.channel == null);
+        strip.guide.setSelected(live && guidePinned);
+        strip.guide.getTooltip().setText(selection.guideText.isEmpty()
+                ? strip.guide.getAccessibleText() : selection.guideText);
+    }
+
+    private static void visible(Node node, boolean shown) {
+        node.setVisible(shown);
+        node.setManaged(shown);
+    }
+
+    private static <T extends ButtonBase> T iconButton(T button, String icon, String label, double size) {
+        button.getStyleClass().add("mpv-mini-button");
+        button.setMinSize(size, size);
+        button.setPrefSize(size, size);
+        button.setMaxSize(size, size);
+        SVGPath graphic = new SVGPath();
+        graphic.getStyleClass().add("mpv-mini-icon");
+        button.setGraphic(graphic);
+        button.setTooltip(new Tooltip());
+        configureIcon(button, icon, label);
+        return button;
+    }
+
+    private static void configureIcon(ButtonBase button, String icon, String label) {
+        ((SVGPath) button.getGraphic()).setContent(icon);
+        button.setAccessibleText(label);
+        button.getTooltip().setText(label);
+    }
+
+    private void navigateOrSeek(int direction) {
+        if (current == null) return;
+        if (current.live) {
+            move(direction);
+        } else {
+            command(controls -> controls.seek(direction * 10));
+        }
+    }
+
+    private void command(Consumer<ExternalMpvPlayer.Controls> action) {
+        if (current != null && current.controls != null) action.accept(current.controls);
+    }
+
+    private final class ControlStrip extends HBox {
+        private final Button previous = iconButton(new Button(), PREVIOUS_ICON, I18n.tr("playerPreviousItem"), 26);
+        private final Button pause = iconButton(new Button(), PAUSE_ICON, I18n.tr("mpvPause"), 34);
+        private final Button next = iconButton(new Button(), NEXT_ICON, I18n.tr("playerNextItem"), 26);
+        private final Button refresh = iconButton(new Button(), REFRESH_ICON, I18n.tr("mpvRefreshStream"), 26);
+        private final ToggleButton guide = iconButton(new ToggleButton(), GUIDE_ICON, I18n.tr("epgWebPlayerNowNext"), 26);
+
+        private ControlStrip() {
+            super(2);
+            getStyleClass().add("mpv-mini-player");
+            setAlignment(Pos.CENTER);
+            setMaxWidth(Region.USE_PREF_SIZE);
+            pause.getStyleClass().add("mpv-mini-primary");
+            previous.setOnAction(_ -> navigateOrSeek(-1));
+            next.setOnAction(_ -> navigateOrSeek(1));
+            pause.setOnAction(_ -> command(ExternalMpvPlayer.Controls::togglePause));
+            refresh.setOnAction(_ -> command(ExternalMpvPlayer.Controls::refresh));
+            guide.setOnAction(_ -> toggleGuidePin(guide.isSelected()));
+            Button close = iconButton(new Button(), CLOSE_ICON, I18n.tr("commonClose"), 26);
+            close.setOnAction(_ -> dismiss());
+            getChildren().setAll(previous, pause, next, refresh, guide, close);
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package com.uiptv.widget;
 
+import com.uiptv.ui.PlaybackUIService;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
@@ -19,6 +20,7 @@ public class AppPageHeader extends VBox {
     private final HBox actions = new HBox(6);
     private final HBox wideHeaderRow = new HBox(12);
     private final Region wideSpacer = new Region();
+    private final Node mpvControls = PlaybackUIService.createExternalMpvControls();
     private final HBox compactTitleRow = new HBox(10);
     private boolean compactLayout;
     private boolean headerTitleVisible;
@@ -105,7 +107,7 @@ public class AppPageHeader extends VBox {
 
         HBox.setHgrow(headerNavigation, Priority.NEVER);
         HBox.setHgrow(wideSpacer, Priority.ALWAYS);
-        wideHeaderRow.getChildren().setAll(headerNavigation, wideSpacer, actions);
+        wideHeaderRow.getChildren().setAll(headerNavigation, wideSpacer, mpvControls, actions);
         getChildren().setAll(compactTitleRow, wideHeaderRow);
     }
 

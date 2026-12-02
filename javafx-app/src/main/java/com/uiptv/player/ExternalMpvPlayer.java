@@ -1,0 +1,431 @@
+package com.uiptv.player;
+
+import com.uiptv.util.AppLog;
+import com.uiptv.util.ExternalPlayerCommand;
+import com.uiptv.util.I18n;
+import com.uiptv.util.SystemUtils;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+
+/** Owns one external MPV process and keeps provider recovery off the JavaFX thread. */
+public final class ExternalMpvPlayer {
+    private static final int[] RECOVERY_SECONDS = {1, 2, 5, 10, 20};
+    private static final long STALL_TIMEOUT = Duration.ofSeconds(25).toNanos();
+    private static final long BUFFER_NOTICE = Duration.ofSeconds(3).toNanos();
+    private static final long CONNECT_TIMEOUT = Duration.ofSeconds(5).toNanos();
+    private static final String SUCCESS = "success";
+
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(
+            Thread.ofVirtual().name("external-mpv").factory());
+    private Future<?> current;
+    // Only the worker mutates the session. Shutdown can terminate its child immediately.
+    private volatile Session session;
+    private volatile boolean stopping;
+
+    @FunctionalInterface
+    public interface RefreshUrl {
+        String resolve() throws IOException;
+    }
+
+    public enum Phase { STARTING, PLAYING, PAUSED, BUFFERING, REFRESHING, RETRYING, STOPPED }
+
+    public record Status(Phase phase, int attempt) {
+        public String text() {
+            return switch (phase) {
+                case STARTING -> I18n.tr("commonLoading");
+                case PLAYING -> I18n.tr("mpvPlaying");
+                case PAUSED -> I18n.tr("mpvPaused");
+                case BUFFERING -> I18n.tr("mpvBuffering");
+                case REFRESHING -> I18n.tr("autoReloading");
+                case RETRYING -> I18n.tr("autoRetryingStream") + " (" + attempt + "/" + RECOVERY_SECONDS.length + ")";
+                case STOPPED -> I18n.tr("mpvStopped");
+            };
+        }
+    }
+
+    record Guide(String text, boolean pinned, long previewUntil) {
+    }
+
+    /** Commands belong to a single selection and are drained only by the IPC worker. */
+    public static final class Controls {
+        private final AtomicBoolean refresh = new AtomicBoolean();
+        private final AtomicReference<Guide> guide = new AtomicReference<>(new Guide("", false, 0));
+        private final ArrayBlockingQueue<Object[]> commands = new ArrayBlockingQueue<>(16);
+
+        public void refresh() {
+            refresh.set(true);
+        }
+
+        public void togglePause() {
+            commands.offer(new Object[]{"cycle", "pause"});
+        }
+
+        public void seek(int seconds) {
+            commands.offer(new Object[]{"seek", seconds, "relative"});
+        }
+
+        public void setGuide(String text, boolean pinned, boolean preview) {
+            long until = preview ? System.nanoTime() + Duration.ofSeconds(15).toNanos() : 0;
+            guide.set(new Guide(literalOsdText(text), pinned, until));
+        }
+    }
+
+    static String literalOsdText(String text) {
+        return text.replaceAll("[\\p{Cntrl}&&[^\\n]]", " ");
+    }
+
+    public synchronized Controls play(String configuredCommand, String url, boolean live, RefreshUrl refresh,
+                                      Consumer<Status> onStatus, Runnable onUnavailable, Runnable onExhausted) {
+        suspendRecovery();
+        Controls controls = new Controls();
+        try {
+            current = worker.submit(() -> run(configuredCommand, url, live, refresh, controls, onStatus,
+                    onUnavailable, onExhausted));
+        } catch (RejectedExecutionException _) {
+            // Application shutdown is in progress.
+        }
+        return controls;
+    }
+
+    /** A newer selection cancels polling and any pending token or URL refresh. */
+    public synchronized void suspendRecovery() {
+        if (current != null) {
+            current.cancel(true);
+            current = null;
+        }
+    }
+
+    public synchronized void shutdown() {
+        if (stopping) return;
+        stopping = true;
+        suspendRecovery();
+        Session active = session;
+        if (active != null) active.process.destroyForcibly();
+        worker.submit(this::closeSession);
+        worker.shutdown();
+    }
+
+    private void run(String configuredCommand, String url, boolean live, RefreshUrl refresh,
+                     Controls controls, Consumer<Status> onStatus, Runnable onUnavailable, Runnable onExhausted) {
+        try {
+            List<String> command = executableCommand(configuredCommand, url);
+            if (session == null || !session.process.isAlive() || !session.command.equals(command)) {
+                closeSession();
+                session = Session.start(command);
+            }
+            if (stopping) {
+                closeSession();
+                return;
+            }
+            recoverPlayback(configuredCommand, url, live, refresh, controls, onStatus, onExhausted);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | IllegalArgumentException _) {
+            if (!Thread.currentThread().isInterrupted()) {
+                closeSession();
+                AppLog.addWarningLog(ExternalMpvPlayer.class, "Unable to start external MPV IPC playback");
+                onUnavailable.run();
+            }
+        } finally {
+            if (session != null && !session.process.isAlive()) closeSession();
+            onStatus.accept(new Status(Phase.STOPPED, 0));
+        }
+    }
+
+    private void recoverPlayback(String configuredCommand, String initialUrl, boolean live, RefreshUrl refresh,
+                                 Controls controls, Consumer<Status> onStatus, Runnable onExhausted)
+            throws InterruptedException {
+        ResumePosition position = new ResumePosition();
+        int attempt = 0;
+        boolean manual = false;
+        while (attempt <= RECOVERY_SECONDS.length) {
+            if (Thread.interrupted()) throw new InterruptedException();
+            if (!session.process.isAlive()) {
+                closeSession();
+                return;
+            }
+            try {
+                String url = initialUrl;
+                if (attempt > 0 || manual) {
+                    if (!manual) {
+                        Status retry = new Status(Phase.RETRYING, attempt);
+                        onStatus.accept(retry);
+                        session.showStatus(retry.text());
+                        long deadline = System.nanoTime() + Duration.ofSeconds(RECOVERY_SECONDS[attempt - 1]).toNanos();
+                        while (System.nanoTime() < deadline && session.process.isAlive()) {
+                            if (controls.refresh.getAndSet(false)) {
+                                manual = true;
+                                attempt = 0;
+                                break;
+                            }
+                            Thread.sleep(100);
+                        }
+                    }
+                    if (!session.process.isAlive()) {
+                        closeSession();
+                        return;
+                    }
+                    if (manual) {
+                        Status status = new Status(Phase.REFRESHING, 0);
+                        onStatus.accept(status);
+                        session.showStatus(status.text());
+                    }
+                    AppLog.addInfoLog(ExternalMpvPlayer.class, "External MPV recovery attempt " + attempt);
+                    url = refresh.resolve();
+                    executableCommand(configuredCommand, url);
+                }
+                if (Thread.interrupted()) throw new InterruptedException();
+                MonitorResult result = session.playAndMonitor(url, live, position, controls, onStatus, attempt > 0 || manual);
+                if (result == MonitorResult.FINISHED) return;
+                if (result == MonitorResult.REFRESH) {
+                    manual = true;
+                    attempt = 0;
+                    continue;
+                }
+            } catch (IOException | RuntimeException _) {
+                session.disconnect();
+            }
+            manual = false;
+            attempt++;
+        }
+        if (Thread.interrupted()) throw new InterruptedException();
+        boolean wasRunning = session.process.isAlive();
+        closeSession();
+        if (wasRunning && !Thread.currentThread().isInterrupted()) onExhausted.run();
+    }
+
+    private enum MonitorResult { FINISHED, FAILED, REFRESH }
+
+    private static List<String> executableCommand(String configuredCommand, String url) {
+        List<String> arguments = ExternalPlayerCommand.forPlayback(configuredCommand, url).arguments();
+        List<String> command = arguments.subList(0, arguments.size() - 2);
+        // A user-supplied options terminator must stay after the IPC flags we add.
+        int separator = command.indexOf("--");
+        return List.copyOf(separator < 0 ? command : command.subList(0, separator));
+    }
+
+    private void closeSession() {
+        if (session != null) {
+            session.close();
+            session = null;
+        }
+    }
+
+    private static final class ResumePosition {
+        double seconds;
+    }
+
+    private static final class Session {
+        private final List<String> command;
+        private final Process process;
+        private final Path socketDirectory;
+        private final String endpoint;
+        private MpvJsonConnection connection;
+        private MpvGuideOverlay guideOverlay = new MpvGuideOverlay();
+        private boolean loadedMedia;
+        private boolean preserveWindowApplied;
+
+        private Session(List<String> command, Process process, Path socketDirectory, String endpoint) {
+            this.command = command;
+            this.process = process;
+            this.socketDirectory = socketDirectory;
+            this.endpoint = endpoint;
+        }
+
+        static Session start(List<String> command) throws IOException {
+            boolean windows = SystemUtils.IS_OS_WINDOWS;
+            Path directory = windows ? null : Files.createTempDirectory(Path.of("/tmp"), "uiptv-mpv-",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            String endpoint = windows ? "\\\\.\\pipe\\uiptv-mpv-" + UUID.randomUUID() : directory.resolve("ipc").toString();
+            List<String> launch = new ArrayList<>(command);
+            launch.addAll(List.of("--input-ipc-server=" + endpoint, "--idle=yes", "--force-window=yes", "--terminal=no"));
+            try {
+                Process process = new ProcessBuilder(launch)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+                process.onExit().thenRun(() -> deleteSocket(directory));
+                return new Session(command, process, directory, endpoint);
+            } catch (IOException | RuntimeException error) {
+                deleteSocket(directory);
+                throw error;
+            }
+        }
+
+        private void connect() throws IOException, InterruptedException {
+            if (connection != null && connection.isClosed()) {
+                disconnect();
+            }
+            long deadline = System.nanoTime() + CONNECT_TIMEOUT;
+            while (connection == null && process.isAlive() && System.nanoTime() < deadline) {
+                try {
+                    connection = MpvJsonConnection.connect(endpoint, SystemUtils.IS_OS_WINDOWS, process.pid());
+                } catch (IOException _) {
+                    Thread.sleep(75);
+                }
+            }
+            if (connection == null) throw new IOException("MPV IPC endpoint was unavailable");
+        }
+
+        MonitorResult playAndMonitor(String url, boolean live, ResumePosition resume, Controls controls,
+                                     Consumer<Status> onStatus, boolean recovering)
+                throws IOException, InterruptedException {
+            connect();
+            guideOverlay.clear(connection);
+            connection.expectNewFile();
+            preserveWindowOnReplacement();
+            requireSuccess(connection.command("loadfile", url, "replace"));
+            loadedMedia = true;
+            requireSuccess(connection.command("set_property", "pause", false));
+            PlaybackMonitor monitor = new PlaybackMonitor(resume, live, recovering, onStatus);
+            while (process.isAlive()) {
+                Thread.sleep(350);
+                if (controls.refresh.getAndSet(false)) return MonitorResult.REFRESH;
+                Object[] command;
+                while ((command = controls.commands.poll()) != null) {
+                    connection.command(command);
+                }
+                MonitorResult result = monitor.sample();
+                if (result != null) {
+                    if (result == MonitorResult.FINISHED) guideOverlay.clear(connection);
+                    return result;
+                }
+                if (live) guideOverlay.update(connection, controls.guide.get());
+            }
+            return MonitorResult.FINISHED;
+        }
+
+        private void preserveWindowOnReplacement() throws IOException, InterruptedException {
+            if (!loadedMedia || preserveWindowApplied) return;
+            // Let MPV apply its normal startup geometry, then keep the active window
+            // from being resized and repositioned as the incoming video size changes.
+            connection.command("set_property", "auto-window-resize", false);
+            connection.command("set_property", "force-window-position", false);
+            preserveWindowApplied = true;
+        }
+
+        private final class PlaybackMonitor {
+            private final ResumePosition resume;
+            private final boolean live;
+            private final Consumer<Status> onStatus;
+            private long lastProgressAt = System.nanoTime();
+            private double lastTime = Double.NaN;
+            private double duration = Double.NaN;
+            private boolean needsSeek;
+            private boolean recovering;
+            private Phase phase;
+
+            private PlaybackMonitor(ResumePosition resume, boolean live, boolean recovering, Consumer<Status> onStatus) {
+                this.resume = resume;
+                this.live = live;
+                this.recovering = recovering;
+                this.onStatus = onStatus;
+                needsSeek = !live && resume.seconds > 0;
+            }
+
+            private MonitorResult sample() throws IOException, InterruptedException {
+                boolean paused = connection.command("get_property", "pause").optBoolean("data", false);
+                boolean buffering = connection.command("get_property", "paused-for-cache").optBoolean("data", false);
+                double time = connection.command("get_property", "time-pos").optDouble("data", Double.NaN);
+                String end = connection.takeEndReason();
+                if ("quit".equals(end) || "stop".equals(end)) return MonitorResult.FINISHED;
+                if ("eof".equals(end)) {
+                    return !live && (!Double.isFinite(duration) || resume.seconds + 5 >= duration)
+                            ? MonitorResult.FINISHED : MonitorResult.FAILED;
+                }
+                if ("error".equals(end) || "unknown".equals(end)) return MonitorResult.FAILED;
+
+                long now = System.nanoTime();
+                boolean progressing = Double.isFinite(time) && Double.isFinite(lastTime)
+                        && Math.abs(time - lastTime) >= 0.05;
+                if (progressing) {
+                    lastProgressAt = now;
+                    if (!live && !Double.isFinite(duration)) {
+                        duration = connection.command("get_property", "duration").optDouble("data", Double.NaN);
+                    }
+                    if (needsSeek) {
+                        connection.command("seek", resume.seconds, "absolute");
+                        needsSeek = false;
+                    } else if (!live) {
+                        resume.seconds = time;
+                    }
+                    if (recovering && !paused && !buffering) {
+                        showStatus(I18n.tr("mpvPlaybackRestored"));
+                        recovering = false;
+                    }
+                }
+                if (paused) lastProgressAt = now;
+                if (now - lastProgressAt >= STALL_TIMEOUT) return MonitorResult.FAILED;
+                lastTime = time;
+                publish(paused ? Phase.PAUSED : buffering || now - lastProgressAt >= BUFFER_NOTICE ? Phase.BUFFERING
+                        : progressing || phase == Phase.PLAYING ? Phase.PLAYING
+                        : Phase.STARTING);
+                return null;
+            }
+
+            private void publish(Phase next) throws InterruptedException {
+                if (phase == next) return;
+                phase = next;
+                Status status = new Status(next, 0);
+                onStatus.accept(status);
+                if (next == Phase.BUFFERING) showStatus(status.text());
+            }
+        }
+
+        private void showStatus(String text) throws InterruptedException {
+            if (connection == null || connection.isClosed()) return;
+            try {
+                connection.command("raw", "show-text", literalOsdText(text), 2500);
+            } catch (IOException _) {
+                // A status message must not interfere with recovery.
+            }
+        }
+
+        private static void requireSuccess(JSONObject reply) throws IOException {
+            if (!SUCCESS.equals(reply.optString("error"))) throw new IOException("MPV rejected a playback command");
+        }
+
+        private void disconnect() {
+            if (connection == null) return;
+            try {
+                connection.close();
+            } catch (IOException _) {
+                // The child process may already have closed the connection.
+            }
+            connection = null;
+            guideOverlay = new MpvGuideOverlay();
+        }
+
+        private void close() {
+            disconnect();
+            process.destroyForcibly();
+            deleteSocket(socketDirectory);
+        }
+
+        private static void deleteSocket(Path directory) {
+            if (directory == null) return;
+            try {
+                Files.deleteIfExists(directory.resolve("ipc"));
+                Files.deleteIfExists(directory);
+            } catch (IOException _) {
+                AppLog.addWarningLog(ExternalMpvPlayer.class, "Unable to remove the private MPV socket");
+            }
+        }
+    }
+}

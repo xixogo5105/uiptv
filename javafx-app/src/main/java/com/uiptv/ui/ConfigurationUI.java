@@ -186,7 +186,6 @@ public class ConfigurationUI extends VBox {
     private final RemoteSyncClientService remoteSyncClientService = new RemoteSyncClientService();
     private final DatabaseBackupArchiveService databaseBackupArchiveService = DatabaseBackupArchiveService.getInstance();
     private final HostServices hostServices;
-    private final Runnable closeHandler;
     private String dbId;
     private String persistedFilterCategoriesValue = "";
     private String persistedFilterChannelsValue = "";
@@ -225,13 +224,12 @@ public class ConfigurationUI extends VBox {
     private final FilterLockService.LockStateChangeListener filterLockStateChangeListener = this::scheduleFilterLockUiRefresh;
 
     public ConfigurationUI(Callback<Object> onSaveCallback) {
-        this(onSaveCallback, null, null);
+        this(onSaveCallback, null);
     }
 
-    public ConfigurationUI(Callback<Object> onSaveCallback, HostServices hostServices, Runnable closeHandler) {
+    public ConfigurationUI(Callback<Object> onSaveCallback, HostServices hostServices) {
         this.onSaveCallback = onSaveCallback;
         this.hostServices = hostServices;
-        this.closeHandler = closeHandler;
         initWidgets();
     }
 
@@ -302,6 +300,7 @@ public class ConfigurationUI extends VBox {
         addTmdbMetadataHelpClickHandler();
         configureHelpLinks();
         defaultEmbedPlayer.setSelected(true);
+        configureThemeModeSelector();
         applyConfigurationToForm(configuration);
         selectDefaultPlayer(configuration);
         updateVlcOptionsLinkVisibility();
@@ -448,8 +447,8 @@ public class ConfigurationUI extends VBox {
                 "players", List.of(new SettingsShortcut("configWideView", wideViewRow),
                         new SettingsShortcut("configResolveChainAndDeepRedirects", resolveChainRow)),
                 "filters", List.of(new SettingsShortcut("filterLockStateToggleLabel", filterLockStateRow),
-                        new SettingsShortcut(CONFIG_FILTER_CATEGORIES_PROMPT, filterCategoriesWithTextContains),
-                        new SettingsShortcut(CONFIG_FILTER_CHANNELS_PROMPT, filterChannelWithTextContains)),
+                        new SettingsShortcut("autoCategories", filterCategoriesWithTextContains),
+                        new SettingsShortcut("autoChannels", filterChannelWithTextContains)),
                 "appearance", List.of(new SettingsShortcut("configLanguage", languageComboBox),
                         new SettingsShortcut("configThemeZoom", themeZoomComboBox),
                         new SettingsShortcut("configCacheExpiresInDays", cachePreferencesSection)),
@@ -485,20 +484,6 @@ public class ConfigurationUI extends VBox {
     }
 
     private void configureSettingsLayout() {
-        Label title = new Label(I18n.tr("autoSettings"));
-        title.getStyleClass().add("settings-section-title");
-        CloseIconButton close = new CloseIconButton(I18n.tr(I18N_COMMON_CLOSE));
-        close.setFocusTraversable(true);
-        close.setOnAction(event -> {
-            if (closeHandler != null) {
-                closeHandler.run();
-            }
-        });
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(10, title, spacer, close);
-        header.setAlignment(Pos.CENTER_LEFT);
-        header.getStyleClass().add("settings-popup-header");
         ScrollPane navigationScroll = new ScrollPane(settingsNavigation);
         configureSettingsScroll(navigationScroll);
         VBox.setVgrow(navigationScroll, Priority.ALWAYS);
@@ -516,7 +501,7 @@ public class ConfigurationUI extends VBox {
         HBox body = new HBox(sidebar, settingsScroll);
         body.setMinHeight(0);
         VBox.setVgrow(body, Priority.ALWAYS);
-        contentContainer.getChildren().setAll(header, body);
+        contentContainer.getChildren().setAll(body);
         VBox.setVgrow(contentContainer, Priority.ALWAYS);
         getChildren().setAll(contentContainer);
     }
@@ -564,6 +549,7 @@ public class ConfigurationUI extends VBox {
                         marker.getStyleClass().add("settings-popup-nav-marker");
                         link.setGraphic(marker);
                         link.setMaxWidth(Double.MAX_VALUE);
+                        link.setWrapText(true);
                         link.getStyleClass().addAll("settings-popup-nav-item", "settings-popup-nav-shortcut");
                         var shortcutTarget = new SettingsNavTarget(button, link);
                         Node target = shortcut.target();
@@ -979,7 +965,6 @@ public class ConfigurationUI extends VBox {
     }
 
     private VBox buildThemeOverrideGroup() {
-        configureThemeModeSelector();
         configureThumbnailModeSelector();
         configureShowBookmarkAndAccountCountsSelector();
         // Label and pill bar share the row: the label takes a fixed 35% and the bar takes the rest, which is
@@ -1116,7 +1101,6 @@ public class ConfigurationUI extends VBox {
             }
             applyThemePreview();
         });
-        syncThemeModeSelector(ThemeMode.LIGHT);
     }
 
     private ThemeModeOption createThemeModeOption(ThemeMode mode) {
