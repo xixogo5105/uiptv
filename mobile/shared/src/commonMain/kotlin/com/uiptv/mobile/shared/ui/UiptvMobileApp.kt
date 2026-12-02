@@ -5785,7 +5785,10 @@ private fun AppTabs(
             tabs.forEachIndexed { index, tab ->
                 androidx.compose.material3.NavigationRailItem(
                     selected = selectedTab == index, onClick = { onSelect(index) },
-                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                    icon = {
+                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = MaterialTheme.colorScheme.onSurface)
+                        else Icon(tab.icon, contentDescription = tab.label)
+                    },
                     alwaysShowLabel = false
                 )
             }
@@ -5795,7 +5798,10 @@ private fun AppTabs(
             tabs.forEachIndexed { index, tab ->
                 NavigationBarItem(
                     selected = selectedTab == index, onClick = { onSelect(index) },
-                    icon = { Icon(tab.icon, contentDescription = tab.label) }
+                    icon = {
+                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = MaterialTheme.colorScheme.onSurface)
+                        else Icon(tab.icon, contentDescription = tab.label)
+                    }
                 )
             }
         }
