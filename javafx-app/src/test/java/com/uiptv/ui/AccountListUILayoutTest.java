@@ -106,16 +106,21 @@ class AccountListUILayoutTest extends DbBackedUiTest {
             Region card = firstCard(grid);
             Node typeLine = findByStyle(card, "account-card-type");
             Text expiryDate = (Text) findByStyle(card, "account-card-expiry-date");
+            Text expirySignal = (Text) findByStyle(card, "account-card-expiry-signal");
             return new AccountExpiryCardSnapshot(
                     joinedText(typeLine),
                     expiryDate.getText(),
-                    expiryDate.getStyle()
+                    expiryDate.getStyle(),
+                    expirySignal.getText(),
+                    expirySignal.getStyle()
             );
         });
 
-        assertEquals("Stalker Portal (12 Sep 26)", snapshot.typeLineText());
+        assertEquals("Stalker Portal (● 12 Sep 26)", snapshot.typeLineText());
         assertEquals("12 Sep 26", snapshot.expiryDateText());
-        assertTrue(snapshot.expiryDateStyle().contains(AccountInfoUiUtil.colorForExpiry(AccountInfoUiUtil.ExpiryState.WARNING)));
+        assertTrue(snapshot.expiryDateStyle().isEmpty(), "Date color should come from the theme accent stylesheet");
+        assertEquals("● ", snapshot.expirySignalText());
+        assertTrue(snapshot.expirySignalStyle().contains(AccountInfoUiUtil.colorForExpiry(AccountInfoUiUtil.ExpiryState.WARNING)));
     }
 
     @Test
@@ -864,7 +869,8 @@ class AccountListUILayoutTest extends DbBackedUiTest {
     ) {
     }
 
-    private record AccountExpiryCardSnapshot(String typeLineText, String expiryDateText, String expiryDateStyle) {
+    private record AccountExpiryCardSnapshot(String typeLineText, String expiryDateText, String expiryDateStyle,
+                                             String expirySignalText, String expirySignalStyle) {
     }
 
     private record BrowserSearchClearSnapshot(List<String> visibleAccounts, List<String> browserQueries) {
