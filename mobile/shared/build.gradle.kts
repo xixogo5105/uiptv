@@ -141,7 +141,10 @@ val mobileMessageKeys = listOf(
     "mobileSettingsProDescription", "mobileProActiveTitle", "mobileProUpgradeTitle", "mobileProActiveBody",
     "mobileProUpgradeBody", "mobileProUpgradePrice", "mobileProUpgradeButton", "mobileProRestoreButton",
     "mobileProRestoreAccessibility", "mobileProBillingUnavailable", "mobileProNotAvailable",
-    "mobileProOpeningPurchase", "mobileProPurchaseFailed", "mobileProRestored", "mobileProNotFound"
+    "mobileProOpeningPurchase", "mobileProPurchaseFailed", "mobileProRestored", "mobileProNotFound",
+    "configDarkTheme", "commonLight", "commonDark", "commonSystem", "configAccentColor",
+    "configAccentBlue", "configAccentPurple", "configAccentPink", "configAccentRed",
+    "configAccentOrange", "configAccentYellow", "configAccentGreen", "configAccentGraphite"
 )
 
 val generateUiptvSchemaMirror = tasks.register("generateUiptvSchemaMirror") {

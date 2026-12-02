@@ -11,7 +11,20 @@ class MobileMessagesTest {
         val keys = listOf(
             "autoCouldNotPlayVideoUnsupportedFormatOrNetworkError",
             "autoRetryingStream",
-            "autoFailedToReconnectAfter5Attempts"
+            "autoFailedToReconnectAfter5Attempts",
+            "configDarkTheme",
+            "commonLight",
+            "commonDark",
+            "commonSystem",
+            "configAccentColor",
+            "configAccentBlue",
+            "configAccentPurple",
+            "configAccentPink",
+            "configAccentRed",
+            "configAccentOrange",
+            "configAccentYellow",
+            "configAccentGreen",
+            "configAccentGraphite"
         )
         try {
             for (locale in listOf(Locale.US, Locale.UK, Locale.FRANCE, Locale.forLanguageTag("ar-SA"))) {
