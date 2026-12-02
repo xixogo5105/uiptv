@@ -27,10 +27,9 @@ import java.util.concurrent.CompletableFuture;
 public class AppHeaderNavigation extends HBox {
     private static final String STYLE_ACTIVE = "app-header-nav-button-active";
     private static final String STYLE_ICON_ONLY = "app-header-nav-button-icon-only";
-    private static final String ICON_ACCOUNT_HEADER = "M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z "
-            + "M12 4 A8 8 0 1 0 12 20 A8 8 0 1 0 12 4 Z "
-            + "M12 6.4 A3.1 3.1 0 1 1 12 12.6 A3.1 3.1 0 1 1 12 6.4 Z "
-            + "M12 14 C8.2 14 6.1 15.8 6.1 18.1 V18.7 H17.9 V18.1 C17.9 15.8 15.8 14 12 14 Z";
+    private static final String ICON_ACCOUNT_HEADER = "M4 4 H20 C21.1 4 22 4.9 22 6 V18 "
+            + "C22 19.1 21.1 20 20 20 H4 C2.9 20 2 19.1 2 18 V6 C2 4.9 2.9 4 4 4 Z "
+            + "M4 6 V18 H20 V6 Z M6 8 H10 V12 H6 Z M12 8 H18 V9.5 H12 Z M6 14 H18 V15.5 H6 Z";
     private static final String ICON_WATCHING_HEADER = "M5 3 H19 C20.1 3 21 3.9 21 5 V15 "
             + "C21 16.1 20.1 17 19 17 H5 C3.9 17 3 16.1 3 15 V5 C3 3.9 3.9 3 5 3 Z "
             + "M5 5 V15 H19 V5 Z M10 7.1 V12.9 L14.8 10 Z "
