@@ -1594,14 +1594,14 @@ private fun ChannelLogo(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(RoundedCornerShape(12.dp))
                     .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     initials,
-                    modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 16.sp),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )

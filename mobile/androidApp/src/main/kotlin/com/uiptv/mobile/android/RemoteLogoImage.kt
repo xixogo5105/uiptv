@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,11 +17,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -50,7 +51,9 @@ fun RemoteLogoImage(
     val loadedBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     if (loadedBitmap == null) {
         val fallbackModifier = if (isChannelLogo) {
-            modifier.border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+            modifier
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
         } else {
             modifier
         }
@@ -60,12 +63,11 @@ fun RemoteLogoImage(
         ) {
             Text(
                 text = remember(contentDescription) { fallbackInitials(contentDescription) },
-                modifier = Modifier.fillMaxSize(),
                 color = if (isChannelLogo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 16.sp),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Clip
             )
         }
     } else {

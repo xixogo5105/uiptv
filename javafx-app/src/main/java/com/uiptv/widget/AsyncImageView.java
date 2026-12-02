@@ -7,6 +7,7 @@ import javafx.geometry.Pos;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
+import javafx.scene.shape.Rectangle;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -64,6 +65,11 @@ public class AsyncImageView extends StackPane {
         fallbackInitials.setMinSize(IMAGE_VIEW_WIDTH, IMAGE_VIEW_HEIGHT);
         fallbackInitials.setPrefSize(IMAGE_VIEW_WIDTH, IMAGE_VIEW_HEIGHT);
         fallbackInitials.setMouseTransparent(true);
+        fallbackInitials.setTextOverrun(javafx.scene.control.OverrunStyle.CLIP);
+        Rectangle initialsClip = new Rectangle(IMAGE_VIEW_WIDTH, IMAGE_VIEW_HEIGHT);
+        initialsClip.setArcWidth(24);
+        initialsClip.setArcHeight(24);
+        fallbackInitials.setClip(initialsClip);
 
         getChildren().addAll(fallbackInitials, imageView);
     }
