@@ -3,15 +3,20 @@ package com.uiptv.ui;
 import com.uiptv.application.EpgProgramme;
 import com.uiptv.application.PlayerEpgApplicationService;
 import com.uiptv.player.ExternalMpvPlayer;
+import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.util.I18n;
 import javafx.scene.Scene;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.uiptv.testsupport.FxTestSupport.initJavaFx;
 import static com.uiptv.testsupport.FxTestSupport.runOnFxThread;
@@ -19,6 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 class MpvNowPlayingPanelTest {
     @BeforeAll
@@ -73,18 +81,76 @@ class MpvNowPlayingPanelTest {
             new Scene(new VBox(strip));
             panel.begin(null, null, true, null);
 
-            assertEquals(6, strip.getChildren().size());
+            assertEquals(9, strip.getChildren().size());
             var buttons = strip.getChildren().stream().map(ButtonBase.class::cast).toList();
             for (var button : buttons) {
                 assertNotNull(button.getGraphic());
                 assertTrue(button.getText().isEmpty());
                 assertFalse(button.getAccessibleText().isBlank());
             }
-            assertEquals(I18n.tr("mpvPause"), buttons.get(1).getAccessibleText());
-            assertTrue(buttons.get(1).getPrefWidth() > buttons.get(0).getPrefWidth());
+            assertEquals(I18n.tr("mpvPause"), buttons.get(2).getAccessibleText());
+            assertTrue(buttons.get(2).getPrefWidth() > buttons.get(0).getPrefWidth());
+            assertTrue(buttons.get(5).isManaged());
             panel.shutdown();
             return null;
         });
+    }
+
+    @Test
+    void onDemandControlsKeepItemNavigationSeparateFromSeekingAndToggleRepeatIcon() throws Exception {
+        record Setup(MpvNowPlayingPanel panel, HBox strip, AtomicInteger previous, AtomicInteger next,
+                     ExternalMpvPlayer.Controls controls) {}
+        Setup setup = runOnFxThread(() -> {
+            var panel = new MpvNowPlayingPanel();
+            var strip = (HBox) panel.createControls();
+            new Scene(new VBox(strip));
+            AtomicInteger previous = new AtomicInteger();
+            AtomicInteger next = new AtomicInteger();
+            var queue = new PlayerChannelNavigation.Queue(
+                    List.of(previous::incrementAndGet, () -> {}, next::incrementAndGet),
+                    List.of("Previous", "Current", "Next"), 1);
+            var selection = panel.begin(null, null, false, queue);
+            var controls = spy(new ExternalMpvPlayer.Controls());
+            panel.connect(selection, controls);
+            panel.status(selection, new ExternalMpvPlayer.Status(ExternalMpvPlayer.Phase.PLAYING, 0));
+            return new Setup(panel, strip, previous, next, controls);
+        });
+
+        runOnFxThread(() -> {
+            ButtonBase previousButton = button(setup.strip(), I18n.tr("playerPreviousItem"));
+            ButtonBase rewindButton = button(setup.strip(), I18n.tr("mpvRewind"));
+            ButtonBase fastForwardButton = button(setup.strip(), I18n.tr("mpvFastForward"));
+            ButtonBase nextButton = button(setup.strip(), I18n.tr("playerNextItem"));
+            ToggleButton repeatButton = (ToggleButton) button(setup.strip(), I18n.tr("mpvRepeat"));
+
+            assertTrue(rewindButton.isManaged());
+            assertTrue(fastForwardButton.isManaged());
+            previousButton.fire();
+            nextButton.fire();
+            rewindButton.fire();
+            fastForwardButton.fire();
+            assertEquals(1, setup.previous().get());
+            assertEquals(1, setup.next().get());
+
+            repeatButton.fire();
+            assertTrue(repeatButton.isSelected());
+            assertTrue(((ImageView) repeatButton.getGraphic()).getImage().getUrl().endsWith("repeat-on.png"));
+            verify(setup.controls()).setRepeating(true);
+            verify(setup.controls()).refresh();
+            repeatButton.fire();
+            assertFalse(repeatButton.isSelected());
+            assertTrue(((ImageView) repeatButton.getGraphic()).getImage().getUrl().endsWith("repeat-off.png"));
+            verify(setup.controls()).setRepeating(false);
+            verify(setup.controls(), times(2)).refresh();
+            setup.panel().shutdown();
+            return null;
+        });
+    }
+
+    private static ButtonBase button(HBox strip, String accessibleText) {
+        return strip.getChildren().stream().map(ButtonBase.class::cast)
+                .filter(candidate -> accessibleText.equals(candidate.getAccessibleText()))
+                .findFirst().orElseThrow();
     }
 
     @Test

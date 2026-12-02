@@ -15,6 +15,9 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
+import javafx.scene.effect.ColorAdjust;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.shape.SVGPath;
@@ -61,6 +64,7 @@ final class MpvNowPlayingPanel {
         private ExternalMpvPlayer.Controls controls;
         private ExternalMpvPlayer.Status status = new ExternalMpvPlayer.Status(Phase.STARTING, 0);
         private boolean showedGuide;
+        private boolean repeating;
         private String guideText = "";
 
         private Selection(Account account, Channel channel, boolean live, PlayerChannelNavigation.Queue queue) {
@@ -69,7 +73,7 @@ final class MpvNowPlayingPanel {
             String name = channel == null ? null : channel.getName();
             title = name == null || name.isBlank() ? "MPV" : name;
             this.live = live;
-            this.queue = live ? queue : null;
+            this.queue = queue;
         }
     }
 
@@ -241,12 +245,20 @@ final class MpvNowPlayingPanel {
         configureIcon(strip.pause, paused ? PLAY_ICON : PAUSE_ICON, paused ? I18n.tr("autoPlay") : I18n.tr("mpvPause"));
         strip.pause.setDisable(!transportReady);
 
-        configureIcon(strip.previous, live ? PREVIOUS_ICON : REWIND_ICON,
-                live ? I18n.tr("playerPreviousItem") : "−10 s");
-        configureIcon(strip.next, live ? NEXT_ICON : FORWARD_ICON,
-                live ? I18n.tr("playerNextItem") : "+10 s");
-        strip.previous.setDisable(live ? selection.queue == null || !selection.queue.canGoPrevious() : !transportReady);
-        strip.next.setDisable(live ? selection.queue == null || !selection.queue.canGoNext() : !transportReady);
+        configureIcon(strip.previous, PREVIOUS_ICON, I18n.tr("playerPreviousItem"));
+        configureIcon(strip.next, NEXT_ICON, I18n.tr("playerNextItem"));
+        strip.previous.setDisable(!transportReady || selection.queue == null || !selection.queue.canGoPrevious());
+        strip.next.setDisable(!transportReady || selection.queue == null || !selection.queue.canGoNext());
+        visible(strip.rewind, !live);
+        visible(strip.fastForward, !live);
+        visible(strip.repeat, true);
+        configureIcon(strip.rewind, REWIND_ICON, I18n.tr("mpvRewind"));
+        configureIcon(strip.fastForward, FORWARD_ICON, I18n.tr("mpvFastForward"));
+        strip.rewind.setDisable(!transportReady);
+        strip.fastForward.setDisable(!transportReady);
+        strip.repeat.setSelected(selection.repeating);
+        configureRepeatIcon(strip.repeat, selection.repeating);
+        strip.repeat.setDisable(!transportReady);
         strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING);
         visible(strip.guide, live);
         strip.guide.setDisable(!connected || selection.channel == null);
@@ -279,12 +291,14 @@ final class MpvNowPlayingPanel {
         button.getTooltip().setText(label);
     }
 
-    private void navigateOrSeek(int direction) {
-        if (current == null) return;
-        if (current.live) {
-            move(direction);
-        } else {
-            command(controls -> controls.seek(direction * 10));
+    private void setRepeating(boolean repeat) {
+        Selection selection = current;
+        if (selection == null) return;
+        selection.repeating = repeat;
+        render();
+        if (selection.controls != null) {
+            selection.controls.setRepeating(repeat);
+            selection.controls.refresh();
         }
     }
 
@@ -294,8 +308,11 @@ final class MpvNowPlayingPanel {
 
     private final class ControlStrip extends HBox {
         private final Button previous = iconButton(new Button(), PREVIOUS_ICON, I18n.tr("playerPreviousItem"), 26);
+        private final Button rewind = iconButton(new Button(), REWIND_ICON, I18n.tr("mpvRewind"), 26);
         private final Button pause = iconButton(new Button(), PAUSE_ICON, I18n.tr("mpvPause"), 34);
+        private final Button fastForward = iconButton(new Button(), FORWARD_ICON, I18n.tr("mpvFastForward"), 26);
         private final Button next = iconButton(new Button(), NEXT_ICON, I18n.tr("playerNextItem"), 26);
+        private final ToggleButton repeat = repeatButton();
         private final Button refresh = iconButton(new Button(), REFRESH_ICON, I18n.tr("mpvRefreshStream"), 26);
         private final ToggleButton guide = iconButton(new ToggleButton(), GUIDE_ICON, I18n.tr("epgWebPlayerNowNext"), 26);
 
@@ -305,14 +322,41 @@ final class MpvNowPlayingPanel {
             setAlignment(Pos.CENTER);
             setMaxWidth(Region.USE_PREF_SIZE);
             pause.getStyleClass().add("mpv-mini-primary");
-            previous.setOnAction(_ -> navigateOrSeek(-1));
-            next.setOnAction(_ -> navigateOrSeek(1));
+            previous.setOnAction(_ -> move(-1));
+            rewind.setOnAction(_ -> command(controls -> controls.seek(-10)));
+            fastForward.setOnAction(_ -> command(controls -> controls.seek(10)));
+            next.setOnAction(_ -> move(1));
             pause.setOnAction(_ -> command(ExternalMpvPlayer.Controls::togglePause));
+            repeat.setOnAction(_ -> setRepeating(repeat.isSelected()));
             refresh.setOnAction(_ -> command(ExternalMpvPlayer.Controls::refresh));
             guide.setOnAction(_ -> toggleGuidePin(guide.isSelected()));
             Button close = iconButton(new Button(), CLOSE_ICON, I18n.tr("commonClose"), 26);
             close.setOnAction(_ -> dismiss());
-            getChildren().setAll(previous, pause, next, refresh, guide, close);
+            getChildren().setAll(previous, rewind, pause, fastForward, next, repeat, refresh, guide, close);
         }
+    }
+
+    private static ToggleButton repeatButton() {
+        ToggleButton button = iconButton(new ToggleButton(), REWIND_ICON, I18n.tr("mpvRepeat"), 26);
+        button.setGraphic(repeatIcon("repeat-off.png"));
+        return button;
+    }
+
+    private static ImageView repeatIcon(String fileName) {
+        var resource = MpvNowPlayingPanel.class.getResource("/icons/videoPlayer/" + fileName);
+        ImageView icon = resource == null ? new ImageView() : new ImageView(new Image(resource.toExternalForm()));
+        icon.setFitWidth(16);
+        icon.setFitHeight(16);
+        icon.setPreserveRatio(true);
+        icon.setSmooth(true);
+        ColorAdjust color = new ColorAdjust();
+        color.setBrightness(1.0);
+        color.setSaturation(-1.0);
+        icon.setEffect(color);
+        return icon;
+    }
+
+    private static void configureRepeatIcon(ToggleButton button, boolean repeating) {
+        button.setGraphic(repeatIcon(repeating ? "repeat-on.png" : "repeat-off.png"));
     }
 }

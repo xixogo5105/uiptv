@@ -65,6 +65,7 @@ public final class ExternalMpvPlayer {
     /** Commands belong to a single selection and are drained only by the IPC worker. */
     public static final class Controls {
         private final AtomicBoolean refresh = new AtomicBoolean();
+        private final AtomicBoolean repeating = new AtomicBoolean();
         private final AtomicReference<Guide> guide = new AtomicReference<>(new Guide("", false, 0));
         private final ArrayBlockingQueue<Object[]> commands = new ArrayBlockingQueue<>(16);
 
@@ -78,6 +79,14 @@ public final class ExternalMpvPlayer {
 
         public void seek(int seconds) {
             commands.offer(new Object[]{"seek", seconds, "relative"});
+        }
+
+        public void setRepeating(boolean repeat) {
+            repeating.set(repeat);
+        }
+
+        private boolean isRepeating() {
+            return repeating.get();
         }
 
         public void setGuide(String text, boolean pinned, boolean preview) {
@@ -133,7 +142,7 @@ public final class ExternalMpvPlayer {
                 closeSession();
                 return;
             }
-            recoverPlayback(configuredCommand, url, live, refresh, controls, onStatus, onExhausted);
+            recoverPlayback(command, configuredCommand, url, live, refresh, controls, onStatus, onExhausted);
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         } catch (IOException | IllegalArgumentException _) {
@@ -148,7 +157,8 @@ public final class ExternalMpvPlayer {
         }
     }
 
-    private void recoverPlayback(String configuredCommand, String initialUrl, boolean live, RefreshUrl refresh,
+    private void recoverPlayback(List<String> processCommand, String configuredCommand, String initialUrl, boolean live,
+                                 RefreshUrl refresh,
                                  Controls controls, Consumer<Status> onStatus, Runnable onExhausted)
             throws InterruptedException {
         ResumePosition position = new ResumePosition();
@@ -156,11 +166,13 @@ public final class ExternalMpvPlayer {
         boolean manual = false;
         while (attempt <= RECOVERY_SECONDS.length) {
             if (Thread.interrupted()) throw new InterruptedException();
-            if (!session.process.isAlive()) {
-                closeSession();
-                return;
-            }
             try {
+                if (session == null || !session.process.isAlive()) {
+                    boolean intentionallyStopped = session != null && session.wasStoppedIntentionally();
+                    closeSession();
+                    if (intentionallyStopped) return;
+                    session = Session.start(processCommand);
+                }
                 String url = initialUrl;
                 if (attempt > 0 || manual) {
                     if (!manual) {
@@ -178,8 +190,10 @@ public final class ExternalMpvPlayer {
                         }
                     }
                     if (!session.process.isAlive()) {
+                        boolean intentionallyStopped = session.wasStoppedIntentionally();
                         closeSession();
-                        return;
+                        if (intentionallyStopped) return;
+                        session = Session.start(processCommand);
                     }
                     if (manual) {
                         Status status = new Status(Phase.REFRESHING, 0);
@@ -199,15 +213,15 @@ public final class ExternalMpvPlayer {
                     continue;
                 }
             } catch (IOException | RuntimeException _) {
-                session.disconnect();
+                if (session != null && session.wasStoppedIntentionally()) return;
+                if (session != null) session.disconnect();
             }
             manual = false;
             attempt++;
         }
         if (Thread.interrupted()) throw new InterruptedException();
-        boolean wasRunning = session.process.isAlive();
         closeSession();
-        if (wasRunning && !Thread.currentThread().isInterrupted()) onExhausted.run();
+        if (!Thread.currentThread().isInterrupted() && !stopping) onExhausted.run();
     }
 
     private enum MonitorResult { FINISHED, FAILED, REFRESH }
@@ -293,7 +307,7 @@ public final class ExternalMpvPlayer {
             requireSuccess(connection.command("loadfile", url, "replace"));
             loadedMedia = true;
             requireSuccess(connection.command("set_property", "pause", false));
-            PlaybackMonitor monitor = new PlaybackMonitor(resume, live, recovering, onStatus);
+            PlaybackMonitor monitor = new PlaybackMonitor(resume, live, recovering, controls, onStatus);
             while (process.isAlive()) {
                 Thread.sleep(350);
                 if (controls.refresh.getAndSet(false)) return MonitorResult.REFRESH;
@@ -308,7 +322,19 @@ public final class ExternalMpvPlayer {
                 }
                 if (live) guideOverlay.update(connection, controls.guide.get());
             }
-            return MonitorResult.FINISHED;
+            return wasStoppedIntentionally() ? MonitorResult.FINISHED : MonitorResult.FAILED;
+        }
+
+        private boolean wasStoppedIntentionally() {
+            boolean cleanExit = !process.isAlive() && process.exitValue() == 0;
+            if (connection == null) return cleanExit;
+            try {
+                connection.drainAvailable();
+            } catch (IOException _) {
+                // Retain any shutdown event received before the IPC transport closed.
+            }
+            String end = connection.takeEndReason();
+            return connection.shutdownReceived() || "quit".equals(end) || "stop".equals(end) || cleanExit;
         }
 
         private void preserveWindowOnReplacement() throws IOException, InterruptedException {
@@ -324,6 +350,7 @@ public final class ExternalMpvPlayer {
             private final ResumePosition resume;
             private final boolean live;
             private final Consumer<Status> onStatus;
+            private final Controls controls;
             private long lastProgressAt = System.nanoTime();
             private double lastTime = Double.NaN;
             private double duration = Double.NaN;
@@ -331,10 +358,12 @@ public final class ExternalMpvPlayer {
             private boolean recovering;
             private Phase phase;
 
-            private PlaybackMonitor(ResumePosition resume, boolean live, boolean recovering, Consumer<Status> onStatus) {
+            private PlaybackMonitor(ResumePosition resume, boolean live, boolean recovering, Controls controls,
+                                    Consumer<Status> onStatus) {
                 this.resume = resume;
                 this.live = live;
                 this.recovering = recovering;
+                this.controls = controls;
                 this.onStatus = onStatus;
                 needsSeek = !live && resume.seconds > 0;
             }
@@ -346,8 +375,10 @@ public final class ExternalMpvPlayer {
                 String end = connection.takeEndReason();
                 if ("quit".equals(end) || "stop".equals(end)) return MonitorResult.FINISHED;
                 if ("eof".equals(end)) {
-                    return !live && (!Double.isFinite(duration) || resume.seconds + 5 >= duration)
-                            ? MonitorResult.FINISHED : MonitorResult.FAILED;
+                    boolean complete = !live && (!Double.isFinite(duration) || resume.seconds + 5 >= duration);
+                    if (complete && !controls.isRepeating()) return MonitorResult.FINISHED;
+                    if (complete) resume.seconds = 0;
+                    return MonitorResult.FAILED;
                 }
                 if ("error".equals(end) || "unknown".equals(end)) return MonitorResult.FAILED;
 

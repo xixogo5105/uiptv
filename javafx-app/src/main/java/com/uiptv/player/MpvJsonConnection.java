@@ -27,6 +27,7 @@ final class MpvJsonConnection implements AutoCloseable {
     private String endReason;
     private long currentEntry;
     private boolean startedFile;
+    private boolean shutdownReceived;
     private boolean closed;
 
     private MpvJsonConnection(Transport transport) {
@@ -87,6 +88,33 @@ final class MpvJsonConnection implements AutoCloseable {
         throw new IOException("MPV IPC command timed out");
     }
 
+    /** Reads notifications already queued by MPV without waiting for a command reply. */
+    void drainAvailable() throws IOException {
+        while (true) {
+            if (!input.hasRemaining()) {
+                input.clear();
+                int count = transport.read(input);
+                input.flip();
+                if (count <= 0) return;
+            }
+            while (input.hasRemaining()) {
+                byte next = input.get();
+                if (next != '\n') {
+                    if (line.size() >= 65_536) throw new IOException("MPV IPC response is too large");
+                    line.write(next);
+                    continue;
+                }
+                String message = line.toString(StandardCharsets.UTF_8);
+                line.reset();
+                try {
+                    recordPlaybackEvent(new JSONObject(message));
+                } catch (JSONException _) {
+                    // Ignore malformed unsolicited notifications.
+                }
+            }
+        }
+    }
+
     void expectNewFile() {
         startedFile = false;
         endReason = null;
@@ -104,6 +132,7 @@ final class MpvJsonConnection implements AutoCloseable {
                     endReason = event.optString("reason");
                 }
             }
+            case "shutdown" -> shutdownReceived = true;
             default -> { }
         }
     }
@@ -116,6 +145,10 @@ final class MpvJsonConnection implements AutoCloseable {
 
     boolean isClosed() {
         return closed;
+    }
+
+    boolean shutdownReceived() {
+        return shutdownReceived;
     }
 
     @Override

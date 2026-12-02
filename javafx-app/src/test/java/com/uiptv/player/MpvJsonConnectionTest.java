@@ -19,6 +19,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledOnOs({OS.MAC, OS.LINUX})
 class MpvJsonConnectionTest {
@@ -39,7 +40,8 @@ class MpvJsonConnectionTest {
                     writer.write("{\"event\":\"end-file\",\"reason\":\"error\",\"playlist_entry_id\":2}\n");
                     writer.write("{\"event\":\"end-file\",\"reason\":\"stop\",\"playlist_entry_id\":1}\n");
                     writer.flush();
-                    assertLoadCommand(reader, writer, freshUrl);
+                    assertLoadCommand(reader, writer, freshUrl,
+                            new JSONObject().put("event", "shutdown").toString());
                 }
                 return null;
             });
@@ -48,6 +50,8 @@ class MpvJsonConnectionTest {
                 assertEquals("success", connection.command("loadfile", initialUrl, "replace").getString("error"));
                 assertEquals("success", connection.command("loadfile", freshUrl, "replace").getString("error"));
                 assertEquals("error", connection.takeEndReason());
+                connection.drainAvailable();
+                assertTrue(connection.shutdownReceived());
             }
             peer.get(5, TimeUnit.SECONDS);
         } finally {
@@ -57,12 +61,18 @@ class MpvJsonConnectionTest {
     }
 
     private void assertLoadCommand(BufferedReader reader, BufferedWriter writer, String expectedUrl) throws IOException {
+        assertLoadCommand(reader, writer, expectedUrl, null);
+    }
+
+    private void assertLoadCommand(BufferedReader reader, BufferedWriter writer, String expectedUrl,
+                                   String notification) throws IOException {
         var request = new JSONObject(reader.readLine());
         var command = request.getJSONArray("command");
         assertEquals("loadfile", command.getString(0));
         assertEquals(expectedUrl, command.getString(1));
         assertEquals("replace", command.getString(2));
         writer.write(new JSONObject().put("request_id", request.getInt("request_id")).put("error", "success") + "\n");
+        if (notification != null) writer.write(notification + "\n");
         writer.flush();
     }
 }
