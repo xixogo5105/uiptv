@@ -1613,20 +1613,6 @@
     -fx-alignment: center-left;
 }
 
-.app-header-brand-mark {
-    -fx-min-width: 30;
-    -fx-pref-width: 30;
-    -fx-max-width: 30;
-    -fx-min-height: 30;
-    -fx-pref-height: 30;
-    -fx-max-height: 30;
-    -fx-background-color: #ffffff;
-    -fx-background-radius: 6;
-    -fx-border-color: rgba(0, 0, 0, 0.10);
-    -fx-border-radius: 6;
-    -fx-alignment: center;
-}
-
 .app-header-brand-title {
     -fx-font-size: 1.0em;
     -fx-font-weight: 800;

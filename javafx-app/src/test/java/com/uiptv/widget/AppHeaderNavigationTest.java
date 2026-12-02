@@ -6,7 +6,6 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.SVGPath;
@@ -21,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static com.uiptv.testsupport.FxTestSupport.runOnFxThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AppHeaderNavigationTest {
@@ -53,9 +53,7 @@ class AppHeaderNavigationTest {
         assertEquals(I18n.tr("autoAccount"), runOnFxThread(() -> navigationButtons(navigation).get(1).getAccessibleText()));
         assertEquals(I18n.tr("autoWatchingNow"), runOnFxThread(() -> navigationButtons(navigation).get(2).getAccessibleText()));
         assertTrue(runOnFxThread(() -> navigationButtons(navigation).stream().allMatch(button -> button.getTooltip() == null)));
-        assertTrue(runOnFxThread(() -> hasStyleClass(navigation, "app-header-brand-mark")));
-        assertTrue(runOnFxThread(() -> findDescendants(navigation, ImageView.class).stream()
-                .anyMatch(image -> image.getImage() != null && image.getAccessibleText().equals("UIPTV"))));
+        assertFalse(runOnFxThread(() -> hasStyleClass(navigation, "app-header-brand-mark")));
         SVGPath favoriteIcon = runOnFxThread(() -> findDescendants(
                 navigationButtons(navigation).getFirst().getGraphic(), SVGPath.class).getFirst());
         assertTrue(runOnFxThread(() -> favoriteIcon.getStyleClass().contains("app-header-nav-favorite-icon")));
@@ -70,7 +68,7 @@ class AppHeaderNavigationTest {
     }
 
     @Test
-    void brandLogoStaysVisibleWhenPageTitleIsHidden() throws Exception {
+    void brandLogoIsAbsentWhenPageTitleIsHidden() throws Exception {
         Label title = runOnFxThread(() -> new Label("Channels"));
         AppHeaderNavigation navigation = runOnFxThread(() -> new AppHeaderNavigation(title));
 
@@ -80,9 +78,7 @@ class AppHeaderNavigationTest {
         });
 
         Node mark = runOnFxThread(() -> findNodeWithStyleClass(navigation, "app-header-brand-mark"));
-        assertTrue(mark != null);
-        assertTrue(runOnFxThread(mark::isVisible));
-        assertTrue(runOnFxThread(mark::isManaged));
+        assertNull(mark);
         assertFalse(runOnFxThread(title::isVisible));
         assertFalse(runOnFxThread(title::isManaged));
     }
