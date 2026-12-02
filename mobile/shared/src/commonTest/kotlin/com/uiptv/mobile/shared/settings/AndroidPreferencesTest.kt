@@ -49,6 +49,7 @@ class AndroidPreferencesTest {
             AndroidOnlyPreferenceKeys.REMOTE_HOST,
             AndroidOnlyPreferenceKeys.REMOTE_PORT,
             AndroidOnlyPreferenceKeys.LAST_SUCCESSFUL_SYNC_EPOCH_SECONDS,
+            AndroidOnlyPreferenceKeys.TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT,
             AndroidOnlyPreferenceKeys.PLAYER_TYPE,
             AndroidOnlyPreferenceKeys.PLAYER_PACKAGE,
             AndroidOnlyPreferenceKeys.PLAYER_REMEMBER,

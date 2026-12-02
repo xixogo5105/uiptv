@@ -27,7 +27,8 @@ class AndroidDataStorePreferencesRepository(
             remoteEndpoint = RemoteEndpointPreference(
                 host = values[REMOTE_HOST].orEmpty(),
                 port = values[REMOTE_PORT] ?: 8888,
-                lastSuccessfulSyncEpochSeconds = values[LAST_SUCCESSFUL_SYNC]
+                lastSuccessfulSyncEpochSeconds = values[LAST_SUCCESSFUL_SYNC],
+                trustedHttpsCertificateFingerprint = values[TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT]
             ),
             playerPreference = PlayerPreference(
                 selectedPlayer = playerType,
@@ -62,8 +63,24 @@ class AndroidDataStorePreferencesRepository(
 
     override suspend fun saveRemoteEndpoint(host: String, port: Int) {
         dataStore.edit { values ->
+            val previousHost = values[REMOTE_HOST].orEmpty()
+            val previousPort = values[REMOTE_PORT] ?: 8888
+            if (!sameRemoteHost(previousHost, host) || previousPort != port) {
+                values.remove(TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT)
+            }
             values[REMOTE_HOST] = host.trim()
             values[REMOTE_PORT] = port
+        }
+    }
+
+    override suspend fun saveTrustedRemoteHttpsCertificate(host: String, port: Int, fingerprint: String?) {
+        dataStore.edit { values ->
+            val matchesCurrentEndpoint = sameRemoteHost(values[REMOTE_HOST].orEmpty(), host) &&
+                (values[REMOTE_PORT] ?: 8888) == port
+            if (!matchesCurrentEndpoint) return@edit
+            fingerprint?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                values[TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT] = it
+            } ?: values.remove(TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT)
         }
     }
 
@@ -124,6 +141,8 @@ class AndroidDataStorePreferencesRepository(
         val REMOTE_HOST = stringPreferencesKey(AndroidOnlyPreferenceKeys.REMOTE_HOST)
         val REMOTE_PORT = intPreferencesKey(AndroidOnlyPreferenceKeys.REMOTE_PORT)
         val LAST_SUCCESSFUL_SYNC = longPreferencesKey(AndroidOnlyPreferenceKeys.LAST_SUCCESSFUL_SYNC_EPOCH_SECONDS)
+        val TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT =
+            stringPreferencesKey(AndroidOnlyPreferenceKeys.TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT)
         val PLAYER_TYPE = stringPreferencesKey(AndroidOnlyPreferenceKeys.PLAYER_TYPE)
         val PLAYER_PACKAGE = stringPreferencesKey(AndroidOnlyPreferenceKeys.PLAYER_PACKAGE)
         val PLAYER_REMEMBER = booleanPreferencesKey(AndroidOnlyPreferenceKeys.PLAYER_REMEMBER)
@@ -141,4 +160,17 @@ class AndroidDataStorePreferencesRepository(
         val FIRST_RUN_COMPLETED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.FIRST_RUN_COMPLETED)
         val PRO_UNLOCKED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.PRO_UNLOCKED)
     }
+
+    private fun sameRemoteHost(first: String, second: String): Boolean =
+        first.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .substringBefore('/')
+            .equals(
+                second.trim()
+                    .removePrefix("https://")
+                    .removePrefix("http://")
+                    .substringBefore('/'),
+                ignoreCase = true
+            )
 }

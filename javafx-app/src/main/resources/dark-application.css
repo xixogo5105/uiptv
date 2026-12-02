@@ -1586,6 +1586,14 @@
     -fx-text-fill: -uiptv-header-action-hover-fg;
 }
 
+.app-header-nav-button.app-header-nav-button-active {
+    -fx-background-color: -uiptv-selected-card-bg;
+    -fx-border-color: -uiptv-selected-card-border;
+    -fx-text-fill: -uiptv-selected-card-fg;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.13), 10, 0.18, 0, 2);
+    -fx-translate-y: -1;
+}
+
 .app-header-nav-button:focused {
     -fx-background-color: transparent;
     -fx-border-color: -uiptv-border-subtle;

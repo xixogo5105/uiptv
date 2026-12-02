@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -38,7 +39,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,7 +122,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -175,6 +180,7 @@ import com.uiptv.mobile.shared.settings.PlayerPreference
 import com.uiptv.mobile.shared.sync.RemoteSyncProgress
 import com.uiptv.mobile.shared.sync.RemoteSyncProgressStep
 import com.uiptv.mobile.shared.sync.RemoteSyncPullResult
+import com.uiptv.mobile.shared.sync.RemoteSyncCertificateTrustRequiredException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -184,6 +190,9 @@ typealias BackupFileCreator = (suggestedName: String, onSelected: (String?) -> U
 typealias RestoreFilePicker = (onSelected: (String?) -> Unit) -> Unit
 typealias LogoRenderer = @Composable (String, String, Modifier) -> Unit
 typealias PlayerIconRenderer = @Composable (PlayerChoice, Modifier) -> Unit
+
+val LocalMobileArtworkContentScale = staticCompositionLocalOf { ContentScale.Fit }
+val LocalMobilePortraitArtworkOnly = staticCompositionLocalOf { false }
 
 private val DeepNightPrimaryBase = Color(0xFFB7C6FF)
 private val DeepNightSurfaceBase = Color(0xFF111318)
@@ -247,8 +256,8 @@ private enum class UiptvLayoutMode {
 }
 
 private enum class WatchingNowFilter(val label: String) {
-    VOD("VOD"),
-    SERIES("Series");
+    SERIES("Series"),
+    VOD("VOD");
 
     fun matches(item: MobileWatchingNowItem): Boolean =
         when (this) {
@@ -275,13 +284,13 @@ private val DeepNightBackground: Color
     @Composable get() = LocalUiptvPalette.current.background
 
 private val UiptvDarkColorScheme = darkColorScheme(
-    primary = DeepNightPrimaryBase,
-    onPrimary = Color(0xFF202D60),
-    primaryContainer = Color(0xFF39477D),
-    onPrimaryContainer = Color(0xFFDFE1FF),
-    secondary = DeepNightAccentBase,
+    primary = Color(0xFFB5CEFF),
+    onPrimary = Color(0xFF17365F),
+    primaryContainer = Color(0xFF2B4468),
+    onPrimaryContainer = Color(0xFFE3EEFF),
+    secondary = Color(0xFFB6CCF2),
     onSecondary = Color(0xFF2B3045),
-    tertiary = Color(0xFFE5B9D8),
+    tertiary = Color(0xFFAFC7EC),
     onTertiary = Color(0xFF43263C),
     background = DeepNightBackgroundBase,
     onBackground = DeepNightTextBase,
@@ -295,13 +304,13 @@ private val UiptvDarkColorScheme = darkColorScheme(
 )
 
 private val UiptvLightColorScheme = lightColorScheme(
-    primary = Color(0xFF405D9B),
+    primary = Color(0xFF356AC3),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE1FF),
-    onPrimaryContainer = Color(0xFF00174A),
-    secondary = Color(0xFF596078),
+    primaryContainer = Color(0xFFE6EFFD),
+    onPrimaryContainer = Color(0xFF17365F),
+    secondary = Color(0xFF4F6F9F),
     onSecondary = Color.White,
-    tertiary = Color(0xFF75546F),
+    tertiary = Color(0xFF56759F),
     onTertiary = Color.White,
     background = Color(0xFFFAF8FF),
     onBackground = Color(0xFF191B21),
@@ -369,7 +378,23 @@ fun UiptvMobileApp(
     }
 
     val useDarkTheme = isSystemInDarkTheme()
-    val activeColorScheme = colorScheme ?: if (useDarkTheme) UiptvDarkColorScheme else UiptvLightColorScheme
+    val baseColorScheme = colorScheme ?: if (useDarkTheme) UiptvDarkColorScheme else UiptvLightColorScheme
+    val blueAccent = if (useDarkTheme) Color(0xFFB5CEFF) else Color(0xFF356AC3)
+    val blueOnAccent = if (useDarkTheme) Color(0xFF17365F) else Color.White
+    val blueContainer = if (useDarkTheme) Color(0xFF2B4468) else Color(0xFFE6EFFD)
+    val blueOnContainer = if (useDarkTheme) Color(0xFFE3EEFF) else Color(0xFF17365F)
+    val activeColorScheme = baseColorScheme.copy(
+        primary = blueAccent,
+        onPrimary = blueOnAccent,
+        primaryContainer = blueContainer,
+        onPrimaryContainer = blueOnContainer,
+        secondary = if (useDarkTheme) Color(0xFFB6CCF2) else Color(0xFF4F6F9F),
+        onSecondary = blueOnAccent,
+        secondaryContainer = blueContainer,
+        onSecondaryContainer = blueOnContainer,
+        tertiary = if (useDarkTheme) Color(0xFFAFC7EC) else Color(0xFF56759F),
+        onTertiary = blueOnAccent
+    )
     val palette = UiptvPalette(
         primary = activeColorScheme.primary,
         surface = activeColorScheme.surface,
@@ -662,6 +687,7 @@ private fun ChannelsScreen(
     var pendingBookmarkCategories by remember { mutableStateOf<List<MobileBookmarkCategory>>(emptyList()) }
     var selectedBrowseSeries by remember { mutableStateOf<MobileWatchingNowItem?>(null) }
     var browseSeriesEpisodes by remember { mutableStateOf<List<MobileWatchingNowEpisode>>(emptyList()) }
+    var selectedBrowseVod by remember { mutableStateOf<MobileBrowseItem?>(null) }
     var pendingEpisodeMenu by remember { mutableStateOf<MobileWatchingNowEpisode?>(null) }
     var pendingEpisodeSurfList by remember { mutableStateOf<List<MobileWatchingNowEpisode>>(emptyList()) }
     var searchVisible by rememberSaveable(requestedAccountId) { mutableStateOf(false) }
@@ -669,7 +695,6 @@ private fun ChannelsScreen(
     var selectedCategoryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingCategoryRemoval by remember { mutableStateOf(false) }
 
-    val categoryListState = rememberSaveable(mode, saver = LazyListState.Saver) { LazyListState() }
     var itemQueries by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     var categoryQueries by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     val itemScreenStates = rememberSaveableStateHolder()
@@ -808,7 +833,9 @@ private fun ChannelsScreen(
         )
         scope.launch {
             running = true
-            if (!forcePlayerPicker && item.mode == BrowseMode.SERIES && item.command.isBlank()) {
+            if (!forcePlayerPicker && item.mode == BrowseMode.VOD) {
+                selectedBrowseVod = item
+            } else if (!forcePlayerPicker && item.mode == BrowseMode.SERIES && item.command.isBlank()) {
                 val series = item.toWatchingNowSeriesItem()
                 runCatching { browseActions.listWatchingNowEpisodes(series) }
                     .onSuccess { episodes ->
@@ -1041,6 +1068,88 @@ private fun ChannelsScreen(
         )
         return
     }
+    val browseVod = selectedBrowseVod
+    if (browseVod != null) {
+        backHandler(true) { selectedBrowseVod = null }
+        MobileVodDetail(
+            item = browseVod,
+            logoRenderer = logoRenderer,
+            onBack = { selectedBrowseVod = null },
+            onPlay = {
+                selectedBrowseVod = null
+                val surfQueue = createPlaybackSurfQueue(
+                    snapshot.items,
+                    browseVod,
+                    isPlayable = { it.command.isNotBlank() },
+                    toTarget = { it.toPlaybackTarget() }
+                )
+                scope.launch {
+                    running = true
+                    val preference = playbackActions.loadPlayerPreference()
+                    if (preference.rememberForFutureStreams && preference.selectedPlayer != AndroidPlayerPreference.ASK_EVERY_TIME) {
+                        runCatching { playbackActions.playBrowseItem(browseVod, preference.selectedPlayer, false, surfQueue) }
+                            .onSuccess { statusText = it.message }
+                            .onFailure { statusText = "Unable to open stream" }
+                    } else {
+                        playerChoices = playbackActions.playerChoices()
+                        pendingPlayback = PendingPlayback.Browse(browseVod, surfQueue)
+                    }
+                    running = false
+                }
+            },
+            onChoosePlayer = { openBrowseItem(browseVod, forcePlayerPicker = true) },
+            onToggleBookmark = {
+                if (browseVod.isBookmarked) {
+                    scope.launch {
+                        runCatching { browseActions.toggleBookmark(browseVod, null) }
+                            .onSuccess { selectedBrowseVod = browseVod.copy(isBookmarked = it) }
+                    }
+                } else {
+                    scope.launch {
+                        runCatching { browseActions.listBookmarkCategories() }
+                            .onSuccess { pendingBookmarkCategories = it; pendingBookmarkCategoryItem = browseVod }
+                    }
+                }
+            },
+            modifier = modifier.fillMaxSize()
+        )
+        PlaybackPickerDialog(
+            pendingPlayback = pendingPlayback,
+            playerChoices = playerChoices,
+            playerIconRenderer = playerIconRenderer,
+            wideLayout = wideLayout,
+            onDismiss = { pendingPlayback = null },
+            onInstall = { choice ->
+                pendingPlayback = null
+                scope.launch { runCatching { playbackActions.openPlayerInstall(choice) } }
+            },
+            onSelect = { player, remember ->
+                val pending = pendingPlayback as? PendingPlayback.Browse ?: return@PlaybackPickerDialog
+                pendingPlayback = null
+                scope.launch {
+                    running = true
+                    runCatching { playbackActions.playBrowseItem(pending.item, player, remember, pending.surfQueue) }
+                        .onSuccess { statusText = it.message }
+                        .onFailure { statusText = "Unable to open stream" }
+                    running = false
+                }
+            }
+        )
+        pendingBookmarkCategoryItem?.let { item ->
+            BookmarkCategoryPicker(
+                categories = pendingBookmarkCategories,
+                onSelect = { categoryId ->
+                    pendingBookmarkCategoryItem = null
+                    scope.launch {
+                        runCatching { browseActions.toggleBookmark(item, categoryId) }
+                            .onSuccess { selectedBrowseVod = item.copy(isBookmarked = it) }
+                    }
+                },
+                onDismiss = { pendingBookmarkCategoryItem = null }
+            )
+        }
+        return
+    }
     backHandler(categorySelectionMode || canNavigateBackToCategories) {
         if (categorySelectionMode) {
             clearCategorySelection()
@@ -1118,7 +1227,10 @@ private fun ChannelsScreen(
     ) {
         if (!showingChannelList) {
             if (categorySelectionMode) CategorySelectionToolbar(selectedCategoryCount, { requestCategoryRemoval() }, { clearCategorySelection() })
-            LazyColumn(state = categoryListState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+              LazyVerticalGrid(columns = GridCells.Fixed(mobileGridColumnCount(maxWidth, MobileVirtualCardMinimumWidth)),
+                modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (visibleCategories.isEmpty() && !running) item {
                     EmptyState(if (categoryQuery.isNotBlank()) "No matches" else "No cached categories",
                         if (categoryQuery.isNotBlank()) "Clear search to see all categories." else "Return to Accounts and refresh this account to load its catalogue.")
@@ -1134,6 +1246,7 @@ private fun ChannelsScreen(
                             }
                         }, onLongClick = { beginCategorySelection(category) })
                 }
+              }
             }
         } else {
             itemScreenStates.SaveableStateProvider("${mode.name}:$selectedCategoryRowId") {
@@ -1338,7 +1451,7 @@ private fun CategoryListRow(
             Text(
                 category.title,
                 color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1390,7 +1503,8 @@ internal fun BrowseItemRow(
                     Text(
                         item.name,
                         modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1733,7 +1847,8 @@ internal fun BookmarkRow(
                     Text(
                         bookmark.channelName,
                         modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2108,7 +2223,6 @@ private fun WatchingNowScreen(
 
 
 
-    val watchingListState = rememberLazyListState()
     Column(modifier.fillMaxSize()) {
         MobileScreenHeader("Continue Watching", "Pick up a movie or series", searchVisible = searchVisible,
             searchQuery = query, searchLabel = "Search movies and series", onSearchToggle = {
@@ -2120,12 +2234,14 @@ private fun WatchingNowScreen(
                 FilterChip(selected = wideWatchingFilter == filter, onClick = { wideWatchingFilter = filter }, label = { Text(filter.label) })
             }
         }
-        LazyColumn(
-            state = watchingListState,
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+          LazyVerticalGrid(
+            columns = GridCells.Fixed(mobileGridColumnCount(maxWidth, MobileVirtualCardMinimumWidth)),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+          ) {
             if (items.none(wideWatchingFilter::matches)) {
                 item {
                     EmptyState(
@@ -2153,6 +2269,7 @@ private fun WatchingNowScreen(
                 if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(statusText, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
             }
+          }
         }
     }
 
@@ -2249,7 +2366,7 @@ private fun WatchingNowRow(
                 if (showThumbnail && item.logo.isNotBlank()) logoRenderer(item.logo, item.title, Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(item.accountName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (item.mode == BrowseMode.SERIES) "Choose an episode" else "Watch again", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
@@ -2300,34 +2417,24 @@ private fun WatchingNowSeriesDetail(
     val visibleEpisodes = remember(episodes, activeSeasonKey) {
         if (activeSeasonKey.isBlank()) episodes else episodes.filter { it.seasonTab().key == activeSeasonKey }
     }
-    val listState = rememberLazyListState()
-    val hasMetadata = series.logo.isNotBlank() || series.metadataLine().isNotBlank() || series.plot.isNotBlank() || series.imdbUrl.isNotBlank()
-    val headerItems = 1 + (if (hasMetadata) 1 else 0) + (if (seasonTabs.isNotEmpty()) 1 else 0) +
-        (if (activeSeasonKey.isNotBlank() && visibleEpisodes.isNotEmpty()) 1 else 0)
-    LaunchedEffect(activeSeasonKey, visibleEpisodes) {
-        if (visibleEpisodes.isNotEmpty()) {
-            val episodeIndex = visibleEpisodes.indexOfFirst { it.isWatched }.takeIf { it >= 0 } ?: 0
-            listState.scrollToItem(headerItems + episodeIndex)
-        }
-    }
-
     LazyColumn(
-        state = listState,
         modifier = modifier.fillMaxSize().padding(horizontal = 12.dp),
         contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MobileBackButton(onBack)
-                Text(series.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (showRemove) FavouriteStar(true, "Remove watching now ${series.title}", onClick = onRemoveSeries, compact = true)
-            }
+            SeriesMetadataHeader(
+                series = series,
+                showThumbnail = showThumbnail,
+                logoRenderer = logoRenderer,
+                bingeEnabled = visibleEpisodes.isNotEmpty() && activeSeasonKey.isNotBlank(),
+                onBingeWatch = { onBingeSeason(activeSeasonKey) },
+                onBack = onBack,
+                showRemove = showRemove,
+                onRemoveSeries = onRemoveSeries
+            )
         }
-        if (hasMetadata) item { SeriesMetadataHeader(series, logoRenderer) }
-        if (seasonTabs.isNotEmpty()) item {
+        if (seasonTabs.size > 1) item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(seasonTabs, key = { it.key }) { tab ->
                     FilterChip(selected = tab.key == activeSeasonKey,
@@ -2336,8 +2443,28 @@ private fun WatchingNowSeriesDetail(
                 }
             }
         }
-        if (activeSeasonKey.isNotBlank() && visibleEpisodes.isNotEmpty()) item {
-            OutlinedButton(onClick = { onBingeSeason(activeSeasonKey) }, modifier = Modifier.fillMaxWidth()) { Text("Binge Watch") }
+        if (visibleEpisodes.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Episodes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val artworkWidth = if (wideLayout) {
+                        (maxWidth * 0.48f).coerceAtMost(420.dp)
+                    } else {
+                        (maxWidth * 0.82f).coerceAtMost(380.dp)
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(visibleEpisodes, key = { "art:${it.stableWatchingNowEpisodeKey()}" }) { episode ->
+                            EpisodeArtworkCarouselItem(
+                                episode = episode,
+                                showThumbnail = showThumbnail,
+                                logoRenderer = logoRenderer,
+                                width = artworkWidth,
+                                onPlay = { onPlayEpisode(episode, visibleEpisodes) }
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (episodes.isEmpty()) item { EmptyState(emptyTitle, emptyDetail) }
         items(visibleEpisodes, key = { it.stableWatchingNowEpisodeKey() }) { episode ->
@@ -2367,159 +2494,142 @@ private fun WatchingNowEpisodeRow(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    if (wideLayout) {
-        ElevatedCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
-                .combinedClickable(
-                    onClick = onPlay,
-                    onLongClick = onMenu
-                ),
-            shape = RoundedCornerShape(10.dp),
-            colors = CardDefaults.elevatedCardColors(
-                containerColor = if (isWatching) MaterialTheme.colorScheme.primaryContainer else DeepNightSurfaceHigh
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ChannelLogo(
-                        label = episode.title.take(2).uppercase(),
-                        logo = episode.logo,
-                        showThumbnail = showThumbnail,
-                        contentDescription = "Logo ${episode.title}",
-                        logoRenderer = logoRenderer
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        if (episode.isWatched) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            ) {
-                                Text(
-                                    MobileMessages.text("autoWatching"),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        Text(
-                            episode.title,
-                            color = textColor,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val release = episode.releaseDate.desktopReleaseLine()
-                        val rating = episode.rating.takeIf { it.isNotBlank() }?.let { "IMDb $it" }.orEmpty()
-                        val meta = listOf(release, rating, episode.duration).filter { it.isNotBlank() }.joinToString(" - ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, color = mutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                Text(
-                    episode.plot.ifBlank { episode.seriesTitle },
-                    color = mutedColor,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onMenu) {
-                        Text("More")
-                    }
-                }
-            }
-        }
-        return
-    }
+
     ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .combinedClickable(
-                onClick = onPlay,
-                onLongClick = onMenu
-            ),
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onPlay, onLongClick = onMenu),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = if (isWatching) MaterialTheme.colorScheme.primaryContainer else DeepNightSurfaceHigh
         )
     ) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = {
-                ChannelLogo(
-                    label = episode.title.take(2).uppercase(),
-                    logo = episode.logo,
+        if (wideLayout) {
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                EpisodeArtwork(
+                    episode = episode,
                     showThumbnail = showThumbnail,
-                    contentDescription = "Logo ${episode.title}",
-                    logoRenderer = logoRenderer
+                    logoRenderer = logoRenderer,
+                    modifier = Modifier.weight(1.1f).aspectRatio(16f / 9f)
                 )
-            },
-            headlineContent = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (episode.isWatched) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        ) {
-                            Text(
-                                MobileMessages.text("autoWatching"),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Text(
-                        episode.title,
-                        color = textColor,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            },
-            trailingContent = {
-                IconButton(
-                    modifier = Modifier.semantics { contentDescription = "Episode options ${episode.title}" },
-                    onClick = onMenu
-                ) {
-                    Icon(Icons.Outlined.MoreVert, contentDescription = null, tint = textColor)
-                }
-            },
-            supportingContent = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val release = episode.releaseDate.desktopReleaseLine()
-                    val rating = episode.rating.takeIf { it.isNotBlank() }?.let { "IMDb $it" }.orEmpty()
-                    val meta = listOf(release, rating, episode.duration).filter { it.isNotBlank() }.joinToString(" - ")
-                    if (meta.isNotBlank()) {
-                        Text(meta, color = mutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(
-                        episode.plot.ifBlank { episode.seriesTitle },
-                        color = mutedColor,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                EpisodeDetails(episode, textColor, mutedColor, onMenu, Modifier.weight(1f))
             }
+        } else {
+            Column {
+                EpisodeArtwork(
+                    episode = episode,
+                    showThumbnail = showThumbnail,
+                    logoRenderer = logoRenderer,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                )
+                EpisodeDetails(episode, textColor, mutedColor, onMenu, Modifier.fillMaxWidth().padding(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeArtwork(
+    episode: MobileWatchingNowEpisode,
+    showThumbnail: Boolean,
+    logoRenderer: LogoRenderer,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier.clip(RoundedCornerShape(10.dp)).background(DeepNightSurfaceHighest),
+        contentAlignment = Alignment.Center
+    ) {
+        if (showThumbnail && episode.logo.isNotBlank()) {
+            logoRenderer(episode.logo, "Episode ${episode.title}", Modifier.fillMaxSize())
+        } else {
+            Text(
+                episode.title.split(Regex("\\s+")).take(2).joinToString("") { it.take(1) }.uppercase(),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (episode.isWatched) {
+            Surface(
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ) {
+                Text(
+                    MobileMessages.text("autoWatching"),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeDetails(
+    episode: MobileWatchingNowEpisode,
+    textColor: Color,
+    mutedColor: Color,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                episode.title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = textColor,
+                fontWeight = FontWeight.SemiBold
+            )
+            IconButton(
+                modifier = Modifier.size(40.dp).semantics { contentDescription = "Episode options ${episode.title}" },
+                onClick = onMenu
+            ) {
+                Icon(Icons.Outlined.MoreVert, contentDescription = null, tint = textColor)
+            }
+        }
+        val release = episode.releaseDate.desktopReleaseLine()
+        val rating = episode.rating.takeIf { it.isNotBlank() }?.let { "IMDb $it" }.orEmpty()
+        val meta = listOf(release, rating, episode.duration).filter { it.isNotBlank() }.joinToString(" - ")
+        if (meta.isNotBlank()) Text(meta, color = mutedColor, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            episode.plot.ifBlank { episode.seriesTitle },
+            color = mutedColor,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+@Composable
+private fun EpisodeArtworkCarouselItem(
+    episode: MobileWatchingNowEpisode,
+    showThumbnail: Boolean,
+    logoRenderer: LogoRenderer,
+    width: androidx.compose.ui.unit.Dp,
+    onPlay: () -> Unit
+) {
+    Column(
+        modifier = Modifier.width(width).clickable(onClick = onPlay),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        EpisodeArtwork(
+            episode = episode,
+            showThumbnail = showThumbnail,
+            logoRenderer = logoRenderer,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+        )
+        Text(
+            episode.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -2527,75 +2637,125 @@ private fun WatchingNowEpisodeRow(
 @Composable
 private fun SeriesMetadataHeader(
     series: MobileWatchingNowItem,
+    showThumbnail: Boolean,
     logoRenderer: LogoRenderer,
-    plotBelowPoster: Boolean = false
+    bingeEnabled: Boolean,
+    onBingeWatch: () -> Unit,
+    onBack: () -> Unit,
+    showRemove: Boolean,
+    onRemoveSeries: () -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (series.logo.isNotBlank()) {
-            Surface(
-                modifier = Modifier
-                    .width(112.dp)
-                    .height(160.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-                shape = RoundedCornerShape(8.dp),
-                color = DeepNightSurfaceHighest
-            ) {
-                logoRenderer(
-                    series.logo,
-                    "Poster ${series.title}",
-                    Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(8.dp))
-                )
-            }
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+    BoxWithConstraints {
+        val wide = maxWidth >= 600.dp
+        val heroTextWidth = if (wide) maxWidth * 0.60f else maxWidth
+        val heroMinHeight = if (wide) 360.dp else 320.dp
+        val posterWidth = (maxWidth * 0.38f).coerceAtMost(heroMinHeight * 0.78f)
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = heroMinHeight)
+                .clip(RoundedCornerShape(18.dp)).background(DeepNightSurfaceHighest)
         ) {
-            if (series.rating.isNotBlank() || series.imdbUrl.isNotBlank()) {
-                ImdbBadge(
-                    rating = series.rating,
-                    imdbUrl = series.imdbUrl,
-                    onOpen = { url -> uriHandler.openUri(url) }
+            if (showThumbnail && series.logo.isNotBlank()) {
+                CompositionLocalProvider(LocalMobileArtworkContentScale provides ContentScale.Crop) {
+                    logoRenderer(
+                        series.logo.maximumResolutionArtwork(),
+                        "Backdrop ${series.title}",
+                        Modifier.matchParentSize()
+                    )
+                }
+            }
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xF0080B10), Color(0xD9080B10), Color(0x77080B10), Color(0x22080B10))
+                    )
                 )
-            }
-            if (series.genre.isNotBlank()) {
-                Text("Genre: ${series.genre}", color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
-            }
-            val release = series.releaseDate.desktopShortDate()
-            if (release.isNotBlank()) {
-                Text("Release: $release", color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
-            }
-            if (series.duration.isNotBlank()) {
-                Text(series.duration, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
-            }
-            if (!plotBelowPoster && series.plot.isNotBlank()) {
-                Text(
-                    series.plot,
-                    color = DeepNightMutedText,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 7,
-                    overflow = TextOverflow.Ellipsis
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(listOf(Color(0x44080B10), Color.Transparent, Color(0xCC080B10)))
                 )
+            )
+            if (wide && showThumbnail && series.logo.isNotBlank()) {
+                Box(Modifier.matchParentSize()) {
+                    Box(Modifier.align(Alignment.CenterEnd).width(posterWidth).fillMaxHeight()) {
+                        CompositionLocalProvider(
+                            LocalMobileArtworkContentScale provides ContentScale.Fit,
+                            LocalMobilePortraitArtworkOnly provides true
+                        ) {
+                            logoRenderer(
+                                series.logo.maximumResolutionArtwork(),
+                                "${series.title} poster",
+                                Modifier.matchParentSize()
+                            )
+                        }
+                        Box(
+                            Modifier.align(Alignment.CenterStart).width(36.dp).fillMaxHeight().background(
+                                Brush.horizontalGradient(listOf(Color(0x66080B10), Color.Transparent))
+                            )
+                        )
+                    }
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color(0x88080B10)) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Outlined.ChevronLeft, contentDescription = "Back to series", tint = Color.White)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (showRemove) {
+                        Surface(shape = CircleShape, color = Color(0x88080B10)) {
+                            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+                                FavouriteStar(true, "Remove watching now ${series.title}", onClick = onRemoveSeries, compact = true)
+                            }
+                        }
+                    }
+                }
+                Column(
+                    Modifier.widthIn(max = heroTextWidth),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        series.title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (series.rating.isNotBlank() || series.imdbUrl.isNotBlank()) {
+                            ImdbBadge(rating = series.rating, imdbUrl = series.imdbUrl, onOpen = { url -> uriHandler.openUri(url) })
+                        }
+                        if (series.releaseDate.isNotBlank()) {
+                            Text(series.releaseDate.desktopShortDate(), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    val metadata = listOf(series.genre, series.duration).filter { it.isNotBlank() }.joinToString(" • ")
+                    if (metadata.isNotBlank()) {
+                        Text(metadata, color = Color(0xFFE2E7EF), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (series.plot.isNotBlank()) {
+                        Text(series.plot, color = Color(0xFFE2E7EF), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (bingeEnabled) {
+                        Button(onClick = onBingeWatch) {
+                            Text("Binge Watch")
+                        }
+                    }
+                }
             }
         }
-    }
-    if (plotBelowPoster && series.plot.isNotBlank()) {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            series.plot,
-            color = DeepNightMutedText,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 10,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
+
+private fun String.maximumResolutionArtwork(): String =
+    replace(Regex("(/t/p/)(?:w|h)\\d+(/)")) { match ->
+        "${match.groupValues[1]}original${match.groupValues[2]}"
+    }
 
 @Composable
 private fun ImdbBadge(
@@ -3039,6 +3199,8 @@ private fun RemoteSyncScreen(
     var portText by remember { mutableStateOf("") }
     var useHttps by remember { mutableStateOf(false) }
     var verificationCode by remember { mutableStateOf("") }
+    var lanAccessKey by remember { mutableStateOf("") }
+    var pendingCertificateTrust by remember { mutableStateOf<RemoteSyncCertificateTrustRequiredException?>(null) }
     var statusText by remember { mutableStateOf("Enter the desktop host and sync port.") }
     var running by remember { mutableStateOf(false) }
     var lastSyncText by remember { mutableStateOf("Never synced") }
@@ -3055,6 +3217,7 @@ private fun RemoteSyncScreen(
     var confirmRestore by remember { mutableStateOf(false) }
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
+    var settingsSearchVisible by rememberSaveable { mutableStateOf(false) }
     val settingsDestinations = remember {
         buildList {
             addAll(
@@ -3121,7 +3284,9 @@ private fun RemoteSyncScreen(
             value.hasRemoteSyncHttpsScheme() -> useHttps = true
             value.hasRemoteSyncHttpScheme() -> useHttps = false
         }
-        host = value.withoutRemoteSyncScheme()
+        val updatedHost = value.withoutRemoteSyncScheme()
+        if (!host.equals(updatedHost, ignoreCase = true)) lanAccessKey = ""
+        host = updatedHost
     }
 
     fun requestHost(): String =
@@ -3212,17 +3377,23 @@ private fun RemoteSyncScreen(
 
     Column(modifier.fillMaxSize()) {
         if (activeSettingsDestination == null) {
-            MobileScreenHeader("Settings", "Make UIPTV work for you")
+            MobileScreenHeader(
+                "Settings",
+                searchVisible = settingsSearchVisible,
+                searchQuery = settingsQuery,
+                searchLabel = "Search settings",
+                onSearchToggle = {
+                    if (settingsSearchVisible) settingsQuery = ""
+                    settingsSearchVisible = !settingsSearchVisible
+                },
+                onSearchQueryChange = { settingsQuery = it }
+            )
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                MobileSearchField(settingsQuery, "Search settings", { settingsQuery = it })
-                SettingsWelcomeCard()
-                Text("All settings", style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 8.dp))
                 settingsDestinations.filter { destination ->
-                    settingsQuery.isBlank() || sequenceOf(destination.title, destination.description)
+                    !settingsSearchVisible || settingsQuery.isBlank() || sequenceOf(destination.title, destination.description)
                         .any { it.contains(settingsQuery, ignoreCase = true) }
                 }.forEach { destination ->
                     SettingsDestinationRow(destination) { settingsPage = destination.id }
@@ -3261,6 +3432,12 @@ private fun RemoteSyncScreen(
             contentDescription = "Use HTTPS for desktop sync",
             onCheckedChange = { useHttps = it }
         )
+        AccountTextField("LAN access key (if required)", lanAccessKey) { lanAccessKey = it }
+        Text(
+            "Leave this blank when the desktop server is configured without a LAN access key.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 modifier = Modifier.semantics { contentDescription = "Test desktop sync connection" },
@@ -3271,11 +3448,16 @@ private fun RemoteSyncScreen(
                         running = true
                         statusText = "Connecting"
                         runCatching {
-                            syncActions.checkConnection(requestHost(), port)
+                            syncActions.checkConnection(requestHost(), port, lanAccessKey)
                         }.onSuccess {
                             statusText = "Connected"
                         }.onFailure { ex ->
-                            statusText = "Connection failed"
+                            pendingCertificateTrust = ex as? RemoteSyncCertificateTrustRequiredException
+                            statusText = if (pendingCertificateTrust != null) {
+                                "Verify the desktop HTTPS certificate before connecting."
+                            } else {
+                                ex.message ?: "Connection failed"
+                            }
                         }
                         running = false
                     }
@@ -3295,7 +3477,8 @@ private fun RemoteSyncScreen(
                         runCatching {
                             syncActions.pullFromDesktop(
                                 requestHost(),
-                                port
+                                port,
+                                lanAccessKey
                             ) { progress ->
                                 verificationCode = progress.verificationCode
                                 statusText = progress.label()
@@ -3305,7 +3488,12 @@ private fun RemoteSyncScreen(
                             statusText = "Finished: ${result.report.totalRowsSynced} rows"
                             lastSyncText = "Last sync: now"
                         }.onFailure { ex ->
-                            statusText = "Sync failed: ${ex.message ?: ex::class.simpleName ?: "Unknown error"}"
+                            pendingCertificateTrust = ex as? RemoteSyncCertificateTrustRequiredException
+                            statusText = if (pendingCertificateTrust != null) {
+                                "Verify the desktop HTTPS certificate before syncing."
+                            } else {
+                                "Sync failed: ${ex.message ?: ex::class.simpleName ?: "Unknown error"}"
+                            }
                         }
                         running = false
                     }
@@ -3731,6 +3919,68 @@ private fun RemoteSyncScreen(
             }
         )
     }
+
+    pendingCertificateTrust?.let { certificate ->
+        AlertDialog(
+            onDismissRequest = { pendingCertificateTrust = null },
+            title = {
+                Text(if (certificate.certificateChanged) "Desktop HTTPS certificate changed" else "Trust desktop HTTPS certificate?")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (certificate.certificateChanged) {
+                            "The desktop is presenting a different HTTPS certificate. Compare its fingerprint with the desktop's LAN access details before trusting it."
+                        } else {
+                            "Compare this SHA-256 fingerprint with the desktop's LAN access details. Trust the certificate only if the fingerprints match."
+                        }
+                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            certificate.fingerprint,
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                            )
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val port = parsedPort()
+                    if (port == null) {
+                        pendingCertificateTrust = null
+                    } else {
+                        scope.launch {
+                            runCatching {
+                                syncActions.trustHttpsCertificate(requestHost(), port, certificate.fingerprint)
+                            }.onSuccess {
+                                pendingCertificateTrust = null
+                                statusText = "Certificate trusted. Test the connection or sync again."
+                            }.onFailure { ex ->
+                                pendingCertificateTrust = null
+                                statusText = ex.message ?: "Unable to save the trusted certificate."
+                            }
+                        }
+                    }
+                }) {
+                    Text("Trust certificate")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingCertificateTrust = null
+                    statusText = "Certificate not trusted."
+                }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 
@@ -3824,19 +4074,6 @@ private fun SettingsSwitchRow(
         accessibilityLabel = contentDescription,
         onCheckedChange = onCheckedChange
     )
-}
-
-@Composable
-private fun SettingsWelcomeCard() {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text("Make UIPTV yours", style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        Text("Manage syncing, playback, artwork and your library.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }
 
 @Composable
@@ -4014,7 +4251,6 @@ private fun AccountsScreen(
                     account.macAddress.contains(query, ignoreCase = true)
             }
 
-        val accountListState = rememberLazyListState()
         Column(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
             MobileScreenHeader(
                 MobileMessages.text("mobileAccountsTitle"),
@@ -4118,11 +4354,14 @@ private fun AccountsScreen(
                         }
                     }
                 }
-            LazyColumn(
-                state = accountListState,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp)) {
+          LazyVerticalGrid(
+            columns = GridCells.Fixed(mobileGridColumnCount(maxWidth, MobileVirtualCardMinimumWidth)),
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)
+          ) {
             if (visibleAccounts.isEmpty()) {
                 val searchingAccounts = accountSearchVisible && accountSearchQuery.isNotBlank()
                 item {
@@ -4176,13 +4415,14 @@ private fun AccountsScreen(
                     }
                 )
             }
-            item {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 if (running) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 Text(statusText, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
             }
             }
+          }
         }
 
     }
@@ -4407,7 +4647,7 @@ private fun AccountRow(
                     account.accountName,
                     modifier = Modifier.weight(1f),
                     color = DeepNightText,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = if (dense) 3 else 2,
                     overflow = TextOverflow.Ellipsis
@@ -5409,7 +5649,7 @@ private fun String.normalizedMacEntry(): String =
 
 @Composable
 private fun AccountTextField(label: String, value: String, onValueChange: (String) -> Unit) {
-    val secret = label.contains("Password", ignoreCase = true)
+    val secret = label.contains("Password", ignoreCase = true) || label.contains("access key", ignoreCase = true)
     OutlinedTextField(
         value = value, onValueChange = onValueChange, modifier = Modifier.fillMaxWidth(),
         label = { Text(label) }, singleLine = true,
@@ -5579,10 +5819,12 @@ internal fun EmptyState(title: String, detail: String, modifier: Modifier = Modi
 
 data class RemoteSyncUiActions(
     val loadPreferences: suspend () -> AndroidPreferenceSnapshot,
-    val checkConnection: suspend (host: String, port: Int) -> Boolean,
+    val checkConnection: suspend (host: String, port: Int, lanAccessKey: String) -> Boolean,
+    val trustHttpsCertificate: suspend (host: String, port: Int, fingerprint: String) -> Unit,
     val pullFromDesktop: suspend (
         host: String,
         port: Int,
+        lanAccessKey: String,
         onProgress: (RemoteSyncProgress) -> Unit
     ) -> RemoteSyncPullResult,
     val resetLocalData: suspend () -> Unit
@@ -5591,8 +5833,9 @@ data class RemoteSyncUiActions(
         fun preview(): RemoteSyncUiActions =
             RemoteSyncUiActions(
                 loadPreferences = { AndroidPreferenceSnapshot() },
-                checkConnection = { _, _ -> true },
-                pullFromDesktop = { _, _, onProgress ->
+                checkConnection = { _, _, _ -> true },
+                trustHttpsCertificate = { _, _, _ -> },
+                pullFromDesktop = { _, _, _, onProgress ->
                     onProgress(RemoteSyncProgress(RemoteSyncProgressStep.FINISHED, "1234"))
                     RemoteSyncPullResult(
                         report = com.uiptv.mobile.shared.db.DatabaseSyncReport(emptyList()),

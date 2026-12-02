@@ -5,6 +5,7 @@ package com.uiptv.mobile.shared.ui
 
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -12,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -25,9 +25,11 @@ import androidx.compose.material3.*
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.drawscope.scale
@@ -37,12 +39,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.uiptv.mobile.shared.browse.BrowseMode
 import com.uiptv.mobile.shared.browse.MobileBrowseItem
 import com.uiptv.mobile.shared.i18n.MobileMessages
 
 internal val LocalShowNavigation = staticCompositionLocalOf<(() -> Unit)?> { null }
 internal val MobileFavoriteRed = Color(0xFFE03131)
+internal val MobileVirtualCardMinimumWidth = 264.dp
+
+internal fun mobileGridColumnCount(width: Dp, minimumCellWidth: Dp): Int =
+    (width / minimumCellWidth).toInt().coerceIn(1, 6)
 
 private const val DESKTOP_PIN_VIEWBOX_SIZE = 320f
 private const val DESKTOP_PIN_STEM_PATH = "m 289.99122,309.99418 c -0.66028,0.58344 -50.08221,-43.19021 -52.50936,-45.29992 -2.42734,-2.10956 -51.06934,-43.57426 -52.83626,-46.26739 -1.76673,-2.69328 13.04928,-12.78624 13.70956,-13.36969 0.66024,-0.58341 12.52054,-14.06148 14.94736,-11.95215 2.42733,2.10957 37.03325,55.97684 38.80018,58.66996 1.76673,2.69328 38.54876,57.6358 37.88852,58.21919 z"
@@ -198,7 +206,7 @@ internal fun MobileSearchField(query: String, label: String, onChange: (String) 
         onSearch = onChange,
         expanded = false,
         onExpandedChange = {},
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
         placeholder = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = {
@@ -253,32 +261,31 @@ internal fun CatalogueItems(
     if (items.isEmpty() && !loading) {
         EmptyState(if (searching) "No matches" else "Nothing cached here",
             if (searching) "Clear search to see every item in this category." else "Refresh this account from Accounts to update its catalogue.")
-    } else if (mode == BrowseMode.LIVE) {
-        LazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items, key = { "${it.accountId}:${it.mode}:${it.rowId}:${it.categoryRowId}" }, contentType = { "channel" }) { item ->
-                BrowseItemRow(item, showThumbnails, logoRenderer, { onPlay(item) }, { onChoosePlayer(item) }, { onToggleBookmark(item) })
-            }
-        }
     } else {
-        LazyVerticalGrid(columns = GridCells.Adaptive(148.dp), modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(items, key = { "${it.accountId}:${it.mode}:${it.rowId}:${it.categoryRowId}" }, contentType = { "poster" }) { item ->
-                MobilePosterCard(item.name, item.logo, showThumbnails, logoRenderer, { onPlay(item) },
-                    onLongClick = { onChoosePlayer(item) }, secondaryAction = {
-                        IconButton(onClick = { onToggleBookmark(item) }) {
-                            Icon(
-                                if (item.isBookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = if (item.isBookmarked) {
-                                    MobileMessages.text("autoRemoveFavoriteDescription", item.name)
-                                } else {
-                                    MobileMessages.text("autoAddFavoriteDescription", item.name)
-                                },
-                                tint = if (item.isBookmarked) MobileFavoriteRed else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    })
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(columns = GridCells.Fixed(mobileGridColumnCount(maxWidth, MobileVirtualCardMinimumWidth)), modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (mode == BrowseMode.LIVE) 8.dp else 16.dp)) {
+                items(items, key = { "${it.accountId}:${it.mode}:${it.rowId}:${it.categoryRowId}" }, contentType = { if (mode == BrowseMode.LIVE) "channel" else "poster" }) { item ->
+                    if (mode == BrowseMode.LIVE) {
+                        BrowseItemRow(item, showThumbnails, logoRenderer, { onPlay(item) }, { onChoosePlayer(item) }, { onToggleBookmark(item) })
+                    } else {
+                        MobilePosterCard(item.name, item.logo, showThumbnails, logoRenderer, { onPlay(item) },
+                            onLongClick = { onChoosePlayer(item) }, secondaryAction = {
+                                IconButton(onClick = { onToggleBookmark(item) }) {
+                                    Icon(
+                                        if (item.isBookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = if (item.isBookmarked) {
+                                            MobileMessages.text("autoRemoveFavoriteDescription", item.name)
+                                        } else {
+                                            MobileMessages.text("autoAddFavoriteDescription", item.name)
+                                        },
+                                        tint = if (item.isBookmarked) MobileFavoriteRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            })
+                    }
+                }
             }
         }
     }
@@ -296,9 +303,83 @@ internal fun MobilePosterCard(
             if (showThumbnail && logo.isNotBlank()) logoRenderer(logo, title, Modifier.fillMaxSize())
         }
         Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
-            Text(title, modifier = Modifier.weight(1f).padding(top = 8.dp), style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(title, modifier = Modifier.weight(1f).padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             secondaryAction()
+        }
+    }
+}
+
+@Composable
+internal fun MobileVodDetail(
+    item: MobileBrowseItem,
+    logoRenderer: LogoRenderer,
+    onBack: () -> Unit,
+    onPlay: () -> Unit,
+    onChoosePlayer: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.fillMaxSize()) {
+        MobileScreenHeader(item.name, item.categoryTitle, onBack = onBack)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                if (item.logo.isNotBlank()) {
+                    logoRenderer(item.logo, "Poster ${item.name}", Modifier.fillMaxSize())
+                } else {
+                    Icon(Icons.Outlined.Movie, contentDescription = null, modifier = Modifier.size(64.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD080B10))))) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(item.name, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        val metadata = listOf(item.releaseDate, item.genre).filter { it.isNotBlank() }.joinToString(" • ")
+                        if (metadata.isNotBlank()) Text(metadata, color = Color(0xFFE4EAF2), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.PlayCircle, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play")
+                }
+                OutlinedButton(onClick = onChoosePlayer, modifier = Modifier.weight(1f)) { Text("Choose player") }
+                IconButton(onClick = onToggleBookmark) {
+                    Icon(
+                        if (item.isBookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (item.isBookmarked) "Remove favourite ${item.name}" else "Add favourite ${item.name}",
+                        tint = if (item.isBookmarked) MobileFavoriteRed else MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            if (item.rating.isNotBlank() || item.imdbUrl.isNotBlank()) {
+                Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF5C518), contentColor = Color(0xFF151515)) {
+                    Text("IMDb ${item.rating.ifBlank { "—" }}", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontWeight = FontWeight.Bold)
+                }
+            }
+            val details = listOf(
+                "Release" to item.releaseDate,
+                "Genre" to item.genre,
+                "Duration" to item.duration,
+                "Category" to item.categoryTitle,
+                "Provider" to item.accountName
+            ).filter { it.second.isNotBlank() }
+            details.forEach { (label, value) ->
+                Text("$label: $value", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (item.plot.isNotBlank()) {
+                Text("Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(item.plot, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -409,23 +490,11 @@ internal fun BookmarkLibrary(
                     recent -> MobileMessages.text("autoRecentItemsEmptyDetail")
                     else -> MobileMessages.text("autoFavoritesEmptyDetail")
                 })
-            // A channel-only library is a list. Avoid grid span calculation and
-            // grid prefetch/layout work for rows that always occupy the full width.
-            val channelOnly = remember(bookmarks) { bookmarks.all { it.mode == BrowseMode.LIVE } }
-            if (channelOnly) LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(bookmarks, key = { "${it.accountId}:${it.rowId}" }, contentType = { "channel" }) { bookmark ->
-                    BookmarkRow(bookmark, recent, showThumbnails, logoRenderer,
-                        { onPlay(bookmark) }, { onChoosePlayer(bookmark) }, { onRemove(bookmark) },
-                        if (bookmark.rowId > 0) ({ onChangeCategory(bookmark) }) else null)
-                }
-            } else LazyVerticalGrid(columns = GridCells.Adaptive(148.dp), modifier = Modifier.fillMaxSize(),
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+              LazyVerticalGrid(columns = GridCells.Fixed(mobileGridColumnCount(maxWidth, MobileVirtualCardMinimumWidth)), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(bookmarks, key = { "${it.accountId}:${it.rowId}" },
-                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(if (it.mode == BrowseMode.LIVE) maxLineSpan else 1) },
+                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(if (it.mode == BrowseMode.LIVE && bookmarks.any { item -> item.mode != BrowseMode.LIVE }) maxLineSpan else 1) },
                     contentType = { it.mode }) { bookmark ->
                     if (bookmark.mode == BrowseMode.LIVE) BookmarkRow(bookmark, recent, showThumbnails, logoRenderer,
                         { onPlay(bookmark) }, { onChoosePlayer(bookmark) }, { onRemove(bookmark) }, if (bookmark.rowId > 0) ({ onChangeCategory(bookmark) }) else null)
@@ -444,6 +513,7 @@ internal fun BookmarkLibrary(
                                 if (bookmark.rowId > 0) ({ onChangeCategory(bookmark) }) else null)
                         })
                 }
+              }
             }
         }
     }

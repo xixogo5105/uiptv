@@ -13,12 +13,17 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
-/** Requires the shared LAN pairing key for every non-loopback request except session-authorized sync routes. */
+/** Requires the shared LAN pairing key for non-loopback requests that bootstrap a session or use the LAN API. */
 final class LanAccessAuthenticationFilter implements Filter {
     private static final String BASIC_REALM = "UIPTV LAN";
+    private static final Set<String> REMOTE_SYNC_BOOTSTRAP_PATHS = Set.of(
+            "/remote-sync/health",
+            "/remote-sync/request"
+    );
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final long FAILURE_WINDOW_MILLIS = TimeUnit.MINUTES.toMillis(5);
     private static final ConcurrentHashMap<String, FailureWindow> FAILURES = new ConcurrentHashMap<>();
@@ -38,8 +43,8 @@ final class LanAccessAuthenticationFilter implements Filter {
         }
 
         String path = httpRequest.getRequestURI().substring(httpRequest.getContextPath().length());
-        if (path.startsWith("/remote-sync/")) {
-            // Remote sync has a separate high-entropy session secret, expiry and host approval workflow.
+        if (path.startsWith("/remote-sync/") && !REMOTE_SYNC_BOOTSTRAP_PATHS.contains(path)) {
+            // After bootstrap, remote sync uses a high-entropy session secret, expiry and host approval workflow.
             chain.doFilter(request, response);
             return;
         }

@@ -118,9 +118,61 @@ class LanAccessAuthenticationFilterTest {
     }
 
     @Test
-    void leavesRemoteSyncAuthenticationToItsSessionFilter() throws Exception {
+    void requiresTheLanKeyForRemoteSyncBootstrapWhenKeyProtectionIsEnabled() throws Exception {
         LanAccessSettings settings = enabledSettings();
         HttpServletRequest request = request("192.168.1.53", true, "/remote-sync/request", null);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        FilterChain chain = mock(FilterChain.class);
+        try (MockedStatic<LanAccessSettings> mocked = mockStatic(LanAccessSettings.class)) {
+            mocked.when(LanAccessSettings::getInstance).thenReturn(settings);
+
+            new LanAccessAuthenticationFilter().doFilter(request, response, chain);
+
+            verify(response).setHeader("WWW-Authenticate", "Basic realm=\"UIPTV LAN\", charset=\"UTF-8\"");
+            verify(response).sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            verify(chain, never()).doFilter(request, response);
+        }
+    }
+
+    @Test
+    void acceptsTheLanKeyForRemoteSyncBootstrapWhenKeyProtectionIsEnabled() throws Exception {
+        LanAccessSettings settings = enabledSettings();
+        when(settings.isAuthorized("correct-key")).thenReturn(true);
+        HttpServletRequest request = request(
+                "192.168.1.53", true, "/remote-sync/request", basic("uiptv:correct-key"));
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        FilterChain chain = mock(FilterChain.class);
+        try (MockedStatic<LanAccessSettings> mocked = mockStatic(LanAccessSettings.class)) {
+            mocked.when(LanAccessSettings::getInstance).thenReturn(settings);
+
+            new LanAccessAuthenticationFilter().doFilter(request, response, chain);
+
+            verify(chain).doFilter(request, response);
+            verify(response, never()).sendError(org.mockito.ArgumentMatchers.anyInt());
+        }
+    }
+
+    @Test
+    void allowsRemoteSyncBootstrapWithoutTheLanKeyWhenKeyProtectionIsDisabled() throws Exception {
+        LanAccessSettings settings = enabledSettings();
+        when(settings.isAccessKeyRequired()).thenReturn(false);
+        HttpServletRequest request = request("192.168.1.53", true, "/remote-sync/health", null);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        FilterChain chain = mock(FilterChain.class);
+        try (MockedStatic<LanAccessSettings> mocked = mockStatic(LanAccessSettings.class)) {
+            mocked.when(LanAccessSettings::getInstance).thenReturn(settings);
+
+            new LanAccessAuthenticationFilter().doFilter(request, response, chain);
+
+            verify(chain).doFilter(request, response);
+            verify(response, never()).sendError(org.mockito.ArgumentMatchers.anyInt());
+        }
+    }
+
+    @Test
+    void leavesEstablishedRemoteSyncSessionsToTheirSessionSecretFilter() throws Exception {
+        LanAccessSettings settings = enabledSettings();
+        HttpServletRequest request = request("192.168.1.53", true, "/remote-sync/status", null);
         HttpServletResponse response = mock(HttpServletResponse.class);
         FilterChain chain = mock(FilterChain.class);
         try (MockedStatic<LanAccessSettings> mocked = mockStatic(LanAccessSettings.class)) {

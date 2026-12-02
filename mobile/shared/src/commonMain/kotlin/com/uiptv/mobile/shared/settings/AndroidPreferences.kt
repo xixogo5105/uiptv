@@ -3,7 +3,8 @@ package com.uiptv.mobile.shared.settings
 data class RemoteEndpointPreference(
     val host: String = "",
     val port: Int = 8888,
-    val lastSuccessfulSyncEpochSeconds: Long? = null
+    val lastSuccessfulSyncEpochSeconds: Long? = null,
+    val trustedHttpsCertificateFingerprint: String? = null
 )
 
 enum class AndroidPlayerPreference {
@@ -64,6 +65,8 @@ interface AndroidPreferencesRepository {
 
     suspend fun saveRemoteEndpoint(host: String, port: Int)
 
+    suspend fun saveTrustedRemoteHttpsCertificate(host: String, port: Int, fingerprint: String?)
+
     suspend fun markRemoteSyncSucceeded(epochSeconds: Long)
 
     suspend fun savePlayerPreference(preference: PlayerPreference)
@@ -83,6 +86,7 @@ object AndroidOnlyPreferenceKeys {
     const val REMOTE_HOST = "remote_host"
     const val REMOTE_PORT = "remote_port"
     const val LAST_SUCCESSFUL_SYNC_EPOCH_SECONDS = "last_successful_sync_epoch_seconds"
+    const val TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT = "trusted_remote_https_certificate_fingerprint"
     const val PLAYER_TYPE = "player_type"
     const val PLAYER_PACKAGE = "player_package"
     const val PLAYER_REMEMBER = "player_remember"
@@ -104,6 +108,7 @@ object AndroidOnlyPreferenceKeys {
         REMOTE_HOST,
         REMOTE_PORT,
         LAST_SUCCESSFUL_SYNC_EPOCH_SECONDS,
+        TRUSTED_REMOTE_HTTPS_CERTIFICATE_FINGERPRINT,
         PLAYER_TYPE,
         PLAYER_PACKAGE,
         PLAYER_REMEMBER,

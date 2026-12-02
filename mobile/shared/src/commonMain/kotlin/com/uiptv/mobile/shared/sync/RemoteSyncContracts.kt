@@ -5,6 +5,12 @@ import kotlinx.coroutines.delay
 
 const val REMOTE_SYNC_SESSION_SECRET_HEADER = "X-UIPTV-Remote-Sync-Secret"
 
+class RemoteSyncCertificateTrustRequiredException(
+    val baseUrl: String,
+    val fingerprint: String,
+    val certificateChanged: Boolean
+) : Exception("Confirm the desktop HTTPS certificate before syncing.")
+
 enum class RemoteSyncDirection {
     EXPORT_TO_REMOTE,
     IMPORT_FROM_REMOTE
@@ -78,7 +84,12 @@ data class RemoteSyncSessionState(
 interface RemoteSyncClient {
     suspend fun health(baseUrl: String): Boolean
 
+    suspend fun health(baseUrl: String, lanAccessKey: String): Boolean = health(baseUrl)
+
     suspend fun request(baseUrl: String, request: RemoteSyncRequest): RemoteSyncSessionState
+
+    suspend fun request(baseUrl: String, request: RemoteSyncRequest, lanAccessKey: String): RemoteSyncSessionState =
+        request(baseUrl, request)
 
     suspend fun status(baseUrl: String, sessionId: String, transferSecret: String): RemoteSyncSessionState
 
@@ -115,14 +126,15 @@ class PullFromDesktopSyncUseCase(
     private val client: RemoteSyncClient,
     private val snapshotApplier: RemoteSnapshotApplier
 ) {
-    suspend fun requestPull(baseUrl: String, verificationCode: String): RemoteSyncSessionState {
+    suspend fun requestPull(baseUrl: String, verificationCode: String, lanAccessKey: String = ""): RemoteSyncSessionState {
         return client.request(
             baseUrl = baseUrl,
             request = RemoteSyncRequest(
                 direction = RemoteSyncDirection.IMPORT_FROM_REMOTE,
                 verificationCode = verificationCode,
                 options = androidFullClonePullOptions(archiveTransfer = false, encryptedTransfer = false)
-            )
+            ),
+            lanAccessKey = lanAccessKey
         )
     }
 
@@ -130,13 +142,20 @@ class PullFromDesktopSyncUseCase(
         baseUrl: String,
         verificationCode: String,
         onProgress: (RemoteSyncProgress) -> Unit = {}
+    ): RemoteSyncPullResult = pull(baseUrl, verificationCode, "", onProgress)
+
+    suspend fun pull(
+        baseUrl: String,
+        verificationCode: String,
+        lanAccessKey: String,
+        onProgress: (RemoteSyncProgress) -> Unit = {}
     ): RemoteSyncPullResult {
         onProgress(RemoteSyncProgress(RemoteSyncProgressStep.CONNECTING, verificationCode))
-        check(client.health(baseUrl)) { "Remote sync server did not respond with OK status." }
+        check(client.health(baseUrl, lanAccessKey)) { "Remote sync server did not respond with OK status." }
 
         var sessionId = ""
         try {
-            val session = requestPull(baseUrl, verificationCode)
+            val session = requestPull(baseUrl, verificationCode, lanAccessKey)
             sessionId = session.sessionId
             onProgress(RemoteSyncProgress(RemoteSyncProgressStep.WAITING_FOR_APPROVAL, verificationCode))
 

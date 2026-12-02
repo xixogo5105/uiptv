@@ -105,6 +105,9 @@ class MainActivity : ComponentActivity() {
         )
         fun notifyLocalDatabaseChanged() {
             browseRepository.invalidateCaches()
+            // Snapshot restore/sync replaces the database file. Close the validation handle
+            // too so the next browse query opens the newly installed file from disk.
+            databaseHelper.close()
             appResumeSignal += 1
         }
 
@@ -169,8 +172,9 @@ class MainActivity : ComponentActivity() {
                     syncActions = RemoteSyncUiActions(
                         loadPreferences = preferences::load,
                         checkConnection = syncService::checkConnection,
-                        pullFromDesktop = { host, port, onProgress ->
-                            syncService.pullFromDesktop(host, port, onProgress)
+                        trustHttpsCertificate = syncService::trustHttpsCertificate,
+                        pullFromDesktop = { host, port, lanAccessKey, onProgress ->
+                            syncService.pullFromDesktop(host, port, lanAccessKey, onProgress)
                                 .also { notifyLocalDatabaseChanged() }
                         },
                         resetLocalData = {

@@ -1558,6 +1558,7 @@
     -fx-border-color: -uiptv-selected-card-border;
     -fx-text-fill: -uiptv-selected-card-fg;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.13), 10, 0.18, 0, 2);
+    -fx-translate-y: -1;
 }
 
 .app-header-nav-button:focused {

@@ -22,17 +22,30 @@ class AndroidRemoteSyncPullService(
         const val LOG_TAG = "UIPTVRemoteSync"
     }
 
-    suspend fun checkConnection(host: String, port: Int): Boolean {
+    suspend fun checkConnection(host: String, port: Int, lanAccessKey: String = ""): Boolean {
         preferences.saveRemoteEndpoint(host, port)
-        return client.health(buildRemoteSyncBaseUrl(host, port))
+        val baseUrl = buildRemoteSyncBaseUrl(host, port)
+        configureTrustedCertificate(baseUrl)
+        return client.health(baseUrl, lanAccessKey)
+    }
+
+    suspend fun trustHttpsCertificate(host: String, port: Int, fingerprint: String) {
+        preferences.saveRemoteEndpoint(host, port)
+        preferences.saveTrustedRemoteHttpsCertificate(host, port, fingerprint)
+        (client as? AndroidRemoteSyncClient)?.setTrustedCertificateFingerprint(
+            buildRemoteSyncBaseUrl(host, port),
+            fingerprint
+        )
     }
 
     suspend fun pullFromDesktop(
         host: String,
         port: Int,
+        lanAccessKey: String = "",
         onProgress: (RemoteSyncProgress) -> Unit
     ): RemoteSyncPullResult {
         preferences.saveRemoteEndpoint(host, port)
+        configureTrustedCertificate(buildRemoteSyncBaseUrl(host, port))
         var step = RemoteSyncProgressStep.CONNECTING
         val trackedProgress: (RemoteSyncProgress) -> Unit = { progress ->
             step = progress.step
@@ -45,12 +58,14 @@ class AndroidRemoteSyncPullService(
                 pullFromDesktopStreaming(
                     baseUrl = buildRemoteSyncBaseUrl(host, port),
                     verificationCode = createTransferSecret(),
+                    lanAccessKey = lanAccessKey,
                     onProgress = trackedProgress
                 )
             } else {
                 PullFromDesktopSyncUseCase(client, snapshotApplier).pull(
                     baseUrl = buildRemoteSyncBaseUrl(host, port),
                     verificationCode = createTransferSecret(),
+                    lanAccessKey = lanAccessKey,
                     onProgress = trackedProgress
                 )
             }
@@ -64,6 +79,11 @@ class AndroidRemoteSyncPullService(
         }
     }
 
+    private suspend fun configureTrustedCertificate(baseUrl: String) {
+        val fingerprint = preferences.load().remoteEndpoint.trustedHttpsCertificateFingerprint
+        (client as? AndroidRemoteSyncClient)?.setTrustedCertificateFingerprint(baseUrl, fingerprint)
+    }
+
     private fun createTransferSecret(): String {
         val secret = ByteArray(16)
         SecureRandom().nextBytes(secret)
@@ -73,11 +93,12 @@ class AndroidRemoteSyncPullService(
     private suspend fun pullFromDesktopStreaming(
         baseUrl: String,
         verificationCode: String,
+        lanAccessKey: String,
         onProgress: (RemoteSyncProgress) -> Unit
     ): RemoteSyncPullResult {
         val streamingClient = client as AndroidRemoteSyncClient
         onProgress(RemoteSyncProgress(RemoteSyncProgressStep.CONNECTING, verificationCode))
-        check(streamingClient.health(baseUrl)) { "Remote sync server did not respond with OK status." }
+        check(streamingClient.health(baseUrl, lanAccessKey)) { "Remote sync server did not respond with OK status." }
 
         var sessionId = ""
         val transferFile = snapshotApplier.createTempTransferFile()
@@ -91,7 +112,8 @@ class AndroidRemoteSyncPullService(
                     direction = RemoteSyncDirection.IMPORT_FROM_REMOTE,
                     verificationCode = verificationCode,
                     options = androidFullClonePullOptions(encryptedTransfer = false)
-                )
+                ),
+                lanAccessKey = lanAccessKey
             )
             sessionId = session.sessionId
             keepAlive = streamingClient.openKeepAlive(baseUrl, sessionId, verificationCode)

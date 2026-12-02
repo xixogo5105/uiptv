@@ -55,6 +55,7 @@ class RemoteSyncContractsTest {
 
         assertEquals("session-1", state.sessionId)
         assertEquals("http://desktop:8888", client.requestBaseUrl)
+        assertEquals("", client.lastRequestAccessKey)
         val request = requireNotNull(client.lastRequest)
         assertEquals(RemoteSyncDirection.IMPORT_FROM_REMOTE, request.direction)
         assertEquals("1234", request.verificationCode)
@@ -64,6 +65,16 @@ class RemoteSyncContractsTest {
         assertTrue(request.options.syncExternalPlayerPaths)
         assertFalse(request.options.archiveTransfer)
         assertFalse(request.options.encryptedTransfer)
+    }
+
+    @Test
+    fun requestPullCarriesOptionalLanAccessKeyToTheBootstrapRequest() = runBlocking {
+        val client = RecordingRemoteSyncClient()
+        val useCase = PullFromDesktopSyncUseCase(client, NoopSnapshotApplier())
+
+        useCase.requestPull("https://desktop:8443", "1234", "lan-key")
+
+        assertEquals("lan-key", client.lastRequestAccessKey)
     }
 
     @Test
@@ -125,6 +136,10 @@ class RemoteSyncContractsTest {
         private val remainingStatuses = ArrayDeque(statuses)
         var requestBaseUrl: String = ""
             private set
+        var lastHealthAccessKey: String? = null
+            private set
+        var lastRequestAccessKey: String? = null
+            private set
         var lastRequest: RemoteSyncRequest? = null
             private set
         var completedSuccess: Boolean? = null
@@ -133,6 +148,11 @@ class RemoteSyncContractsTest {
             private set
 
         override suspend fun health(baseUrl: String): Boolean = healthy
+
+        override suspend fun health(baseUrl: String, lanAccessKey: String): Boolean {
+            lastHealthAccessKey = lanAccessKey
+            return healthy
+        }
 
         override suspend fun request(baseUrl: String, request: RemoteSyncRequest): RemoteSyncSessionState {
             requestBaseUrl = baseUrl
@@ -145,6 +165,15 @@ class RemoteSyncContractsTest {
                 requesterName = request.requesterName,
                 options = request.options
             )
+        }
+
+        override suspend fun request(
+            baseUrl: String,
+            request: RemoteSyncRequest,
+            lanAccessKey: String
+        ): RemoteSyncSessionState {
+            lastRequestAccessKey = lanAccessKey
+            return request(baseUrl, request)
         }
 
         override suspend fun status(baseUrl: String, sessionId: String, transferSecret: String): RemoteSyncSessionState =

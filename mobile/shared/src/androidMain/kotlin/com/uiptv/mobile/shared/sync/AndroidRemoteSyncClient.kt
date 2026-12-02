@@ -10,27 +10,57 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.IOException
 import java.io.File
+import java.net.InetSocketAddress
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.net.URL
+import java.util.Base64
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
 
 class AndroidRemoteSyncClient : RemoteSyncClient {
-    override suspend fun health(baseUrl: String): Boolean {
+    private val trustedCertificateFingerprints = ConcurrentHashMap<String, String>()
+
+    fun setTrustedCertificateFingerprint(baseUrl: String, fingerprint: String?) {
+        val endpoint = certificateEndpointKey(validateRemoteSyncBaseUrl(baseUrl))
+        normalizeFingerprint(fingerprint.orEmpty()).takeIf { it.isNotEmpty() }?.let {
+            trustedCertificateFingerprints[endpoint] = it
+        } ?: trustedCertificateFingerprints.remove(endpoint)
+    }
+
+    override suspend fun health(baseUrl: String): Boolean = health(baseUrl, "")
+
+    override suspend fun health(baseUrl: String, lanAccessKey: String): Boolean {
         val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
-        val json = withContext(Dispatchers.IO) { executeJson("$safeBaseUrl/remote-sync/health", "GET") }
+        val json = withContext(Dispatchers.IO) {
+            executeJson("$safeBaseUrl/remote-sync/health", "GET", lanAccessKey = lanAccessKey)
+        }
         if (!json.optString("status").equals("ok", ignoreCase = true)) {
             throw IOException("Remote sync server did not respond with OK status.")
         }
         return true
     }
 
-    override suspend fun request(baseUrl: String, request: RemoteSyncRequest): RemoteSyncSessionState {
+    override suspend fun request(baseUrl: String, request: RemoteSyncRequest): RemoteSyncSessionState =
+        request(baseUrl, request, "")
+
+    override suspend fun request(
+        baseUrl: String,
+        request: RemoteSyncRequest,
+        lanAccessKey: String
+    ): RemoteSyncSessionState {
         val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
         val body = JSONObject()
             .put("direction", request.direction.name)
@@ -43,7 +73,7 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             .put("encryptedTransfer", request.options.encryptedTransfer)
             .toString()
         return withContext(Dispatchers.IO) {
-            executeJson("$safeBaseUrl/remote-sync/request", "POST", body).toSessionState()
+            executeJson("$safeBaseUrl/remote-sync/request", "POST", body, lanAccessKey = lanAccessKey).toSessionState()
         }
     }
 
@@ -73,13 +103,18 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             .put("message", message)
             .toString()
         withContext(Dispatchers.IO) {
-            executeJson("$safeBaseUrl/remote-sync/complete", "POST", body, transferSecret)
+            executeJson("$safeBaseUrl/remote-sync/complete", "POST", body, sessionSecret = transferSecret)
         }
     }
 
     suspend fun openKeepAlive(baseUrl: String, sessionId: String, transferSecret: String): AutoCloseable = withContext(Dispatchers.IO) {
         val safeBaseUrl = validateRemoteSyncBaseUrl(baseUrl)
-        val client = OkHttpClient.Builder().build()
+        val builder = OkHttpClient.Builder()
+        trustedFingerprint(safeBaseUrl)?.let { fingerprint ->
+            val trustManager = pinnedTrustManager(fingerprint)
+            builder.sslSocketFactory(pinnedSslContext(trustManager).socketFactory, trustManager)
+        }
+        val client = builder.build()
         val websocketBase = when {
             safeBaseUrl.startsWith("https://", ignoreCase = true) -> "wss://${safeBaseUrl.substringAfter("://")}"
             else -> "ws://${safeBaseUrl.substringAfter("://")}"
@@ -114,20 +149,40 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
         }
     }
 
-    private fun executeJson(url: String, method: String, body: String? = null, sessionSecret: String? = null): JSONObject {
-        val response = executeBytes(url, method, body, sessionSecret).toString(Charsets.UTF_8)
+    private fun executeJson(
+        url: String,
+        method: String,
+        body: String? = null,
+        sessionSecret: String? = null,
+        lanAccessKey: String? = null
+    ): JSONObject {
+        val response = executeBytes(url, method, body, sessionSecret, lanAccessKey).toString(Charsets.UTF_8)
         return if (response.isBlank()) JSONObject() else JSONObject(response)
     }
 
-    private fun executeBytes(url: String, method: String, body: String? = null, sessionSecret: String? = null): ByteArray {
+    private fun executeBytes(
+        url: String,
+        method: String,
+        body: String? = null,
+        sessionSecret: String? = null,
+        lanAccessKey: String? = null
+    ): ByteArray {
         var connection: HttpURLConnection? = null
         try {
+            if (!lanAccessKey.isNullOrBlank() && !URL(url).protocol.equals("https", ignoreCase = true)) {
+                throw IOException("LAN access keys are sent only over HTTPS. Enable secure connection for desktop sync.")
+            }
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = method
                 connectTimeout = 10_000
                 readTimeout = 120_000
                 if (sessionSecret != null) setRequestProperty(REMOTE_SYNC_SESSION_SECRET_HEADER, sessionSecret)
+                if (this is HttpsURLConnection) configurePinnedCertificate(this, url)
+                lanAccessKey?.trim()?.takeIf { it.isNotEmpty() }?.let { key ->
+                    val credentials = Base64.getEncoder().encodeToString("uiptv:$key".toByteArray(Charsets.UTF_8))
+                    setRequestProperty("Authorization", "Basic $credentials")
+                }
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -139,6 +194,9 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
             val stream = if (status >= 300) connection.errorStream else connection.inputStream
             val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
             if (status >= 300) {
+                if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                    throw IOException("The desktop server requires a valid LAN access key. Enter it in Desktop sync settings.")
+                }
                 val message = bytes.toString(Charsets.UTF_8).ifBlank { "Remote sync request failed with status $status." }
                 throw IOException(message)
             }
@@ -148,7 +206,7 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
         } catch (ex: ConnectException) {
             throw IOException("Cannot connect to desktop sync server at ${url.endpointLabel()}. Check that the listener is running and the emulator port mapping is active.", ex)
         } catch (ex: SSLException) {
-            throw IOException("Could not establish HTTPS with desktop sync server at ${url.endpointLabel()}. Check that the desktop HTTPS listener is enabled and the HTTPS port is selected.", ex)
+            throw sslFailure(url, ex)
         } catch (ex: SocketTimeoutException) {
             throw IOException("Timed out connecting to desktop sync server at ${url.endpointLabel()}. Check the host, port, and desktop firewall.", ex)
         } finally {
@@ -165,6 +223,7 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
                 connectTimeout = 10_000
                 readTimeout = 120_000
                 setRequestProperty(REMOTE_SYNC_SESSION_SECRET_HEADER, sessionSecret)
+                if (this is HttpsURLConnection) configurePinnedCertificate(this, url)
             }
 
             val status = connection.responseCode
@@ -186,12 +245,94 @@ class AndroidRemoteSyncClient : RemoteSyncClient {
         } catch (ex: ConnectException) {
             throw IOException("Cannot connect to desktop sync server at ${url.endpointLabel()}. Check that the listener is running and the emulator port mapping is active.", ex)
         } catch (ex: SSLException) {
-            throw IOException("Could not establish HTTPS with desktop sync server at ${url.endpointLabel()}. Check that the desktop HTTPS listener is enabled and the HTTPS port is selected.", ex)
+            throw sslFailure(url, ex)
         } catch (ex: SocketTimeoutException) {
             throw IOException("Timed out connecting to desktop sync server at ${url.endpointLabel()}. Check the host, port, and desktop firewall.", ex)
         } finally {
             connection?.disconnect()
         }
+    }
+
+    private fun configurePinnedCertificate(connection: HttpsURLConnection, url: String) {
+        val fingerprint = trustedFingerprint(url) ?: return
+        val trustManager = pinnedTrustManager(fingerprint)
+        connection.sslSocketFactory = pinnedSslContext(trustManager).socketFactory
+    }
+
+    private fun trustedFingerprint(url: String): String? =
+        trustedCertificateFingerprints[certificateEndpointKey(url)]
+
+    private fun sslFailure(url: String, cause: SSLException): Exception {
+        val currentFingerprint = trustedFingerprint(url)
+        val offeredFingerprint = runCatching { captureCertificateFingerprint(url) }.getOrNull()
+        if (offeredFingerprint != null && normalizeFingerprint(offeredFingerprint) != currentFingerprint) {
+            return RemoteSyncCertificateTrustRequiredException(
+                baseUrl = url.substringBefore("/remote-sync/"),
+                fingerprint = offeredFingerprint,
+                certificateChanged = currentFingerprint != null
+            )
+        }
+        return IOException(
+            "Could not establish HTTPS with desktop sync server at ${url.endpointLabel()}. Check the desktop HTTPS listener, selected port, and certificate.",
+            cause
+        )
+    }
+
+    private fun captureCertificateFingerprint(url: String): String {
+        val endpoint = URL(url)
+        require(endpoint.protocol.equals("https", ignoreCase = true))
+        val trustManager = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val socket = pinnedSslContext(trustManager).socketFactory.createSocket() as SSLSocket
+        socket.use {
+            val port = endpoint.port.takeIf { it > 0 } ?: 443
+            val host = endpoint.host.removePrefix("[").removeSuffix("]")
+            it.connect(InetSocketAddress(host, port), 10_000)
+            it.soTimeout = 10_000
+            it.startHandshake()
+            val session = it.session
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(endpoint.host, session)) {
+                throw CertificateException("The certificate does not match the desktop host.")
+            }
+            val certificate = session.peerCertificates.firstOrNull() as? X509Certificate
+                ?: throw CertificateException("The desktop did not present an X.509 certificate.")
+            certificate.checkValidity()
+            return certificateFingerprint(certificate)
+        }
+    }
+
+    private fun pinnedTrustManager(fingerprint: String): X509TrustManager = object : X509TrustManager {
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            val certificate = chain?.firstOrNull()
+                ?: throw CertificateException("The desktop did not present an X.509 certificate.")
+            certificate.checkValidity()
+            if (normalizeFingerprint(certificateFingerprint(certificate)) != fingerprint) {
+                throw CertificateException("The desktop HTTPS certificate fingerprint changed.")
+            }
+        }
+
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+    }
+
+    private fun pinnedSslContext(trustManager: X509TrustManager): SSLContext =
+        SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustManager), null) }
+
+    private fun certificateFingerprint(certificate: X509Certificate): String =
+        MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+            .joinToString(":") { byte -> "%02X".format(byte.toInt() and 0xff) }
+
+    private fun normalizeFingerprint(value: String): String =
+        value.filter(Char::isLetterOrDigit).uppercase()
+
+    private fun certificateEndpointKey(value: String): String {
+        val endpoint = URL(value)
+        val port = endpoint.port.takeIf { it > 0 } ?: endpoint.defaultPort
+        return "${endpoint.protocol.lowercase()}://${endpoint.host.lowercase()}:$port"
     }
 
     private fun JSONObject.toSessionState(): RemoteSyncSessionState =
