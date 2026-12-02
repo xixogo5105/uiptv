@@ -495,7 +495,7 @@
 }
 
 .progress-bar-segment.success {
-    -fx-background-color: linear-gradient(to right, #4ade80, #22c55e);
+    -fx-background-color: -uiptv-accent;
 }
 
 .progress-bar-segment.processing {
@@ -4950,7 +4950,7 @@
 }
 
 .reload-status-done {
-    -fx-text-fill: #6fd07a;
+    -fx-text-fill: -uiptv-accent;
 }
 
 .reload-status-yellow,
