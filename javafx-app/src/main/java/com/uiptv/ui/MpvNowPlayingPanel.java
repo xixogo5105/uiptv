@@ -15,9 +15,6 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
-import javafx.scene.effect.ColorAdjust;
-import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.shape.SVGPath;
@@ -42,6 +39,8 @@ final class MpvNowPlayingPanel {
     private static final String FORWARD_ICON = "M1 3l7 5-7 5z M8 3l7 5-7 5z";
     private static final String PLAY_ICON = "M4 1l11 7-11 7z";
     private static final String PAUSE_ICON = "M3 1h4v14H3z M9 1h4v14H9z";
+    private static final String REPEAT_ICON =
+            "M7 7h10v3l4-4-4-4v3H7a5 5 0 0 0-5 5v1h2v-1a3 3 0 0 1 3-3zm10 10H7v-3l-4 4 4 4v-3h10a5 5 0 0 0 5-5v-1h-2v1a3 3 0 0 1-3 3z";
     private static final String REFRESH_ICON =
             "M8 3a5 5 0 1 0 4.8 6.5h1.8A6.7 6.7 0 1 1 12.5 3V1L16 5l-3.5 4V5A5 5 0 0 0 8 3Z";
     private static final String GUIDE_ICON =
@@ -257,7 +256,6 @@ final class MpvNowPlayingPanel {
         strip.rewind.setDisable(!transportReady);
         strip.fastForward.setDisable(!transportReady);
         strip.repeat.setSelected(selection.repeating);
-        configureRepeatIcon(strip.repeat, selection.repeating);
         strip.repeat.setDisable(!transportReady);
         strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING);
         visible(strip.guide, live);
@@ -336,26 +334,6 @@ final class MpvNowPlayingPanel {
     }
 
     private static ToggleButton repeatButton() {
-        ToggleButton button = iconButton(new ToggleButton(), REWIND_ICON, I18n.tr("mpvRepeat"), 26);
-        button.setGraphic(repeatIcon("repeat-off.png"));
-        return button;
-    }
-
-    private static ImageView repeatIcon(String fileName) {
-        var resource = MpvNowPlayingPanel.class.getResource("/icons/videoPlayer/" + fileName);
-        ImageView icon = resource == null ? new ImageView() : new ImageView(new Image(resource.toExternalForm()));
-        icon.setFitWidth(16);
-        icon.setFitHeight(16);
-        icon.setPreserveRatio(true);
-        icon.setSmooth(true);
-        ColorAdjust color = new ColorAdjust();
-        color.setBrightness(1.0);
-        color.setSaturation(-1.0);
-        icon.setEffect(color);
-        return icon;
-    }
-
-    private static void configureRepeatIcon(ToggleButton button, boolean repeating) {
-        button.setGraphic(repeatIcon(repeating ? "repeat-on.png" : "repeat-off.png"));
+        return iconButton(new ToggleButton(), REPEAT_ICON, I18n.tr("mpvRepeat"), 26);
     }
 }

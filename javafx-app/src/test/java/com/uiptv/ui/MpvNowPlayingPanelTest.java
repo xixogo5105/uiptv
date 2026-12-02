@@ -5,12 +5,14 @@ import com.uiptv.application.PlayerEpgApplicationService;
 import com.uiptv.player.ExternalMpvPlayer;
 import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.util.I18n;
+import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.SVGPath;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -97,6 +99,38 @@ class MpvNowPlayingPanelTest {
     }
 
     @Test
+    void controlsUseAccentStylesWithoutDefaultButtonInsets() throws Exception {
+        runOnFxThread(() -> {
+            var panel = new MpvNowPlayingPanel();
+            var strip = (HBox) panel.createControls();
+            VBox root = new VBox(strip);
+            root.setStyle("-uiptv-accent: #34c759; -uiptv-selected-card-bg: #e7f9ed;"
+                    + " -uiptv-selected-card-border: #b7e8c5; -uiptv-selected-card-fg: #14532d;"
+                    + " -uiptv-header-action-hover-bg: #e7f9ed; -uiptv-header-action-hover-border: #b7e8c5;");
+            Scene scene = new Scene(root);
+            scene.getStylesheets().add(MpvNowPlayingPanelTest.class.getResource("/application.css").toExternalForm());
+            root.applyCss();
+            root.layout();
+            panel.begin(null, null, true, null);
+
+            ButtonBase pauseButton = button(strip, I18n.tr("mpvPause"));
+            ToggleButton repeatButton = (ToggleButton) button(strip, I18n.tr("mpvRepeat"));
+            assertEquals(Color.web("#e7f9ed"), pauseButton.getBackground().getFills().getFirst().getFill());
+            assertEquals(Color.web("#14532d"), ((SVGPath) pauseButton.getGraphic()).getFill());
+            assertEquals(Color.web("#34c759"), ((SVGPath) repeatButton.getGraphic()).getFill());
+            for (ButtonBase button : strip.getChildren().stream().map(ButtonBase.class::cast).toList()) {
+                assertEquals(Insets.EMPTY, button.getBackground().getFills().getFirst().getInsets());
+            }
+
+            repeatButton.setSelected(true);
+            root.applyCss();
+            assertEquals(Color.web("#14532d"), ((SVGPath) repeatButton.getGraphic()).getFill());
+            panel.shutdown();
+            return null;
+        });
+    }
+
+    @Test
     void onDemandControlsKeepItemNavigationSeparateFromSeekingAndToggleRepeatIcon() throws Exception {
         record Setup(MpvNowPlayingPanel panel, HBox strip, AtomicInteger previous, AtomicInteger next,
                      ExternalMpvPlayer.Controls controls) {}
@@ -134,12 +168,13 @@ class MpvNowPlayingPanelTest {
 
             repeatButton.fire();
             assertTrue(repeatButton.isSelected());
-            assertTrue(((ImageView) repeatButton.getGraphic()).getImage().getUrl().endsWith("repeat-on.png"));
+            assertTrue(repeatButton.getGraphic() instanceof SVGPath);
+            assertTrue(repeatButton.getGraphic().getStyleClass().contains("mpv-mini-icon"));
             verify(setup.controls()).setRepeating(true);
             verify(setup.controls(), never()).refresh();
             repeatButton.fire();
             assertFalse(repeatButton.isSelected());
-            assertTrue(((ImageView) repeatButton.getGraphic()).getImage().getUrl().endsWith("repeat-off.png"));
+            assertTrue(repeatButton.getGraphic() instanceof SVGPath);
             verify(setup.controls()).setRepeating(false);
             verify(setup.controls(), never()).refresh();
             setup.panel().shutdown();

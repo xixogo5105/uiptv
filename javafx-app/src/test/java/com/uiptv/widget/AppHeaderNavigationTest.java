@@ -106,6 +106,26 @@ class AppHeaderNavigationTest {
     }
 
     @Test
+    void countBadgesUseTheAccentColorAndReadableText() throws Exception {
+        AppHeaderNavigation navigation = runOnFxThread(() -> new AppHeaderNavigation(new Label("UIPTV")));
+        runOnFxThread(() -> {
+            navigation.updateBadgeCounts(12, 34);
+            StackPane root = new StackPane(navigation);
+            root.setStyle("-uiptv-accent: #34c759;");
+            Scene cssScene = new Scene(root, 700, 72);
+            cssScene.getStylesheets().add(AppHeaderNavigationTest.class.getResource("/application.css").toExternalForm());
+            root.applyCss();
+            root.layout();
+            return null;
+        });
+
+        Label badge = runOnFxThread(navigation::getBookmarksBadge);
+        assertEquals(Color.web("#34c759"), runOnFxThread(() ->
+                badge.getBackground().getFills().getFirst().getFill()));
+        assertEquals(Color.web("#111318"), runOnFxThread(badge::getTextFill));
+    }
+
+    @Test
     void navigationClickUpdatesControllerTargetEvenWhenActionDoesNotChangeTab() throws Exception {
         AtomicReference<AppNavigationController.Target> selectedTarget = new AtomicReference<>();
         EnumMap<AppNavigationController.Target, Runnable> actionsMap = new EnumMap<>(AppNavigationController.Target.class);
