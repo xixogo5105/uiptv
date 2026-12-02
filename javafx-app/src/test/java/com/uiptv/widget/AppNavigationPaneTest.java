@@ -63,6 +63,17 @@ class AppNavigationPaneTest {
     }
 
     @Test
+    void favoriteNavigationIconUsesTheSameStyleAsOtherNavigationIcons() throws Exception {
+        AppNavigationPane pane = runOnFxThread(AppNavigationPane::new);
+        Tab favoriteTab = runOnFxThread(() -> pane.createTab("Favorites", AppNavigationPane.ICON_FAVORITE, new Label()));
+        Tab accountTab = runOnFxThread(() -> pane.createTab("Accounts", AppNavigationPane.ICON_ACCOUNT, new Label()));
+        SVGPath favoriteIcon = runOnFxThread(() -> findDescendant(favoriteTab.getGraphic(), SVGPath.class));
+        SVGPath accountIcon = runOnFxThread(() -> findDescendant(accountTab.getGraphic(), SVGPath.class));
+
+        assertEquals(runOnFxThread(accountIcon::getStyleClass), runOnFxThread(favoriteIcon::getStyleClass));
+    }
+
+    @Test
     void wrapContentHandlesNonRegionNodesAndTooltipDurationsAreStable() throws Exception {
         SVGPath content = runOnFxThread(SVGPath::new);
 

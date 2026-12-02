@@ -65,9 +65,6 @@ public class AppNavigationPane extends TabPane {
         SVGPath icon = new SVGPath();
         icon.setContent(iconPath);
         icon.getStyleClass().add("uiptv-nav-icon");
-        if (ICON_FAVORITE.equals(iconPath)) {
-            icon.getStyleClass().add("uiptv-favorite-nav-icon");
-        }
         icon.setCursor(Cursor.HAND);
 
         StackPane item = new StackPane(icon);

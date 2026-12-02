@@ -1131,12 +1131,6 @@
     -fx-fill: -uiptv-action-fg;
 }
 
-.uiptv-app-tabs .uiptv-nav-icon.uiptv-favorite-nav-icon,
-.uiptv-app-tabs .tab:hover .uiptv-nav-icon.uiptv-favorite-nav-icon,
-.uiptv-app-tabs .tab:selected .uiptv-nav-icon.uiptv-favorite-nav-icon {
-    -fx-fill: #e03131;
-}
-
 .bookmarks-page-root,
 .bookmarks-page,
 .account-page-root,
@@ -1547,8 +1541,22 @@
 }
 
 .app-header-brand {
-    -fx-spacing: 0;
+    -fx-spacing: 8;
     -fx-alignment: center-left;
+}
+
+.app-header-brand-mark {
+    -fx-min-width: 30;
+    -fx-pref-width: 30;
+    -fx-max-width: 30;
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 6;
+    -fx-border-color: rgba(0, 0, 0, 0.10);
+    -fx-border-radius: 6;
+    -fx-alignment: center;
 }
 
 .app-header-brand-title {
@@ -1623,6 +1631,10 @@
 
 .app-header-nav-icon {
     -fx-fill: -uiptv-text-secondary;
+}
+
+.app-header-nav-favorite-icon {
+    -fx-fill: -uiptv-text-primary;
 }
 
 .app-header-nav-button:hover .app-header-nav-icon {

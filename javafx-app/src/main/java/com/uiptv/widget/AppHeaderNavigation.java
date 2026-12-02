@@ -14,6 +14,8 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -32,6 +34,7 @@ public class AppHeaderNavigation extends HBox {
     private static final double NAV_ICON_CONTAINER_SIZE = 20;
 
     private final HBox brand = new HBox(10);
+    private final StackPane brandMark = createBrandMark();
     private final HBox tabs = new HBox(4);
     private final List<NavigationItem> navigationItems;
     private final Label bookmarksBadge = createBadgeLabel();
@@ -43,6 +46,7 @@ public class AppHeaderNavigation extends HBox {
     private final ChangeListener<AppNavigationController.Target> navigationTargetListener =
             (_, _, _) -> Platform.runLater(this::updateNavigationButtons);
     private Node trailingAction;
+    private Node brandTitle;
     private boolean navigationListenerRegistered;
     private boolean compact;
     private boolean selectionEnabled = true;
@@ -300,6 +304,7 @@ public class AppHeaderNavigation extends HBox {
         brand.setMinWidth(0);
 
         Node title = titleNode == null ? new Label("UIPTV") : titleNode;
+        brandTitle = title;
         if (title instanceof Label label) {
             label.getStyleClass().add("app-header-brand-title");
             label.setMinWidth(0);
@@ -308,8 +313,23 @@ public class AppHeaderNavigation extends HBox {
         }
 
         HBox.setHgrow(title, Priority.SOMETIMES);
-        brand.getChildren().setAll(title);
+        brand.getChildren().setAll(brandMark, title);
         refreshBrandVisibility();
+    }
+
+    private static StackPane createBrandMark() {
+        Image image = new Image(AppHeaderNavigation.class.getResource("/icon.png").toExternalForm());
+        ImageView logo = new ImageView(image);
+        logo.setFitHeight(26);
+        logo.setPreserveRatio(true);
+        logo.setSmooth(true);
+        logo.setAccessibleText("UIPTV");
+
+        StackPane mark = new StackPane(logo);
+        mark.getStyleClass().add("app-header-brand-mark");
+        mark.setAccessibleText("UIPTV");
+        mark.setFocusTraversable(false);
+        return mark;
     }
 
     private NavigationItem createNavigationItem(
@@ -335,6 +355,9 @@ public class AppHeaderNavigation extends HBox {
         icon.setContent(iconPath);
         icon.setFillRule(FillRule.EVEN_ODD);
         icon.getStyleClass().add("app-header-nav-icon");
+        if (AppNavigationPane.ICON_FAVORITE.equals(iconPath)) {
+            icon.getStyleClass().add("app-header-nav-favorite-icon");
+        }
         UiRenderQuality.optimizeTextNode(icon);
 
         if (badgeLabel == null) {
@@ -366,23 +389,21 @@ public class AppHeaderNavigation extends HBox {
     }
 
     private void refreshBrandVisibility() {
-        boolean visible = titleVisible && hasVisibleTitle();
-        brand.setVisible(visible);
-        brand.setManaged(visible);
+        boolean titleShown = titleVisible && hasVisibleTitle();
+        brand.setVisible(true);
+        brand.setManaged(true);
+        if (brandTitle != null) {
+            brandTitle.setVisible(titleShown);
+            brandTitle.setManaged(titleShown);
+        }
     }
 
     private boolean hasVisibleTitle() {
-        for (Node node : brand.getChildren()) {
-            if (node instanceof Label label) {
-                String text = label.getText();
-                if (text != null && !text.isBlank()) {
-                    return true;
-                }
-            } else if (node != null) {
-                return true;
-            }
+        if (brandTitle instanceof Label label) {
+            String text = label.getText();
+            return text != null && !text.isBlank();
         }
-        return false;
+        return brandTitle != null;
     }
 
     private void registerNavigationListener() {

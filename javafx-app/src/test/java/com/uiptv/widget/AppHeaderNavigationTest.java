@@ -6,6 +6,8 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.image.ImageView;
+import javafx.scene.shape.SVGPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,7 +51,12 @@ class AppHeaderNavigationTest {
         assertEquals(I18n.tr("autoAccount"), runOnFxThread(() -> navigationButtons(navigation).get(1).getAccessibleText()));
         assertEquals(I18n.tr("autoWatchingNow"), runOnFxThread(() -> navigationButtons(navigation).get(2).getAccessibleText()));
         assertTrue(runOnFxThread(() -> navigationButtons(navigation).stream().allMatch(button -> button.getTooltip() == null)));
-        assertFalse(runOnFxThread(() -> hasStyleClass(navigation, "app-header-brand-mark")));
+        assertTrue(runOnFxThread(() -> hasStyleClass(navigation, "app-header-brand-mark")));
+        assertTrue(runOnFxThread(() -> findDescendants(navigation, ImageView.class).stream()
+                .anyMatch(image -> image.getImage() != null && image.getAccessibleText().equals("UIPTV"))));
+        SVGPath favoriteIcon = runOnFxThread(() -> findDescendants(
+                navigationButtons(navigation).getFirst().getGraphic(), SVGPath.class).getFirst());
+        assertTrue(runOnFxThread(() -> favoriteIcon.getStyleClass().contains("app-header-nav-favorite-icon")));
 
         runOnFxThread(() -> {
             navigationButtons(navigation).get(1).fire();
@@ -58,6 +65,24 @@ class AppHeaderNavigationTest {
 
         assertEquals(AppNavigationController.Target.ACCOUNTS, selectedTarget.get());
         assertEquals(AppNavigationController.Target.ACCOUNTS, AppNavigationController.currentTarget());
+    }
+
+    @Test
+    void brandLogoStaysVisibleWhenPageTitleIsHidden() throws Exception {
+        Label title = runOnFxThread(() -> new Label("Channels"));
+        AppHeaderNavigation navigation = runOnFxThread(() -> new AppHeaderNavigation(title));
+
+        runOnFxThread(() -> {
+            navigation.setTitleVisible(false);
+            return null;
+        });
+
+        Node mark = runOnFxThread(() -> findNodeWithStyleClass(navigation, "app-header-brand-mark"));
+        assertTrue(mark != null);
+        assertTrue(runOnFxThread(mark::isVisible));
+        assertTrue(runOnFxThread(mark::isManaged));
+        assertFalse(runOnFxThread(title::isVisible));
+        assertFalse(runOnFxThread(title::isManaged));
     }
 
     @Test
@@ -254,6 +279,21 @@ class AppHeaderNavigationTest {
             }
         }
         return false;
+    }
+
+    private static Node findNodeWithStyleClass(Node root, String styleClass) {
+        if (root.getStyleClass().contains(styleClass)) {
+            return root;
+        }
+        if (root instanceof javafx.scene.Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                Node match = findNodeWithStyleClass(child, styleClass);
+                if (match != null) {
+                    return match;
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean hasActiveNavigationButton(AppHeaderNavigation navigation) {
