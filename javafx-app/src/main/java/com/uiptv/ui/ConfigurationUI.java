@@ -505,7 +505,25 @@ public class ConfigurationUI extends VBox {
         HBox body = new HBox(sidebar, settingsScroll);
         body.setMinHeight(0);
         VBox.setVgrow(body, Priority.ALWAYS);
-        contentContainer.getChildren().setAll(body);
+        Button restoreButton = new Button(I18n.tr("autoRestore"));
+        Button saveButton = new Button(I18n.tr(I18N_COMMON_SAVE));
+        Button closeButton = new Button(I18n.tr(I18N_COMMON_CLOSE));
+        restoreButton.getStyleClass().add("settings-footer-button");
+        saveButton.getStyleClass().add("settings-footer-button");
+        closeButton.getStyleClass().add("settings-footer-button");
+        restoreButton.setOnAction(event -> refreshFromCurrentConfiguration());
+        saveButton.setOnAction(event -> saveCurrentSettings(true));
+        closeButton.setOnAction(event -> {
+            if (getScene() != null) {
+                getScene().getWindow().hide();
+            }
+        });
+        Region footerSpacer = new Region();
+        HBox.setHgrow(footerSpacer, Priority.ALWAYS);
+        HBox footerActions = new HBox(8, saveButton, closeButton);
+        HBox footer = new HBox(8, restoreButton, footerSpacer, footerActions);
+        footer.getStyleClass().add("settings-popup-footer");
+        contentContainer.getChildren().setAll(body, footer);
         VBox.setVgrow(contentContainer, Priority.ALWAYS);
         getChildren().setAll(contentContainer);
     }
@@ -542,10 +560,6 @@ public class ConfigurationUI extends VBox {
                     VBox shortcuts = new VBox();
                     shortcuts.getStyleClass().add("settings-popup-nav-shortcuts");
                     VBox.setMargin(shortcuts, new Insets(0, 0, 3, 12));
-                    if (query.isEmpty()) {
-                        shortcuts.visibleProperty().bind(button.selectedProperty());
-                        shortcuts.managedProperty().bind(shortcuts.visibleProperty());
-                    }
                     for (SettingsShortcut shortcut : settingsShortcuts.getOrDefault(section.id(), List.of())) {
                         ToggleButton link = new ToggleButton(shortcut.title());
                         link.setToggleGroup(settingsShortcutSelection);
@@ -674,57 +688,13 @@ public class ConfigurationUI extends VBox {
             titleRow.getChildren().add(section.helpLink());
         }
 
-        Button saveButton = new Button(I18n.tr(I18N_COMMON_SAVE));
-        Button resetButton = new Button(I18n.tr("autoRestore"));
-        HBox actions = new HBox(8);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        actions.getChildren().addAll(spacer, resetButton, saveButton);
-        saveButton.getStyleClass().add("uiptv-primary");
-        resetButton.getStyleClass().add(STYLE_CLASS_NO_DIM_DISABLED);
-        saveButton.setOnAction(e -> {
-            saveButton.setDisable(true);
-            boolean saved = saveCurrentSettings(true);
-            if (saved) {
-                saveButton.setText("\u2713"); // check mark
-                saveButton.getStyleClass().add(STYLE_CLASS_CONFIGURATION_STATUS_ICON_ON);
-                PauseTransition pt = new PauseTransition(Duration.seconds(1));
-                pt.setOnFinished(evt -> {
-                    saveButton.setText(I18n.tr(I18N_COMMON_SAVE));
-                    saveButton.getStyleClass().remove(STYLE_CLASS_CONFIGURATION_STATUS_ICON_ON);
-                    saveButton.setDisable(false);
-                });
-                playSettingsFeedback(pt);
-            } else {
-                // save failed or suppressed - re-enable button so user can try again
-                saveButton.setDisable(false);
-            }
-        });
-        resetButton.setOnAction(e -> {
-            // Provide non-green transient feedback for reset: show "Restored" and disable briefly
-            resetButton.setDisable(true);
-            refreshFromCurrentConfiguration();
-            String priorText = resetButton.getText();
-            resetButton.setText(I18n.tr("autoRestore"));
-            resetButton.getStyleClass().add(STYLE_CLASS_CONFIGURATION_STATUS_ICON_OFF);
-            PauseTransition ptReset = new PauseTransition(Duration.seconds(3));
-            ptReset.setOnFinished(evt -> {
-                resetButton.setText(priorText);
-                resetButton.getStyleClass().remove(STYLE_CLASS_CONFIGURATION_STATUS_ICON_OFF);
-                resetButton.setDisable(false);
-            });
-            playSettingsFeedback(ptReset);
-        });
         Node sectionContent = section.content();
         if (sectionContent instanceof Region contentRegion) {
             contentRegion.setMaxHeight(Double.MAX_VALUE);
             VBox.setVgrow(contentRegion, Priority.ALWAYS);
         }
-        actions.getStyleClass().add("settings-section-card-actions");
-        actions.setAlignment(Pos.CENTER_RIGHT);
-        actions.setMaxWidth(Double.MAX_VALUE);
         card.setFillWidth(true);
-        card.getChildren().setAll(titleRow, sectionContent, actions);
+        card.getChildren().setAll(titleRow, sectionContent);
         return card;
     }
 

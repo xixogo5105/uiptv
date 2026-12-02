@@ -2492,6 +2492,29 @@
     -fx-padding: 16 22 28 22;
 }
 
+.settings-popup-footer {
+    -fx-padding: 10 16;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-width: 1 0 0 0;
+    -fx-alignment: center-left;
+}
+
+.settings-footer-button {
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-padding: 7 16;
+    -fx-font-weight: bold;
+}
+
+.settings-footer-button:hover,
+.settings-footer-button:focused {
+    -fx-background-color: -uiptv-nav-selected-bg;
+}
+
 .settings-popup-nav-item,
 .settings-popup-nav-item:hover,
 .settings-popup-nav-item:focused,

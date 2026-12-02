@@ -66,7 +66,7 @@ class ConfigurationUILayoutTest extends DbBackedUiTest {
             assertTrue(navigation.stream().anyMatch(node -> "settings-nav-server".equals(node.getId())));
             List<Node> shortcutGroups = new ArrayList<>();
             collectByStyle(sidebar, "settings-popup-nav-shortcuts", shortcutGroups);
-            assertEquals(1, shortcutGroups.stream().filter(Node::isVisible).count());
+            assertEquals(shortcutGroups.size(), shortcutGroups.stream().filter(Node::isVisible).count());
             var search = (javafx.scene.control.TextField) sidebar.lookup(".text-field");
             search.setText(I18n.tr("configWebServer"));
             List<Node> visibleCards = new ArrayList<>();
