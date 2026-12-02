@@ -1639,6 +1639,15 @@
     -fx-fill: -uiptv-selected-card-fg;
 }
 
+.app-header-nav-button .app-header-nav-favorite-icon,
+.app-header-nav-button:hover .app-header-nav-favorite-icon,
+.app-header-nav-button:focused .app-header-nav-favorite-icon,
+.app-header-nav-button-active .app-header-nav-favorite-icon,
+.app-header-nav-button-active:hover .app-header-nav-favorite-icon,
+.app-header-nav-button.app-header-nav-button-active:focused .app-header-nav-favorite-icon {
+    -fx-fill: -uiptv-text-primary;
+}
+
 .mpv-mini-player {
     -fx-padding: 2 6;
     -fx-background-color: -uiptv-surface-muted;

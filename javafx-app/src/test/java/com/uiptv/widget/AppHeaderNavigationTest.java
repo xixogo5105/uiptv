@@ -7,6 +7,8 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.image.ImageView;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
 import javafx.scene.shape.SVGPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -83,6 +85,24 @@ class AppHeaderNavigationTest {
         assertTrue(runOnFxThread(mark::isManaged));
         assertFalse(runOnFxThread(title::isVisible));
         assertFalse(runOnFxThread(title::isManaged));
+    }
+
+    @Test
+    void favoriteIconStaysBlackWhenNavigationButtonIsSelected() throws Exception {
+        AppHeaderNavigation navigation = runOnFxThread(() -> new AppHeaderNavigation(new Label("UIPTV")));
+        Button favoriteButton = runOnFxThread(() -> navigationButtons(navigation).getFirst());
+        SVGPath favoriteIcon = runOnFxThread(() -> findDescendants(favoriteButton.getGraphic(), SVGPath.class).getFirst());
+        Scene scene = runOnFxThread(() -> {
+            favoriteButton.getStyleClass().add("app-header-nav-button-active");
+            StackPane root = new StackPane(navigation);
+            Scene cssScene = new Scene(root, 700, 72);
+            cssScene.getStylesheets().add(AppHeaderNavigationTest.class.getResource("/application.css").toExternalForm());
+            root.applyCss();
+            root.layout();
+            return cssScene;
+        });
+
+        assertEquals(Color.web("#111318"), runOnFxThread(favoriteIcon::getFill));
     }
 
     @Test
