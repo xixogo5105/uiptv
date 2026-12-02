@@ -1244,6 +1244,8 @@
 }
 
 .manage-account-dock-save {
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
     -fx-min-height: 30;
     -fx-pref-height: 30;
     -fx-padding: 5 10 5 10;
@@ -4451,6 +4453,8 @@
 .manage-account-info-profile-button,
 .account-info-popup-copy-button,
 .account-info-popup-close-button {
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
     -fx-background-color: -uiptv-action-bg;
     -fx-border-color: -uiptv-action-bg;
     -fx-border-width: 1;

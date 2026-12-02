@@ -1198,8 +1198,10 @@
 
 .manage-account-dock-save {
     -fx-background-color: -uiptv-glass-surface;
+    -fx-background-insets: 0;
     -fx-text-fill: -uiptv-text-primary;
     -fx-border-color: -uiptv-glass-border;
+    -fx-border-insets: 0;
     -fx-border-width: 1;
     -fx-background-radius: 8;
     -fx-border-radius: 8;
@@ -1213,6 +1215,8 @@
 .manage-account-dock-save:hover,
 .manage-account-dock-save:focused {
     -fx-background-color: -uiptv-nav-selected-bg;
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
 }
 
 .account-list-panel {
@@ -4440,7 +4444,9 @@
 .account-info-popup-copy-button,
 .account-info-popup-close-button {
     -fx-background-color: -uiptv-glass-surface;
+    -fx-background-insets: 0;
     -fx-border-color: -uiptv-glass-border;
+    -fx-border-insets: 0;
     -fx-border-width: 1;
     -fx-background-radius: 8;
     -fx-border-radius: 8;
@@ -4458,6 +4464,8 @@
 .account-info-popup-close-button:focused {
     -fx-background-color: -uiptv-nav-selected-bg;
     -fx-border-color: -uiptv-glass-border;
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
 }
 
 .account-info-popup-root {
