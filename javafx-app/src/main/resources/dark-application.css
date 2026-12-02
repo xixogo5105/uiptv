@@ -45,6 +45,29 @@
     -uiptv-glass-border: rgba(255,255,255,0.15);
 }
 
+.theme-accent-swatch {
+    -fx-background-color: transparent;
+    -fx-background-radius: 999;
+    -fx-border-color: transparent;
+    -fx-border-radius: 999;
+    -fx-border-width: 2;
+    -fx-padding: 3;
+    -fx-min-width: 30;
+    -fx-pref-width: 30;
+    -fx-max-width: 30;
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+}
+
+.theme-accent-swatch:hover {
+    -fx-background-color: -uiptv-surface-hover;
+}
+
+.theme-accent-swatch:selected {
+    -fx-border-color: -uiptv-accent;
+}
+
 .titleWindowsBorder {
     -fx-background-color: #2c2c2c;
 }

@@ -3,6 +3,7 @@ package com.uiptv.db;
 import com.uiptv.model.Account;
 import com.uiptv.model.Configuration;
 import com.uiptv.model.ThemeMode;
+import com.uiptv.model.ThemeAccent;
 import com.uiptv.util.AppLog;
 
 import java.sql.*;
@@ -186,6 +187,7 @@ public class ConfigurationDb extends BaseDb {
                 safeBoolean(resultSet, "enableThumbnails")
         );
         c.applyThemeMode(ThemeMode.fromPersisted(nullSafeString(resultSet, "themeMode")));
+        c.applyThemeAccent(ThemeAccent.fromPersisted(nullSafeString(resultSet, "themeAccent")));
         c.setWideView(safeBoolean(resultSet, "wideView"));
         c.setLanguageLocale(nullSafeString(resultSet, "languageLocale"));
         c.setTmdbReadAccessToken(nullSafeString(resultSet, "tmdbReadAccessToken"));
@@ -238,7 +240,7 @@ public class ConfigurationDb extends BaseDb {
     private void update(Configuration current, Configuration configuration) {
         try (Connection conn = connect(); PreparedStatement statement = conn.prepareStatement(updateTableSql(CONFIGURATION_TABLE))) {
             setParameters(statement, configuration);
-            statement.setString(44, current.getDbId());
+            statement.setString(45, current.getDbId());
             statement.execute();
         } catch (SQLException e) {
             throw new DatabaseAccessException("Unable to execute update query", e);
@@ -298,6 +300,7 @@ public class ConfigurationDb extends BaseDb {
         statement.setString(41, String.valueOf(configuration.normalizedEpgRefreshHours()));
         statement.setString(42, String.valueOf(configuration.normalizedEpgSchedulerIntervalMinutes()));
         statement.setString(43, String.valueOf(configuration.normalizedGlobalEpgRefreshIntervalHours()));
+        statement.setString(44, configuration.resolveThemeAccent().persistedValue());
      }
 
     private void setBoolean(PreparedStatement statement, int index, boolean value) throws SQLException {

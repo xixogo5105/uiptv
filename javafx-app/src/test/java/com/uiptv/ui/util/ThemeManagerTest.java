@@ -1,5 +1,6 @@
 package com.uiptv.ui.util;
 
+import com.uiptv.model.ThemeAccent;
 import com.uiptv.model.ThemeMode;
 import com.uiptv.testsupport.DbBackedUiTest;
 import com.uiptv.testsupport.FxTestSupport;
@@ -9,6 +10,9 @@ import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import static com.uiptv.testsupport.FxTestSupport.runOnFxThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -240,6 +244,32 @@ class ThemeManagerTest extends DbBackedUiTest {
         assertNotNull(ThemeManager.getCurrentTheme());
     }
 
+    @Test
+    void changingTheAccentRebuildsEveryRegisteredSceneStylesheet() throws Exception {
+        Scene scene = runOnFxThread(() -> new Scene(new StackPane(), 400, 300));
+
+        runOnFxThread(() -> {
+            ThemeManager.setThemeAccent(ThemeAccent.BLUE);
+            ThemeManager.applyTheme(scene, getClass(), ThemeMode.LIGHT, ZOOM_PERCENT);
+            return null;
+        });
+        String blueCss = decodeStylesheet(runOnFxThread(() -> singleStylesheet(scene)));
+
+        runOnFxThread(() -> {
+            ThemeManager.setThemeAccent(ThemeAccent.GREEN);
+            return null;
+        });
+        String greenCss = decodeStylesheet(runOnFxThread(() -> singleStylesheet(scene)));
+
+        assertTrue(blueCss.contains("#0d6efd"));
+        assertTrue(greenCss.contains(ThemeAccent.GREEN.colorHex()));
+        assertNotEquals(blueCss, greenCss);
+        runOnFxThread(() -> {
+            ThemeManager.setThemeAccent(ThemeAccent.BLUE);
+            return null;
+        });
+    }
+
     private String expectedStylesheet(boolean darkTheme) {
         return ThemeStylesheetResolver.resolveStylesheetUrl(getClass(), darkTheme, ZOOM_PERCENT);
     }
@@ -247,5 +277,10 @@ class ThemeManagerTest extends DbBackedUiTest {
     private String singleStylesheet(Scene scene) {
         assertEquals(1, scene.getStylesheets().size(), "Theme application must leave exactly one stylesheet");
         return scene.getStylesheets().get(0);
+    }
+
+    private static String decodeStylesheet(String dataUrl) {
+        String prefix = "data:text/css;base64,";
+        return new String(Base64.getDecoder().decode(dataUrl.substring(prefix.length())), StandardCharsets.UTF_8);
     }
 }

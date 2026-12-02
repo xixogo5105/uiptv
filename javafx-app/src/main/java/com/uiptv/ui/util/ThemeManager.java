@@ -1,6 +1,7 @@
 package com.uiptv.ui.util;
 
 import com.uiptv.model.ThemeMode;
+import com.uiptv.model.ThemeAccent;
 import com.uiptv.util.AppLog;
 import com.uiptv.widget.AppFonts;
 import javafx.application.ColorScheme;
@@ -8,6 +9,10 @@ import javafx.application.Platform;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.scene.Scene;
+
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Single owner of the application stylesheet.
@@ -32,7 +37,9 @@ import javafx.scene.Scene;
  */
 public final class ThemeManager {
     private static final String SCENE_STATE_KEY = ThemeManager.class.getName() + ".sceneState";
+    private static final Set<Scene> ACTIVE_SCENES = Collections.newSetFromMap(new WeakHashMap<>());
     private static volatile String currentTheme;
+    private static volatile ThemeAccent currentAccent = ThemeAccent.BLUE;
     private static volatile boolean systemPreferencesUnavailableLogged;
 
     private ThemeManager() {
@@ -47,6 +54,24 @@ public final class ThemeManager {
      */
     public static String getCurrentTheme() {
         return currentTheme;
+    }
+
+    /** Changes the accent in every currently themed window. */
+    public static void setThemeAccent(ThemeAccent accent) {
+        ThemeAccent requested = accent == null ? ThemeAccent.BLUE : accent;
+        runOnFxThread(() -> {
+            if (currentAccent == requested) {
+                return;
+            }
+            currentAccent = requested;
+            for (Scene scene : Set.copyOf(ACTIVE_SCENES)) {
+                SceneThemeState state = currentState(scene);
+                if (state != null && scene.getRoot() != null) {
+                    applyResolvedTheme(scene, state.resourceAnchor(), state.zoomPercent(),
+                            scene.getPreferences().getColorScheme());
+                }
+            }
+        });
     }
 
     /**
@@ -115,7 +140,8 @@ public final class ThemeManager {
             currentTheme = ThemeStylesheetResolver.resolveStylesheetUrl(
                     resourceAnchor,
                     colorScheme == ColorScheme.DARK,
-                    zoomPercent
+                    zoomPercent,
+                    currentAccent
             );
             scene.getStylesheets().clear();
             scene.getStylesheets().add(currentTheme);
@@ -131,6 +157,7 @@ public final class ThemeManager {
             return;
         }
         storeState(scene, new SceneThemeState(resourceAnchor, zoomPercent, false));
+        ACTIVE_SCENES.add(scene);
         scene.getPreferences().colorSchemeProperty().addListener((_, _, newColorScheme) -> {
             SceneThemeState state = currentState(scene);
             // An explicit Light/Dark selection pins the scene property, so ignore anything that would move it.

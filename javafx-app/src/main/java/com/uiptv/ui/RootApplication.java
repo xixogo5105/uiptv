@@ -2,6 +2,7 @@ package com.uiptv.ui;
 
 import com.uiptv.application.ConfigurationApplicationService;
 import com.uiptv.model.Configuration;
+import com.uiptv.model.ThemeAccent;
 import com.uiptv.model.ThemeMode;
 import com.uiptv.player.MediaPlayerFactory;
 import com.uiptv.service.ConfigurationChangeListener;
@@ -154,6 +155,12 @@ public class RootApplication extends Application {
         ThemeManager.applyTheme(scene, themeResourceClass, themeMode, zoomPercent);
     }
 
+    public static void applyTheme(Scene scene, Class<?> themeResourceClass, ThemeMode themeMode, int zoomPercent,
+                                  ThemeAccent themeAccent) {
+        ThemeManager.setThemeAccent(themeAccent);
+        ThemeManager.applyTheme(scene, themeResourceClass, themeMode, zoomPercent);
+    }
+
     /**
      * Applies the current application theme to a popup scene. This registers the scene with
      * {@link ThemeManager} so that system theme changes (when ThemeMode.SYSTEM is active) are
@@ -168,6 +175,7 @@ public class RootApplication extends Application {
         ThemeMode themeMode = configuration == null ? ThemeMode.LIGHT : configuration.resolveThemeMode();
         int zoomPercent = service.getUiZoomPercent();
 
+        ThemeManager.setThemeAccent(configuration == null ? ThemeAccent.BLUE : configuration.resolveThemeAccent());
         ThemeManager.applyTheme(scene, resourceAnchor, themeMode, zoomPercent);
 
         UiI18n.applySceneOrientation(scene);
@@ -404,11 +412,12 @@ public class RootApplication extends Application {
 
     private void configureFontStyles(Scene scene) {
         Configuration configuration = configurationService.read();
-        ThemeManager.applyTheme(
+        applyTheme(
                 scene,
                 getClass(),
                 configuration == null ? ThemeMode.LIGHT : configuration.resolveThemeMode(),
-                configurationService.getUiZoomPercent()
+                configurationService.getUiZoomPercent(),
+                configuration == null ? ThemeAccent.BLUE : configuration.resolveThemeAccent()
         );
     }
 

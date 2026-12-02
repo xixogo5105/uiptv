@@ -51,6 +51,8 @@ import lombok.NoArgsConstructor;
      * {@code "dark"} or {@link ThemeMode#SYSTEM_VALUE}. An absent or unrecognised value means light.
      */
     private String themeMode;
+    /** Persisted accent name; missing or unknown values retain the original blue appearance. */
+    private String themeAccent = "blue";
     private boolean epgEnabled;
     private boolean epgPlaybackOnly;
     private String globalEpgSource = "";
@@ -118,6 +120,14 @@ import lombok.NoArgsConstructor;
      */
     public void applyThemeMode(ThemeMode mode) {
         this.themeMode = (mode == null ? ThemeMode.LIGHT : mode).persistedValue();
+    }
+
+    public ThemeAccent resolveThemeAccent() {
+        return ThemeAccent.fromPersisted(themeAccent);
+    }
+
+    public void applyThemeAccent(ThemeAccent accent) {
+        this.themeAccent = (accent == null ? ThemeAccent.BLUE : accent).persistedValue();
     }
 
 }

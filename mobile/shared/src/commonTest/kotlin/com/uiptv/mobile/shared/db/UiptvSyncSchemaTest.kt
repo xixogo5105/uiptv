@@ -101,7 +101,8 @@ class UiptvSyncSchemaTest {
                 "epgMappingsJson",
                 "epgRefreshIntervalHours",
                 "epgSchedulerIntervalMinutes",
-                "globalEpgRefreshIntervalHours"
+                "globalEpgRefreshIntervalHours",
+                "themeAccent"
             ),
             UiptvSyncSchema.configurationColumns
         )
@@ -129,6 +130,7 @@ class UiptvSyncSchemaTest {
         assertTrue("serverPort" in UiptvSyncSchema.androidPortableConfigurationColumns)
         assertTrue("embeddedPlayer" in UiptvSyncSchema.androidPortableConfigurationColumns)
         assertTrue("themeMode" in UiptvSyncSchema.androidPortableConfigurationColumns)
+        assertTrue("themeAccent" in UiptvSyncSchema.androidPortableConfigurationColumns)
         assertTrue("vlcVout" in UiptvSyncSchema.androidPortableConfigurationColumns)
         assertTrue("httpsServerEnabled" in UiptvSyncSchema.androidPortableConfigurationColumns)
         assertTrue("globalEpgRefreshIntervalHours" in UiptvSyncSchema.androidPortableConfigurationColumns)

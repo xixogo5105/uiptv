@@ -110,7 +110,8 @@ CREATE TABLE IF NOT EXISTS Configuration
     epgMappingsJson TEXT default '{}',
     epgRefreshIntervalHours TEXT default '2',
     epgSchedulerIntervalMinutes TEXT default '3',
-    globalEpgRefreshIntervalHours TEXT default '6'
+    globalEpgRefreshIntervalHours TEXT default '6',
+    themeAccent TEXT default 'blue'
 );
 
 CREATE TABLE IF NOT EXISTS Account

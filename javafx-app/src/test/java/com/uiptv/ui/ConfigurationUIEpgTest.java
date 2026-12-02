@@ -15,7 +15,7 @@ class ConfigurationUIEpgTest extends DbBackedUiTest {
                 var method = ConfigurationUI.class.getDeclaredMethod("buildThemeOverrideGroup"); method.setAccessible(true);
                 var group = (javafx.scene.layout.VBox) method.invoke(ui);
                 assertTrue(group.getChildren().size() >= 4);
-                assertTrue(containsText(group.getChildren().get(3), I18n.tr("configEnableEpg")));
+                assertTrue(containsText(group.getChildren().get(group.getChildren().size() - 2), I18n.tr("configEnableEpg")));
                 var sectionsField = ConfigurationUI.class.getDeclaredField("settingsSections"); sectionsField.setAccessible(true);
                 var sections = (java.util.List<?>) sectionsField.get(ui);
                 assertEquals(6, sections.size());

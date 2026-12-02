@@ -37,6 +37,29 @@
     -uiptv-glass-border: rgba(0,0,0,0.10);
 }
 
+.theme-accent-swatch {
+    -fx-background-color: transparent;
+    -fx-background-radius: 999;
+    -fx-border-color: transparent;
+    -fx-border-radius: 999;
+    -fx-border-width: 2;
+    -fx-padding: 3;
+    -fx-min-width: 30;
+    -fx-pref-width: 30;
+    -fx-max-width: 30;
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+}
+
+.theme-accent-swatch:hover {
+    -fx-background-color: -uiptv-surface-hover;
+}
+
+.theme-accent-swatch:selected {
+    -fx-border-color: -uiptv-accent;
+}
+
 .scroll-bar:vertical {
     -fx-min-width: 14;
     -fx-pref-width: 14;
@@ -1649,7 +1672,7 @@
 }
 
 .mpv-mini-icon {
-    -fx-fill: -uiptv-text-secondary;
+    -fx-fill: -uiptv-accent;
 }
 
 .mpv-mini-player .mpv-mini-primary .mpv-mini-icon,

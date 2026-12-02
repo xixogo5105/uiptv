@@ -1,11 +1,14 @@
 package com.uiptv.ui.util;
 
+import com.uiptv.model.ThemeAccent;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ThemeStylesheetResolverTest {
@@ -57,6 +60,52 @@ class ThemeStylesheetResolverTest {
         String darkUrl = ThemeStylesheetResolver.resolveStylesheetUrl(getClass(), true);
         assertTrue(lightUrl.contains("application.css"));
         assertTrue(darkUrl.contains("dark-application.css"));
+    }
+
+    @Test
+    void blueAccentLeavesTheBuiltInPaletteUntouched() throws Exception {
+        String css = ".root { -uiptv-accent: #0d6efd; } .item { -fx-text-fill: #0b57d0; }";
+
+        assertEquals(css, ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.BLUE));
+    }
+
+    @Test
+    void selectedAccentRecoloursBlueShadesAndPreservesSemanticRed() {
+        String css = ".root { -uiptv-accent: #0d6efd; } .selected { -fx-background-color: #dbeafe; }"
+                + " .error { -fx-text-fill: #dc2626; }";
+
+        String recoloured = ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.GREEN);
+
+        assertTrue(recoloured.contains(ThemeAccent.GREEN.colorHex()));
+        assertTrue(recoloured.contains("#dc2626"));
+        assertFalse(recoloured.contains("#dbeafe"));
+    }
+
+    @Test
+    void graphiteRemovesTheBlueTintFromTheAccentPalette() {
+        String recoloured = ThemeStylesheetResolver.applyAccentHue(
+                ".root { -uiptv-accent: #0d6efd; }", ThemeAccent.GRAPHITE);
+
+        assertTrue(recoloured.contains(ThemeAccent.GRAPHITE.colorHex()));
+    }
+
+    @Test
+    void pinkAccentIsClearlyDistinctFromRed() {
+        String recoloured = ThemeStylesheetResolver.applyAccentHue(
+                ".root { -uiptv-accent: #0d6efd; }", ThemeAccent.PINK);
+
+        assertEquals("#ec4899", ThemeAccent.PINK.colorHex());
+        assertTrue(recoloured.contains("-uiptv-accent: #ec4899"));
+        assertNotEquals(ThemeAccent.RED.colorHex(), ThemeAccent.PINK.colorHex());
+    }
+
+    @Test
+    void accentHueKeepsPaleSelectionShadesPale() {
+        String recoloured = ThemeStylesheetResolver.applyAccentHue(
+                ".selected { -fx-background-color: #dbeafe; }", ThemeAccent.PURPLE);
+
+        assertFalse(recoloured.contains("#dbeafe"));
+        assertFalse(recoloured.contains("#ffffff"));
     }
 
     private static String decodeCss(String dataUrl) {

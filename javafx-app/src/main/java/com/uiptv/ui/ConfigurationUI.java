@@ -3,6 +3,7 @@ package com.uiptv.ui;
 import com.uiptv.api.Callback;
 import com.uiptv.application.ConfigurationApplicationService;
 import com.uiptv.model.Configuration;
+import com.uiptv.model.ThemeAccent;
 import com.uiptv.model.ThemeMode;
 import com.uiptv.player.MediaPlayerFactory;
 import com.uiptv.player.api.VideoPlayerInterface;
@@ -33,6 +34,8 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 import javafx.scene.shape.SVGPath;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
@@ -179,6 +182,7 @@ public class ConfigurationUI extends VBox {
     private final ProgressIndicator clearDataActivity = new ProgressIndicator(ProgressIndicator.INDETERMINATE_PROGRESS);
     private final Label clearDataStatus = new Label();
     private final List<PauseTransition> settingsFeedbackTimers = new ArrayList<>();
+    private final Map<Button, PauseTransition> settingsActionFeedbackTimers = new LinkedHashMap<>();
     private PauseTransition clearDataStatusHideTimer;
     private Task<Void> clearDataTask;
     private final Hyperlink importDatabaseButton = new Hyperlink(I18n.tr(CONFIG_IMPORT_DATABASE));
@@ -207,6 +211,7 @@ public class ConfigurationUI extends VBox {
     private boolean vlcVoutEnabled = false;
     private boolean vlcAvcodecHwEnabled = false;
     private boolean syncingThemeModeSelector;
+    private boolean syncingThemeAccentSelector;
     private boolean syncingThumbnailModeSelector;
     private boolean syncingShowBookmarkAndAccountCountsSelector;
     private boolean syncingPasswordProtectionSelector;
@@ -526,8 +531,15 @@ public class ConfigurationUI extends VBox {
         restoreButton.getStyleClass().add("settings-footer-button");
         saveButton.getStyleClass().add("settings-footer-button");
         closeButton.getStyleClass().add("settings-footer-button");
-        restoreButton.setOnAction(event -> refreshFromCurrentConfiguration());
-        saveButton.setOnAction(event -> saveCurrentSettings(true));
+        restoreButton.setOnAction(event -> {
+            refreshFromCurrentConfiguration();
+            showSettingsActionFeedback(restoreButton, "configSettingsRestored");
+        });
+        saveButton.setOnAction(event -> {
+            if (saveCurrentSettings(true)) {
+                showSettingsActionFeedback(saveButton, "configSettingsSaved");
+            }
+        });
         closeButton.setOnAction(event -> {
             if (getScene() != null) {
                 getScene().getWindow().hide();
@@ -958,6 +970,8 @@ public class ConfigurationUI extends VBox {
         // Label and pill bar share the row: the label takes a fixed 35% and the bar takes the rest, which is
         // wide enough for the three options to stay on one line without the bar spanning the whole panel.
         Node themeModeRow = createProportionalSettingControlRow("configDarkTheme", themeModePillBar, THEME_LABEL_WIDTH_PERCENT);
+        configureThemeAccentSelector();
+        Node themeAccentRow = createProportionalSettingControlRow("configAccentColor", themeAccentSwatches, THEME_LABEL_WIDTH_PERCENT);
 
         languageComboBox.setMaxWidth(Double.MAX_VALUE);
         languageComboBox.setMinWidth(0);
@@ -974,7 +988,7 @@ public class ConfigurationUI extends VBox {
         languageAndZoomSection.getStyleClass().add(STYLE_CLASS_OUTLINE_PANE);
         languageAndZoomSection.setMaxWidth(Double.MAX_VALUE);
 
-        return new VBox(10, themeModeRow, createSettingSwitchRow("configPlainTextMode", thumbnailModeSwitch),
+        return new VBox(10, themeModeRow, themeAccentRow, createSettingSwitchRow("configPlainTextMode", thumbnailModeSwitch),
                 createSettingSwitchRow("configShowBookmarkAndAccountCounts", showBookmarkAndAccountCountsSwitch),
                 createSettingSwitchRow("configEnableEpg", epgEnabledSwitch), languageAndZoomSection);
     }
@@ -1091,6 +1105,39 @@ public class ConfigurationUI extends VBox {
         });
     }
 
+    private void configureThemeAccentSelector() {
+        if (!themeAccentButtons.isEmpty()) {
+            return;
+        }
+        themeAccentSwatches.setAlignment(Pos.CENTER_LEFT);
+        for (ThemeAccent accent : ThemeAccent.values()) {
+            ToggleButton button = new ToggleButton();
+            button.setToggleGroup(themeAccentToggleGroup);
+            button.setUserData(accent);
+            button.setGraphic(new Circle(7, Color.web(accent.colorHex())));
+            button.getStyleClass().add("theme-accent-swatch");
+            String displayName = I18n.tr(accent.displayNameKey());
+            button.setTooltip(new Tooltip(displayName));
+            button.setAccessibleText(displayName);
+            themeAccentButtons.put(accent, button);
+            themeAccentSwatches.getChildren().add(button);
+        }
+        themeAccentToggleGroup.selectedToggleProperty().addListener((_, previous, selected) -> {
+            if (syncingThemeAccentSelector) {
+                return;
+            }
+            if (selected == null && previous != null) {
+                // Keep the color row radio-like: clicking the selected swatch must not clear the setting.
+                syncingThemeAccentSelector = true;
+                previous.setSelected(true);
+                syncingThemeAccentSelector = false;
+            } else if (selected != null) {
+                applyThemePreview();
+            }
+        });
+        syncThemeAccentSelector(ThemeAccent.BLUE);
+    }
+
     private ThemeModeOption createThemeModeOption(ThemeMode mode) {
         return new ThemeModeOption(
                 mode.name().toLowerCase(Locale.ROOT),
@@ -1131,6 +1178,26 @@ public class ConfigurationUI extends VBox {
      */
     private void syncThemeModeSelector(Configuration configuration) {
         syncThemeModeSelector(configuration == null ? ThemeMode.LIGHT : configuration.resolveThemeMode());
+    }
+
+    private void syncThemeAccentSelector(ThemeAccent accent) {
+        syncingThemeAccentSelector = true;
+        try {
+            ThemeAccent selected = accent == null ? ThemeAccent.BLUE : accent;
+            ToggleButton button = themeAccentButtons.get(selected);
+            if (button != null) {
+                button.setSelected(true);
+            }
+        } finally {
+            syncingThemeAccentSelector = false;
+        }
+    }
+
+    private ThemeAccent getSelectedThemeAccent() {
+        Toggle selected = themeAccentToggleGroup.getSelectedToggle();
+        return selected != null && selected.getUserData() instanceof ThemeAccent accent
+                ? accent
+                : ThemeAccent.BLUE;
     }
 
     private void initializeLanguageSelection(Configuration configuration) {
@@ -1190,7 +1257,8 @@ public class ConfigurationUI extends VBox {
                 scene,
                 getClass(),
                 getSelectedThemeMode(),
-                getSelectedThemeZoomPercent()
+                getSelectedThemeZoomPercent(),
+                getSelectedThemeAccent()
         );
     }
 
@@ -1795,6 +1863,7 @@ public class ConfigurationUI extends VBox {
             filterChannelWithTextContains.setText(persistedFilterChannelsValue);
             syncFilterLockStateSwitch(!persistedPauseFilteringValue);
             syncThemeModeSelector(configuration);
+            syncThemeAccentSelector(configuration.resolveThemeAccent());
             enableThumbnailsCheckBox.setSelected(configuration.isEnableThumbnails());
             syncThumbnailModeSelector();
             showBookmarkAndAccountCountsSwitch.setSelected(configuration.isShowBookmarkAndAccountCounts());
@@ -2013,6 +2082,7 @@ public class ConfigurationUI extends VBox {
         configuration.setEpgMappingsJson("");
         // Persists the three-state selection; mirrors the legacy darkTheme flag as part of the write.
         configuration.applyThemeMode(getSelectedThemeMode());
+        configuration.applyThemeAccent(getSelectedThemeAccent());
         return configuration;
     }
 

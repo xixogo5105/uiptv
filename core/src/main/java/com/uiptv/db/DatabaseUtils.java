@@ -97,7 +97,8 @@ public class DatabaseUtils {
                 new DataColumn("epgMappingsJson", "TEXT"),
                 new DataColumn("epgRefreshIntervalHours", "TEXT"),
                 new DataColumn("epgSchedulerIntervalMinutes", "TEXT"),
-                new DataColumn("globalEpgRefreshIntervalHours", "TEXT")
+                new DataColumn("globalEpgRefreshIntervalHours", "TEXT"),
+                new DataColumn("themeAccent", "TEXT")
         )));
         dbStructure.put(DbTable.ACCOUNT_TABLE.getTableName(), new ArrayList<>(Arrays.asList(
                 new DataColumn("id", INTEGER_PRIMARY_KEY),
