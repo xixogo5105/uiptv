@@ -796,14 +796,10 @@ public abstract class BaseWatchingNowUI extends VBox implements SearchTarget {
 
     private void returnToSeriesList() {
         selectedSeriesKey = "";
-        if (isDisplayable()) {
-            // Clear the old cards so refreshIfNeeded() can show its loading state while it reads
-            // the latest watch pointer from SQLite. The previous list's row objects are stale.
-            contentBox.getChildren().clear();
-            forceReload();
-            return;
+        renderedDetailKey = "";
+        if (!isDisplayable()) {
+            dirty = true;
         }
-        dirty = true;
         renderCurrentView();
     }
 
