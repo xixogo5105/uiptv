@@ -1431,7 +1431,7 @@
 
 .account-card-expiry-date {
     -fx-font-weight: bold;
-    -fx-fill: -uiptv-accent;
+    -fx-fill: -uiptv-text-primary;
 }
 
 .account-card-metrics {

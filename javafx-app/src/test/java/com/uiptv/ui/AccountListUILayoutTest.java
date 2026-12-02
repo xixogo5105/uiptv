@@ -116,11 +116,12 @@ class AccountListUILayoutTest extends DbBackedUiTest {
             );
         });
 
-        assertEquals("Stalker Portal (● 12 Sep 26)", snapshot.typeLineText());
+        assertEquals("Stalker Portal (12 Sep 26)", snapshot.typeLineText());
         assertEquals("12 Sep 26", snapshot.expiryDateText());
-        assertTrue(snapshot.expiryDateStyle().isEmpty(), "Date color should come from the theme accent stylesheet");
-        assertEquals("● ", snapshot.expirySignalText());
+        assertTrue(snapshot.expiryDateStyle().isEmpty(), "Date color should come from the theme text stylesheet");
+        assertEquals("●", snapshot.expirySignalText());
         assertTrue(snapshot.expirySignalStyle().contains(AccountInfoUiUtil.colorForExpiry(AccountInfoUiUtil.ExpiryState.WARNING)));
+        assertTrue(snapshot.expirySignalStyle().contains("1.25em"));
     }
 
     @Test

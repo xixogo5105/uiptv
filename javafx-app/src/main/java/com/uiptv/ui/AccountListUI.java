@@ -1024,7 +1024,11 @@ public class AccountListUI extends HBox implements SearchTarget {
         if (item != null && item.isPinToTop()) {
             topRow.getChildren().add(createAccountPinIcon());
         }
-        topRow.getChildren().addAll(title, menuButton);
+        topRow.getChildren().add(title);
+        if (item != null && item.getExpiryText() != null && !item.getExpiryText().isBlank()) {
+            topRow.getChildren().add(createAccountExpirySignal(item));
+        }
+        topRow.getChildren().add(menuButton);
 
         card.getChildren().addAll(topRow, type);
         if (metrics.isVisible()) {
@@ -1046,10 +1050,6 @@ public class AccountListUI extends HBox implements SearchTarget {
         }
         if (expiryText != null && !expiryText.isBlank()) {
             typeLine.getChildren().add(createAccountTypeText(typeText.isBlank() ? "" : " ("));
-            Text expirySignal = createAccountTypeText("● ");
-            expirySignal.getStyleClass().add("account-card-expiry-signal");
-            expirySignal.setStyle("-fx-fill: " + AccountInfoUiUtil.colorForExpiry(item.getExpiryState()) + ";");
-            typeLine.getChildren().add(expirySignal);
             Text expiryDate = createAccountTypeText(expiryText);
             expiryDate.getStyleClass().add("account-card-expiry-date");
             typeLine.getChildren().add(expiryDate);
@@ -1060,6 +1060,14 @@ public class AccountListUI extends HBox implements SearchTarget {
         typeLine.setVisible(!typeLine.getChildren().isEmpty());
         typeLine.setManaged(typeLine.isVisible());
         return typeLine;
+    }
+
+    private Text createAccountExpirySignal(AccountItem item) {
+        Text signal = new Text("●");
+        signal.getStyleClass().add("account-card-expiry-signal");
+        signal.setStyle("-fx-fill: " + AccountInfoUiUtil.colorForExpiry(item.getExpiryState())
+                + "; -fx-font-size: 1.25em;");
+        return signal;
     }
 
     private Text createAccountTypeText(String value) {

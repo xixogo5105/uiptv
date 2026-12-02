@@ -129,14 +129,14 @@ class AccountListUICardLayoutTest extends DbBackedUiTest {
                         .map(Text.class::cast)
                         .anyMatch(text -> text.getStyleClass().contains("account-card-expiry-date")
                                 && text.getStyle().isEmpty())),
-                "Expiry date text should use its theme accent style class without an inline traffic color");
-        assertTrue(runOnFxThread(() -> typeLine.getChildren().stream()
-                        .filter(Text.class::isInstance)
-                        .map(Text.class::cast)
-                        .anyMatch(text -> text.getStyleClass().contains("account-card-expiry-signal")
-                                && text.getText().equals("● ")
-                                && text.getStyle().contains(AccountInfoUiUtil.colorForExpiry(AccountInfoUiUtil.ExpiryState.WARNING)))),
-                "Expiry date should have a warning colored traffic light signal");
+                "Expiry date text should use its theme text color without an inline traffic color");
+        Text expirySignal = runOnFxThread(() -> (Text) invoke(ui, "createAccountExpirySignal",
+                new Class<?>[]{AccountListUI.AccountItem.class}, item));
+        assertTrue(runOnFxThread(() -> expirySignal.getStyleClass().contains("account-card-expiry-signal")
+                        && expirySignal.getText().equals("●")
+                        && expirySignal.getStyle().contains(AccountInfoUiUtil.colorForExpiry(AccountInfoUiUtil.ExpiryState.WARNING))
+                        && expirySignal.getStyle().contains("1.25em")),
+                "Expiry should have a warning colored signal enlarged by 25 percent");
     }
 
     @Test
