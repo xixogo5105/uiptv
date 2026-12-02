@@ -65,7 +65,8 @@ public class ConfigurationUI extends VBox {
     private static final String CONFIG_EXPORT_DATABASE = "configExportDatabase";
     private static final String CONFIG_IMPORT_DATABASE = "configImportDatabase";
     private static final String FILTER_LOCK_UNLOCK_MANAGE_FILTERS_REASON = "filterLockUnlockManageFiltersReason";
-    private static final String STYLE_CLASS_DANGEROUS = "dangerous";
+    private static final String SERVER_START_ICON = "M1 0 L10 5 L1 10 Z";
+    private static final String SERVER_STOP_ICON = "M1 1 H9 V9 H1 Z";
     private static final String STYLE_CLASS_DIM_LABEL = "dim-label";
     private static final String STYLE_CLASS_NO_DIM_DISABLED = "no-dim-disabled";
     private static final String STYLE_CLASS_HELP_LINK = "section-help-link";
@@ -162,6 +163,7 @@ public class ConfigurationUI extends VBox {
     private final PasswordField tmdbReadAccessToken = new PasswordField();
     private final Hyperlink tmdbApiGuideLink = new Hyperlink(I18n.tr("configTmdbApiGuideLink"));
     private final Hyperlink tmdbApiKeyPageLink = new Hyperlink(I18n.tr("configTmdbApiKeyPageLink"));
+    private final SVGPath serverActionIcon = new SVGPath();
     private final Button startServerButton = new Button(I18n.tr("configStartServer"));
     private final Hyperlink openServerLink = new Hyperlink(I18n.tr("configOpenWebApp"));
     private final Hyperlink openSecureServerLink = new Hyperlink(I18n.tr("configOpenSecureWebApp"));
@@ -405,6 +407,8 @@ public class ConfigurationUI extends VBox {
         openServerLink.getStyleClass().add("settings-server-open-link");
         openSecureServerLink.getStyleClass().add("settings-server-open-link");
         startServerButton.getStyleClass().add("settings-server-start-button");
+        serverActionIcon.getStyleClass().add("settings-server-action-icon");
+        startServerButton.setGraphic(serverActionIcon);
         publishM3u8Button.getStyleClass().add("settings-server-publish-button");
         publishM3u8Button.setMaxWidth(Region.USE_PREF_SIZE);
         publishM3u8Button.setPrefWidth(Region.USE_COMPUTED_SIZE);
@@ -1413,18 +1417,8 @@ public class ConfigurationUI extends VBox {
 
     private void refreshServerStatusUI() {
         boolean running = configurationApplicationService.isServerRunning();
-        if (running) {
-            if (!startServerButton.getStyleClass().contains(STYLE_CLASS_DANGEROUS)) {
-                startServerButton.getStyleClass().add(STYLE_CLASS_DANGEROUS);
-            }
-        } else {
-            startServerButton.getStyleClass().remove(STYLE_CLASS_DANGEROUS);
-        }
-        if (running) {
-            startServerButton.setText(I18n.tr("configStopServer"));
-        } else {
-            startServerButton.setText(I18n.tr("configStartServer"));
-        }
+        startServerButton.setText(I18n.tr(running ? "configStopServer" : "configStartServer"));
+        serverActionIcon.setContent(running ? SERVER_STOP_ICON : SERVER_START_ICON);
         openServerLink.setVisible(running);
         openServerLink.setManaged(running);
         openSecureServerLink.setVisible(running && isHttpsServerConfigured());

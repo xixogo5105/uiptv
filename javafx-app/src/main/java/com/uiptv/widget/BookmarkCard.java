@@ -109,7 +109,7 @@ public class BookmarkCard extends HBox {
             return;
         }
 
-        imageView.loadImage(logoUrl, imageCacheName);
+        imageView.loadImage(logoUrl, imageCacheName, title);
         if (showDrmBadgeOnImage) {
             imageView.getChildren().add(drmBadge);
         }

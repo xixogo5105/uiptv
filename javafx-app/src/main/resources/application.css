@@ -1,4 +1,5 @@
 .root {
+    -uiptv-badge-blue: #0d6efd;
     -uiptv-base-font-size: 13;
     -fx-font-family: "Roboto";
     -fx-font-size: 13;
@@ -17,19 +18,23 @@
     -uiptv-text-secondary: #737373;
     -uiptv-text-muted: #8a8a8a;
     -uiptv-nav-bg: #fafafa;
-    -uiptv-nav-selected-bg: #f5f5f5;
-    -uiptv-action-bg: #101827;
-    -uiptv-action-fg: #ffffff;
-    -uiptv-action-hover-bg: #1b2433;
-    -uiptv-action-pressed-bg: #0b1020;
-    -uiptv-header-action-hover-bg: #eef4ff;
-    -uiptv-header-action-hover-border: #bfdbfe;
-    -uiptv-header-action-hover-fg: #2563eb;
-    -uiptv-accent: #101827;
-    -uiptv-selected-card-bg: #101827;
-    -uiptv-selected-card-border: #1f2a44;
-    -uiptv-selected-card-fg: #ffffff;
-    -uiptv-selected-card-muted-fg: rgba(255, 255, 255, 0.72);
+    -uiptv-nav-selected-bg: -uiptv-selected-card-bg;
+    -uiptv-action-bg: -uiptv-selected-card-bg;
+    -uiptv-action-fg: -uiptv-selected-card-fg;
+    -uiptv-action-hover-bg: #d6e8ff;
+    -uiptv-action-pressed-bg: #c5deff;
+    -uiptv-header-action-hover-bg: #edf5ff;
+    -uiptv-header-action-hover-border: -uiptv-selected-card-border;
+    -uiptv-header-action-hover-fg: -uiptv-accent;
+    -uiptv-accent: derive(-uiptv-badge-blue, -15%);
+    -uiptv-selected-card-bg: #f1f6ff;
+    -uiptv-selected-card-border: #b8cefa;
+    -uiptv-selected-card-fg: #102d55;
+    -uiptv-selected-card-muted-fg: #425c7d;
+    -fx-accent: -uiptv-accent;
+    -uiptv-switch-on: -uiptv-badge-blue;
+    -uiptv-glass-surface: linear-gradient(to bottom, rgba(255,255,255,0.96), rgba(245,245,245,0.83));
+    -uiptv-glass-border: rgba(0,0,0,0.10);
 }
 
 .scroll-bar:vertical {
@@ -746,6 +751,31 @@
     /*-fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.15), 3, 0, 0, 1);*/
 }
 
+.channel-logo-initials {
+    -fx-text-fill: -uiptv-accent;
+    -fx-font-size: 0.9em;
+    -fx-font-weight: 800;
+    -fx-alignment: center;
+    -fx-text-alignment: center;
+    -fx-background-color: linear-gradient(to bottom right, #f4f8ff, #e5efff);
+    -fx-background-radius: 12;
+    -fx-border-color: #d8e5f7;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-effect: dropshadow(gaussian, rgba(30, 64, 110, 0.10), 5, 0.12, 0, 1);
+}
+
+.bookmark-card .channel-logo-initials {
+    -fx-font-size: 1.0em;
+}
+
+.uiptv-responsive-card:selected .channel-logo-initials,
+.uiptv-responsive-card.selected .channel-logo-initials,
+.bookmark-card:selected .channel-logo-initials,
+.bookmark-card.selected .channel-logo-initials {
+    -fx-text-fill: -uiptv-selected-card-fg;
+}
+
 .video-player-slider {
     -fx-base: white;
 }
@@ -766,7 +796,7 @@
 }
 
 .watching-badge {
-    -fx-background-color: #0d6efd;
+    -fx-background-color: -uiptv-badge-blue;
     -fx-text-fill: white;
     -fx-font-size: 0.769em;
     -fx-font-weight: bold;
@@ -1486,6 +1516,8 @@
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-border-width: 1;
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
     -fx-background-radius: 999;
     -fx-border-radius: 999;
     -fx-padding: 0 9 0 9;
@@ -1495,12 +1527,21 @@
     -fx-font-weight: 700;
     -fx-cursor: hand;
     -fx-focus-traversable: true;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
 }
 
 .app-header-nav-button:hover {
     -fx-background-color: -uiptv-header-action-hover-bg;
     -fx-border-color: -uiptv-header-action-hover-border;
     -fx-text-fill: -uiptv-header-action-hover-fg;
+}
+
+.app-header-nav-button.app-header-nav-button-active {
+    -fx-background-color: -uiptv-selected-card-bg;
+    -fx-border-color: -uiptv-selected-card-border;
+    -fx-text-fill: -uiptv-selected-card-fg;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.13), 10, 0.18, 0, 2);
 }
 
 .app-header-nav-button:focused {
@@ -1510,15 +1551,20 @@
 }
 
 .app-header-nav-button-active {
-    -fx-background-color: rgba(37, 99, 235, 0.10);
-    -fx-border-color: rgba(37, 99, 235, 0.24);
-    -fx-text-fill: -uiptv-accent;
+    -fx-background-color: -uiptv-nav-selected-bg;
+    -fx-border-color: -uiptv-selected-card-border;
+    -fx-text-fill: -uiptv-selected-card-fg;
 }
 
-.app-header-nav-button-active:hover,
-.app-header-nav-button-active:focused {
-    -fx-background-color: rgba(37, 99, 235, 0.14);
-    -fx-border-color: rgba(37, 99, 235, 0.34);
+.app-header-nav-button-active:hover {
+    -fx-background-color: -uiptv-action-hover-bg;
+    -fx-border-color: -uiptv-accent;
+}
+
+.app-header-nav-button.app-header-nav-button-active:focused {
+    -fx-background-color: -uiptv-selected-card-bg;
+    -fx-border-color: -uiptv-selected-card-border;
+    -fx-text-fill: -uiptv-selected-card-fg;
 }
 
 .app-header-nav-button-icon-only {
@@ -1538,7 +1584,7 @@
 }
 
 .app-header-nav-button-active .app-header-nav-icon {
-    -fx-fill: -uiptv-accent;
+    -fx-fill: -uiptv-selected-card-fg;
 }
 
 .mpv-mini-player {
@@ -1766,15 +1812,15 @@
 }
 
 .log-primary-action-button {
-    -fx-background-color: #111827;
-    -fx-border-color: #111827;
-    -fx-text-fill: #ffffff;
+    -fx-background-color: -uiptv-action-bg;
+    -fx-border-color: -uiptv-action-bg;
+    -fx-text-fill: -uiptv-action-fg;
 }
 
 .log-primary-action-button:hover,
 .log-primary-action-button:focused {
-    -fx-background-color: #1e293b;
-    -fx-border-color: #1e293b;
+    -fx-background-color: -uiptv-action-hover-bg;
+    -fx-border-color: -uiptv-accent;
 }
 
 .log-text-area {
@@ -1816,7 +1862,7 @@
 .bookmarks-quick-action-button-lock-ok .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:hover .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:focused .bookmarks-quick-action-icon {
-    -fx-fill: #16a34a;
+    -fx-fill: -uiptv-accent;
 }
 
 .bookmarks-quick-action-button-lock-paused .bookmarks-quick-action-icon,
@@ -1863,7 +1909,7 @@
 .bookmarks-quick-action-button-lock-ok .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:hover .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:focused .bookmarks-quick-action-icon {
-    -fx-fill: #16a34a;
+    -fx-fill: -uiptv-accent;
 }
 
 .bookmarks-quick-action-button-lock-paused .bookmarks-quick-action-icon,
@@ -1959,9 +2005,9 @@
 }
 
 .uiptv-pill-bar {
-    -fx-background-color: #f5f5f5;
+    -fx-background-color: -uiptv-glass-surface;
     -fx-background-radius: 16;
-    -fx-border-color: #e5e5e5;
+    -fx-border-color: -uiptv-glass-border;
     -fx-border-radius: 16;
     -fx-border-width: 1;
     -fx-padding: 5;
@@ -2047,10 +2093,11 @@
 }
 
 .uiptv-pill:selected {
-    -fx-background-color: #ffffff;
-    -fx-text-fill: -uiptv-text-primary;
+    -fx-background-color: -uiptv-selected-card-bg;
+    -fx-text-fill: -uiptv-selected-card-fg;
     -fx-font-weight: 600;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.13), 10, 0.18, 0, 2);
+    -fx-border-color: -uiptv-selected-card-border;
 }
 
 .uiptv-pill-icon {
@@ -2367,8 +2414,9 @@
 .watching-now-series-card.selected-card .watching-now-card-chip,
 .watching-now-vod-card:selected .watching-now-card-chip,
 .watching-now-vod-card.selected-card .watching-now-card-chip {
-    -fx-background-color: rgba(255, 255, 255, 0.16);
-    -fx-border-color: rgba(255, 255, 255, 0.20);
+    -fx-background-color: rgba(255, 255, 255, 0.72);
+    -fx-border-color: -uiptv-selected-card-border;
+    -fx-border-width: 1;
     -fx-text-fill: -uiptv-selected-card-fg;
 }
 
@@ -2435,8 +2483,9 @@
 
 .settings-popup-sidebar {
     -fx-padding: 7;
-    -fx-border-color: -uiptv-text-secondary;
+    -fx-border-color: -uiptv-glass-border;
     -fx-border-width: 0 0.5 0 0;
+    -fx-background-color: -uiptv-glass-surface;
 }
 
 .settings-popup-content {
@@ -2452,6 +2501,7 @@
     -fx-background-radius: 8;
     -fx-border-width: 0;
     -fx-padding: 5 8;
+    -fx-background-color: -uiptv-nav-selected-bg;
 }
 
 .settings-popup-nav-item {
@@ -2464,7 +2514,8 @@
 }
 
 .settings-popup-nav-item:selected {
-    -fx-background-color: ladder(-uiptv-app-bg, rgba(255,255,255,0.18) 49%, rgba(0,0,0,0.12) 50%);
+    -fx-background-color: -uiptv-nav-selected-bg;
+    -fx-text-fill: -uiptv-selected-card-fg;
     -fx-font-weight: bold;
 }
 
@@ -2486,7 +2537,7 @@
 }
 
 .settings-popup-nav-shortcut:selected {
-    -fx-text-fill: -uiptv-text-primary;
+    -fx-text-fill: -uiptv-accent;
     -fx-background-color: transparent;
 }
 
@@ -2500,15 +2551,15 @@
 }
 
 .settings-popup-nav-shortcut:selected .settings-popup-nav-marker {
-    -fx-background-color: -uiptv-text-secondary;
+    -fx-background-color: -uiptv-accent;
 }
 
 .settings-section-card {
-    -fx-background-color: #ffffff;
-    -fx-border-color: rgba(17, 19, 24, 0.08);
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-border-color: -uiptv-glass-border;
     -fx-border-width: 1;
-    -fx-background-radius: 8;
-    -fx-border-radius: 8;
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
     -fx-padding: 13 15 14 15;
     -fx-spacing: 12;
     -fx-cursor: default;
@@ -2528,11 +2579,13 @@
 
 .settings-section-card:hover,
 .settings-section-card:focused {
-    -fx-background-color: #ffffff;
-    -fx-border-color: rgba(17, 19, 24, 0.14);
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-border-color: -uiptv-glass-border;
     -fx-effect: dropshadow(gaussian, rgba(17, 24, 39, 0.11), 18, 0.14, 0, 6);
-    -fx-translate-y: -1;
+    -fx-translate-y: 0;
     -fx-cursor: default;
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
 }
 
 .settings-section-description {
@@ -2762,7 +2815,7 @@
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0 2 0 2;
-    -fx-text-fill: #0b57d0;
+    -fx-text-fill: -uiptv-accent;
     -fx-font-weight: bold;
     -fx-underline: true;
     -fx-cursor: hand;
@@ -2770,7 +2823,7 @@
 
 .settings-server-open-link:hover,
 .settings-server-open-link:focused {
-    -fx-text-fill: #063b91;
+    -fx-text-fill: -uiptv-accent;
 }
 
 .settings-server-action-row {
@@ -2780,6 +2833,10 @@
 .settings-server-start-button,
 .settings-server-publish-button {
     -fx-min-width: 150;
+}
+
+.settings-server-action-icon {
+    -fx-fill: -uiptv-accent;
 }
 
 .settings-server-publish-button {
@@ -2857,11 +2914,11 @@
 
 .uiptv-switch-toggle:selected .uiptv-switch-track,
 .uiptv-switch-toggle:selected:hover .uiptv-switch-track {
-    -fx-background-color: #22c55e;
+    -fx-background-color: -uiptv-switch-on;
 }
 
 .uiptv-switch-toggle:focused .uiptv-switch-track {
-    -fx-effect: dropshadow(gaussian, rgba(34, 197, 94, 0.28), 10, 0.16, 0, 0);
+    -fx-effect: dropshadow(gaussian, -uiptv-accent, 5, 0.08, 0, 0);
 }
 
 .uiptv-switch-toggle:disabled {
@@ -2890,7 +2947,7 @@
 }
 
 .filter-lock-state-value.enabled {
-    -fx-text-fill: #16a34a;
+    -fx-text-fill: -uiptv-accent;
 }
 
 .filter-lock-state-value.disabled {
@@ -2907,7 +2964,7 @@
 
 .filter-lock-state-switch:selected .uiptv-switch-track,
 .filter-lock-state-switch:selected:hover .uiptv-switch-track {
-    -fx-background-color: #22c55e;
+    -fx-background-color: -uiptv-switch-on;
 }
 
 .settings-filter-password-button {
@@ -2982,7 +3039,7 @@
 }
 
 .settings-backup-action-badge {
-    -fx-background-color: #101827;
+    -fx-background-color: -uiptv-action-bg;
     -fx-background-radius: 13;
     -fx-min-width: 36;
     -fx-min-height: 36;
@@ -2993,7 +3050,7 @@
 }
 
 .settings-backup-action-icon {
-    -fx-fill: white;
+    -fx-fill: -uiptv-action-fg;
 }
 
 .settings-backup-action-title {
@@ -3125,9 +3182,9 @@
 .uiptv-responsive-card:hover,
 .bookmark-card:hover {
     -fx-background-color: #ffffff;
-    -fx-border-color: #d9d9d9;
-    -fx-effect: none;
-    -fx-translate-y: 0;
+    -fx-border-color: -uiptv-selected-card-border;
+    -fx-effect: dropshadow(gaussian, rgba(30, 52, 82, 0.16), 14, 0.16, 0, 4);
+    -fx-translate-y: -2;
 }
 
 .uiptv-responsive-card:focused,
@@ -3143,8 +3200,8 @@
 .bookmark-card.selected {
     -fx-background-color: -uiptv-selected-card-bg;
     -fx-border-color: -uiptv-selected-card-border;
-    -fx-effect: none;
-    -fx-translate-y: 0;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.13), 10, 0.18, 0, 3);
+    -fx-translate-y: -1;
 }
 
 .playing-card-indicator {
@@ -3227,8 +3284,8 @@
     -fx-fill: #e03131;
 }
 
-.uiptv-responsive-card .channel-logo-view,
-.bookmark-card .channel-logo-view {
+.uiptv-responsive-card .channel-logo-view.has-image,
+.bookmark-card .channel-logo-view.has-image {
     -fx-background-color: -uiptv-surface-muted;
     -fx-border-color: -uiptv-border-subtle;
     -fx-border-width: 1;
@@ -3244,10 +3301,16 @@
      -fx-border-radius: 0;
 }
 
-.uiptv-responsive-card:selected .channel-logo-view,
-.uiptv-responsive-card.selected .channel-logo-view {
+.uiptv-responsive-card:selected .channel-logo-view.has-image,
+.uiptv-responsive-card.selected .channel-logo-view.has-image {
     -fx-background-color: rgba(255, 255, 255, 0.14);
     -fx-border-color: rgba(255, 255, 255, 0.25);
+}
+
+.channel-logo-view.has-fallback-initials {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
 }
 
 .bookmark-channel-title {
@@ -3849,17 +3912,21 @@
 }
 
 .configuration-status-icon-on {
-    -fx-background-color: linear-gradient(to bottom, #2fd34f, #128a27);
-    -fx-border-color: #0d7620;
+    -fx-background-color: -uiptv-selected-card-bg;
+    -fx-border-color: -uiptv-selected-card-border;
 }
 
 .configuration-status-icon-off {
-    -fx-background-color: linear-gradient(to bottom, #ff5a5f, #c62828);
-    -fx-border-color: #a91515;
+    -fx-background-color: -uiptv-surface-muted;
+    -fx-border-color: -uiptv-border-subtle;
+}
+
+.configuration-status-icon-on .configuration-status-icon-glyph {
+    -fx-fill: -uiptv-selected-card-fg;
 }
 
 .configuration-status-icon-glyph {
-    -fx-fill: white;
+    -fx-fill: -uiptv-text-primary;
 }
 
 .dim-label {
@@ -4181,6 +4248,9 @@
 
 .selected-card {
     -fx-background-color: -uiptv-selected-card-bg;
+    -fx-border-color: -uiptv-selected-card-border;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.13), 10, 0.18, 0, 3);
+    -fx-translate-y: -1;
 }
 
 .selected-card-text {

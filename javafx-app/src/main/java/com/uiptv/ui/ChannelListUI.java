@@ -1120,7 +1120,8 @@ public class ChannelListUI extends HBox implements SearchTarget {
         row.setMaxHeight(Region.USE_PREF_SIZE);
         if (thumbnailsEnabled) {
             AsyncImageView thumbnail = new AsyncImageView();
-            thumbnail.loadImage(item == null ? "" : item.getLogo(), IMAGE_CACHE_KEY_CHANNEL);
+            thumbnail.loadImage(item == null ? "" : item.getLogo(), IMAGE_CACHE_KEY_CHANNEL,
+                    item == null ? "" : item.getChannelName());
             row.getChildren().add(thumbnail);
         }
         // Keep the hover-only ellipsis before the persistent badges. It is unmanaged while
@@ -1512,7 +1513,8 @@ public class ChannelListUI extends HBox implements SearchTarget {
                 progressBadge.setVisible(inProgress);
                 progressBadge.setManaged(inProgress);
                 bookmarkIcon.setVisible(channelItem.isBookmarked());
-                imageView.loadImage(channelItem.getLogo(), IMAGE_CACHE_KEY_CHANNEL);
+                imageView.loadImage(channelItem.getLogo(), IMAGE_CACHE_KEY_CHANNEL,
+                        channelItem.getChannelName());
                 setGraphic(graphic);
             }
         };

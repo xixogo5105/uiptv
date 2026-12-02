@@ -18,6 +18,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.shape.FillRule;
 import javafx.scene.shape.SVGPath;
 
 import java.util.List;
@@ -26,6 +27,14 @@ import java.util.concurrent.CompletableFuture;
 public class AppHeaderNavigation extends HBox {
     private static final String STYLE_ACTIVE = "app-header-nav-button-active";
     private static final String STYLE_ICON_ONLY = "app-header-nav-button-icon-only";
+    private static final String ICON_ACCOUNT_HEADER = "M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z "
+            + "M12 4 A8 8 0 1 0 12 20 A8 8 0 1 0 12 4 Z "
+            + "M12 6.4 A3.1 3.1 0 1 1 12 12.6 A3.1 3.1 0 1 1 12 6.4 Z "
+            + "M12 14 C8.2 14 6.1 15.8 6.1 18.1 V18.7 H17.9 V18.1 C17.9 15.8 15.8 14 12 14 Z";
+    private static final String ICON_WATCHING_HEADER = "M5 3 H19 C20.1 3 21 3.9 21 5 V15 "
+            + "C21 16.1 20.1 17 19 17 H5 C3.9 17 3 16.1 3 15 V5 C3 3.9 3.9 3 5 3 Z "
+            + "M5 5 V15 H19 V5 Z M10 7.1 V12.9 L14.8 10 Z "
+            + "M11 17 V19 H8 V21 H16 V19 H13 V17 Z";
     private static final double NAV_BUTTON_SIZE = 34;
     private static final double NAV_ICON_CONTAINER_SIZE = 20;
 
@@ -69,14 +78,14 @@ public class AppHeaderNavigation extends HBox {
                         AppNavigationController.Target.ACCOUNTS,
                         "Accounts",
                         I18n.tr("autoAccount"),
-                        AppNavigationPane.ICON_ACCOUNT,
+                        ICON_ACCOUNT_HEADER,
                         accountsBadge
                 ),
                 createNavigationItem(
                         AppNavigationController.Target.WATCHING_NOW,
                         "Watching",
                         I18n.tr("autoWatchingNow"),
-                        AppNavigationPane.ICON_WATCHING,
+                        ICON_WATCHING_HEADER,
                         null
                 )
         );
@@ -331,6 +340,7 @@ public class AppHeaderNavigation extends HBox {
     private Node createIconWithBadge(String iconPath, Label badgeLabel) {
         SVGPath icon = new SVGPath();
         icon.setContent(iconPath);
+        icon.setFillRule(FillRule.EVEN_ODD);
         icon.getStyleClass().add("app-header-nav-icon");
         UiRenderQuality.optimizeTextNode(icon);
 
