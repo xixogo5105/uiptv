@@ -1,10 +1,11 @@
 package com.uiptv.util;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.UUID;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.prefs.AbstractPreferences;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
@@ -18,21 +19,15 @@ class LanAccessSettingsTest {
 
     @BeforeEach
     void createIsolatedSettings() {
-        preferences = Preferences.userRoot().node("com/uiptv/tests/lan-access-" + UUID.randomUUID());
+        preferences = new MemoryPreferences();
         settings = new LanAccessSettings(preferences);
-    }
-
-    @AfterEach
-    void removeIsolatedSettings() throws BackingStoreException {
-        if (preferences != null && preferences.nodeExists("")) {
-            preferences.removeNode();
-        }
     }
 
     @Test
     void isDisabledByDefaultAndStoresOnlyAHashOfThePairingKey() throws BackingStoreException {
         assertFalse(settings.isEnabled());
         assertTrue(settings.isAccessKeyRequired());
+        assertFalse(settings.isAccessAllowedWithoutKey());
 
         String accessKey = settings.enableAndCreateAccessKey();
 
@@ -46,12 +41,55 @@ class LanAccessSettingsTest {
     }
 
     @Test
-    void enablesLanAccessWithoutPairingKeyWhenLegacyModeIsSelected() {
+    void enablingNoKeyModeRetainsThePreviouslyIssuedKey() {
+        String accessKey = settings.enableAndCreateAccessKey();
+
         settings.enableWithoutAccessKey();
 
         assertTrue(settings.isEnabled());
         assertFalse(settings.isAccessKeyRequired());
+        assertTrue(settings.hasAccessKey());
+        assertTrue(settings.isAuthorized(accessKey));
         assertFalse(settings.isAuthorized("any-key"));
+    }
+
+    @Test
+    void noKeyModeAndTheExistingKeySurviveReopeningSettings() {
+        String accessKey = settings.enableAndCreateAccessKey();
+        settings.setAccessAllowedWithoutKey(true);
+
+        LanAccessSettings reopenedSettings = new LanAccessSettings(preferences);
+
+        assertTrue(reopenedSettings.isEnabled());
+        assertFalse(reopenedSettings.isAccessKeyRequired());
+        assertTrue(reopenedSettings.isAuthorized(accessKey));
+
+        reopenedSettings.setAccessAllowedWithoutKey(false);
+
+        assertTrue(reopenedSettings.isAccessKeyRequired());
+        assertTrue(reopenedSettings.isAuthorized(accessKey));
+    }
+
+    @Test
+    void resettingTheKeyRevokesThePreviousKeyAndKeepsKeyProtectionActive() {
+        String previousKey = settings.enableAndCreateAccessKey();
+
+        String newKey = settings.resetAccessKey();
+
+        assertNotEquals(previousKey, newKey);
+        assertFalse(settings.isAuthorized(previousKey));
+        assertTrue(settings.isAuthorized(newKey));
+        assertTrue(settings.isAccessKeyRequired());
+    }
+
+    @Test
+    void keyCannotBeResetWhenLanIsDisabledOrNoKeyModeIsActive() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, settings::resetAccessKey);
+
+        settings.enableAndCreateAccessKey();
+        settings.setAccessAllowedWithoutKey(true);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, settings::resetAccessKey);
     }
 
     @Test
@@ -63,5 +101,62 @@ class LanAccessSettingsTest {
         assertFalse(settings.isEnabled());
         assertFalse(settings.isAuthorized(accessKey));
         assertTrue(settings.isAccessKeyRequired());
+    }
+
+    private static final class MemoryPreferences extends AbstractPreferences {
+        private final Map<String, String> values = new HashMap<>();
+        private final Map<String, MemoryPreferences> children = new HashMap<>();
+
+        private MemoryPreferences() {
+            super(null, "");
+        }
+
+        private MemoryPreferences(MemoryPreferences parent, String name) {
+            super(parent, name);
+        }
+
+        @Override
+        protected void putSpi(String key, String value) {
+            values.put(key, value);
+        }
+
+        @Override
+        protected String getSpi(String key) {
+            return values.get(key);
+        }
+
+        @Override
+        protected void removeSpi(String key) {
+            values.remove(key);
+        }
+
+        @Override
+        protected void removeNodeSpi() {
+            values.clear();
+            children.clear();
+        }
+
+        @Override
+        protected String[] keysSpi() {
+            return values.keySet().toArray(String[]::new);
+        }
+
+        @Override
+        protected String[] childrenNamesSpi() {
+            return children.keySet().toArray(String[]::new);
+        }
+
+        @Override
+        protected AbstractPreferences childSpi(String name) {
+            return children.computeIfAbsent(name, childName -> new MemoryPreferences(this, childName));
+        }
+
+        @Override
+        protected void syncSpi() {
+        }
+
+        @Override
+        protected void flushSpi() {
+        }
     }
 }

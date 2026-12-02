@@ -143,6 +143,9 @@ public class ConfigurationUI extends VBox {
     private final SwitchToggle autoRunServerOnStartupSwitch = new SwitchToggle();
     private final SwitchToggle webPlaybackProxyEnabledSwitch = new SwitchToggle();
     private final SwitchToggle lanAccessSwitch = new SwitchToggle();
+    private final SwitchToggle lanAccessWithoutKeySwitch = new SwitchToggle();
+    private final Button resetLanAccessKeyButton = new Button(I18n.tr("configLanAccessResetKey"));
+    private Node resetLanAccessKeyRow;
     private final CheckBox enableThumbnailsCheckBox = new CheckBox(I18n.tr("configEnableThumbnails"));
     private final CheckBox wideViewCheckBox = new CheckBox(I18n.tr("configWideView"));
     private final Hyperlink wideViewHelpLink = new Hyperlink("(?)");
@@ -424,13 +427,25 @@ public class ConfigurationUI extends VBox {
                 }
                 httpsPortAutoFilledForLanToggle = false;
             }
+            refreshLanAccessControls();
             refreshServerStatusUI();
         });
+        lanAccessWithoutKeySwitch.selectedProperty().addListener((_, _, _) -> refreshLanAccessControls());
+        resetLanAccessKeyButton.setOnAction(_ -> resetLanAccessKey());
+        resetLanAccessKeyButton.setMaxWidth(Region.USE_PREF_SIZE);
+        HBox resetLanAccessRow = new HBox(resetLanAccessKeyButton);
+        resetLanAccessRow.setAlignment(Pos.CENTER_RIGHT);
+        resetLanAccessRow.setVisible(false);
+        resetLanAccessRow.setManaged(false);
+        resetLanAccessKeyRow = resetLanAccessRow;
+        lanAccessWithoutKeySwitch.setDisable(true);
         VBox serverGroup = new VBox(
                 10,
                 createServerPortRow("HTTP", serverPort, openServerLink),
                 createServerPortRow("HTTPS", httpsServerPort, openSecureServerLink),
                 createSettingSwitchRow("configEnableLanAccess", lanAccessSwitch),
+                createSettingSwitchRow("configLanAccessWithoutKey", lanAccessWithoutKeySwitch),
+                resetLanAccessKeyRow,
                 createSettingSwitchRow("configAutoRunServerOnStartup", autoRunServerOnStartupSwitch),
                 createSettingSwitchRow("configWebPlaybackProxyEnabled", webPlaybackProxyEnabledSwitch),
                 createServerActionRow()
@@ -1394,6 +1409,15 @@ public class ConfigurationUI extends VBox {
         openSecureServerLink.setManaged(running && isHttpsServerConfigured());
     }
 
+    private void refreshLanAccessControls() {
+        boolean lanEnabled = lanAccessSwitch.isSelected();
+        lanAccessWithoutKeySwitch.setDisable(!lanEnabled);
+        LanAccessSettings lanAccessSettings = LanAccessSettings.getInstance();
+        boolean keyIsInUse = lanAccessSettings.isEnabled() && lanAccessSettings.isAccessKeyRequired();
+        resetLanAccessKeyRow.setVisible(keyIsInUse);
+        resetLanAccessKeyRow.setManaged(keyIsInUse);
+    }
+
     private boolean isHttpsServerConfigured() {
         return httpsServerPort.getText() != null && !httpsServerPort.getText().trim().isBlank();
     }
@@ -1784,6 +1808,7 @@ public class ConfigurationUI extends VBox {
             autoRunServerOnStartupSwitch.setSelected(configuration.isAutoRunServerOnStartup());
             webPlaybackProxyEnabledSwitch.setSelected(configuration.isWebPlaybackProxyEnabled());
             lanAccessSwitch.setSelected(LanAccessSettings.getInstance().isEnabled());
+            lanAccessWithoutKeySwitch.setSelected(LanAccessSettings.getInstance().isAccessAllowedWithoutKey());
             resolveChainAndDeepRedirectsCheckBox.setSelected(configuration.isResolveChainAndDeepRedirects());
             cacheExpiryDays.setText(String.valueOf(service.normalizeCacheExpiryDays(configuration.getCacheExpiryDays())));
             tmdbReadAccessToken.setText(configuration.getTmdbReadAccessToken());
@@ -1806,6 +1831,7 @@ public class ConfigurationUI extends VBox {
         } finally {
             syncingConfigurationToForm = false;
         }
+        refreshLanAccessControls();
     }
 
     private String defaultHttpsServerPort(String configuredPort) {
@@ -1822,22 +1848,20 @@ public class ConfigurationUI extends VBox {
             savingConfiguration = true;
 
             Configuration previous = service.read();
-            boolean previousLanAccessEnabled = LanAccessSettings.getInstance().isEnabled();
+            LanAccessSettings lanAccessSettings = LanAccessSettings.getInstance();
+            boolean previousLanAccessEnabled = lanAccessSettings.isEnabled();
             boolean lanAccessEnabled = lanAccessSwitch.isSelected();
             boolean lanAccessChanged = previousLanAccessEnabled != lanAccessEnabled;
+            boolean previousAllowWithoutKey = lanAccessSettings.isAccessAllowedWithoutKey();
+            boolean allowWithoutKey = lanAccessWithoutKeySwitch.isSelected();
+            boolean lanAccessPolicyChanged = previousAllowWithoutKey != allowWithoutKey;
+            boolean lanAccessSettingsChanged = lanAccessChanged || lanAccessPolicyChanged;
             boolean wasAlreadyUnlocked = wasFilterAlreadyUnlocked();
             if (!ensureFilterAccessForPendingSave()) {
                 return false;
             }
-            LanAccessSetupChoice lanAccessChoice = null;
-            if (lanAccessChanged && lanAccessEnabled) {
-                lanAccessChoice = promptForLanAccessKeyRequirement();
-                if (lanAccessChoice == null) {
-                    return false;
-                }
-            }
             Configuration newConfiguration = buildConfigurationToSave(previous);
-            if (Objects.equals(previous, newConfiguration) && !lanAccessChanged) {
+            if (Objects.equals(previous, newConfiguration) && !lanAccessSettingsChanged) {
                 updatePersistedFilterState(newConfiguration);
                 refreshConfigurationBlockTitles();
                 if (!wasAlreadyUnlocked) {
@@ -1851,15 +1875,29 @@ public class ConfigurationUI extends VBox {
             }
             String issuedLanAccessKey = null;
             IOException serverRestartFailure = null;
-            if (lanAccessChanged) {
+            if (lanAccessSettingsChanged) {
                 if (lanAccessEnabled) {
-                    if (lanAccessChoice.requireKey()) {
-                        issuedLanAccessKey = LanAccessSettings.getInstance().enableAndCreateAccessKey();
+                    if (allowWithoutKey) {
+                        if (lanAccessChanged) {
+                            lanAccessSettings.enableWithoutAccessKey();
+                        } else {
+                            lanAccessSettings.setAccessAllowedWithoutKey(true);
+                        }
                     } else {
-                        LanAccessSettings.getInstance().enableWithoutAccessKey();
+                        if (lanAccessChanged) {
+                            if (lanAccessSettings.hasAccessKey()) {
+                                lanAccessSettings.enableWithExistingAccessKey();
+                            } else {
+                                issuedLanAccessKey = lanAccessSettings.enableAndCreateAccessKey();
+                            }
+                        } else if (lanAccessSettings.hasAccessKey()) {
+                            lanAccessSettings.setAccessAllowedWithoutKey(false);
+                        } else {
+                            issuedLanAccessKey = lanAccessSettings.enableAndCreateAccessKey();
+                        }
                     }
-                } else {
-                    LanAccessSettings.getInstance().disable();
+                } else if (lanAccessChanged) {
+                    lanAccessSettings.disable();
                 }
                 if (ServerUrlUtil.isServerRunning()) {
                     try {
@@ -1870,6 +1908,7 @@ public class ConfigurationUI extends VBox {
                 }
             }
             updatePersistedFilterState(newConfiguration);
+            refreshLanAccessControls();
             refreshConfigurationBlockTitles();
 
             if (!wasAlreadyUnlocked) {
@@ -1883,7 +1922,6 @@ public class ConfigurationUI extends VBox {
                 try {
                     List<String> lanUrls = ServerUrlUtil.getLanSecureServerUrls();
                     showLanAccessDetails(
-                            lanAccessChoice,
                             I18n.tr(
                                     "configLanAccessKeyIssued",
                                     issuedLanAccessKey,
@@ -1896,14 +1934,13 @@ public class ConfigurationUI extends VBox {
                 } catch (IOException certificateError) {
                     showErrorAlert(I18n.tr("configLanAccessEnableFailed", certificateError.getMessage()));
                 }
-            } else if (lanAccessChanged && lanAccessEnabled) {
+            } else if (lanAccessEnabled && (lanAccessChanged || (lanAccessPolicyChanged && allowWithoutKey))) {
                 try {
                     String secureUrls = String.join("\n", ServerUrlUtil.getLanSecureServerUrls());
                     if (secureUrls.isBlank()) {
                         secureUrls = I18n.tr("configLanAccessAddressesUnavailable");
                     }
                     showLanAccessDetails(
-                            lanAccessChoice,
                             I18n.tr(
                                     "configLanAccessNoKeyIssued",
                                     secureUrls,
@@ -1979,38 +2016,51 @@ public class ConfigurationUI extends VBox {
         return configuration;
     }
 
-    private LanAccessSetupChoice promptForLanAccessKeyRequirement() {
-        CheckBox requireKey = new CheckBox(I18n.tr("configLanAccessRequireKey"));
-        requireKey.setSelected(true);
-        VBox content = new VBox(14, requireKey);
-        content.setPadding(new Insets(12));
+    private void resetLanAccessKey() {
+        LanAccessSettings lanAccessSettings = LanAccessSettings.getInstance();
+        if (!lanAccessSettings.isEnabled() || !lanAccessSettings.isAccessKeyRequired()) {
+            return;
+        }
 
-        ButtonType enableButton = new ButtonType(
-                I18n.tr("configEnableLanAccess"),
+        ButtonType resetButtonType = new ButtonType(
+                I18n.tr("configLanAccessResetKey"),
                 ButtonBar.ButtonData.OK_DONE
         );
-        ButtonType cancelButton = new ButtonType(
-                I18n.tr("autoCancel"),
-                ButtonBar.ButtonData.CANCEL_CLOSE
+        ButtonType cancelButtonType = new ButtonType(I18n.tr("autoCancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert confirmation = new Alert(
+                Alert.AlertType.CONFIRMATION,
+                I18n.tr("configLanAccessResetKeyPrompt"),
+                resetButtonType,
+                cancelButtonType
         );
-        Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle(I18n.tr("configEnableLanAccess"));
-        dialog.setHeaderText(I18n.tr("configEnableLanAccess"));
-        dialog.setResultConverter(buttonType -> buttonType);
-        dialog.getDialogPane().getButtonTypes().setAll(enableButton, cancelButton);
-        dialog.getDialogPane().setContent(content);
+        confirmation.setTitle(I18n.tr("configLanAccessResetKey"));
+        confirmation.setHeaderText(I18n.tr("configLanAccessResetKey"));
         ThemedDialogSupport.prepare(
-                dialog,
+                confirmation,
                 getScene() == null ? ThemedDialogSupport.activeOwnerWindow() : getScene().getWindow(),
                 "uiptv-alert-dialog"
         );
-        ButtonType selected = dialog.showAndWait().orElse(null);
-        return enableButton.equals(selected)
-                ? new LanAccessSetupChoice(requireKey.isSelected(), dialog)
-                : null;
+        if (!resetButtonType.equals(confirmation.showAndWait().orElse(cancelButtonType))) {
+            return;
+        }
+
+        try {
+            String newAccessKey = lanAccessSettings.resetAccessKey();
+            List<String> lanUrls = ServerUrlUtil.getLanSecureServerUrls();
+            showLanAccessDetails(I18n.tr(
+                    "configLanAccessKeyIssued",
+                    newAccessKey,
+                    ServerUrlUtil.getHttpsCertificateFingerprint(),
+                    lanUrls.isEmpty()
+                            ? I18n.tr("configLanAccessAddressesUnavailable")
+                            : String.join("\n", lanUrls)
+            ));
+        } catch (IOException | IllegalStateException error) {
+            showErrorAlert(I18n.tr("configLanAccessEnableFailed", error.getMessage()));
+        }
     }
 
-    private void showLanAccessDetails(LanAccessSetupChoice choice, String message) {
+    private void showLanAccessDetails(String message) {
         TextArea details = new TextArea(message);
         details.setEditable(false);
         details.setWrapText(true);
@@ -2020,14 +2070,18 @@ public class ConfigurationUI extends VBox {
         details.setMaxWidth(720);
 
         ButtonType closeButton = new ButtonType(I18n.tr(I18N_COMMON_CLOSE), ButtonBar.ButtonData.OK_DONE);
-        Dialog<ButtonType> dialog = choice.dialog();
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(I18n.tr("configEnableLanAccess"));
+        dialog.setHeaderText(I18n.tr("configEnableLanAccess"));
         dialog.getDialogPane().getButtonTypes().setAll(closeButton);
         dialog.getDialogPane().setContent(details);
-        ThemedDialogSupport.styleDialogButtons(dialog);
+        ThemedDialogSupport.prepare(
+                dialog,
+                getScene() == null ? ThemedDialogSupport.activeOwnerWindow() : getScene().getWindow(),
+                "uiptv-alert-dialog"
+        );
         dialog.showAndWait();
     }
-
-    private record LanAccessSetupChoice(boolean requireKey, Dialog<ButtonType> dialog) {}
 
     private boolean wasFilterAlreadyUnlocked() {
         FilterLockService filterLockService = FilterLockService.getInstance();
