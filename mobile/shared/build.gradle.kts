@@ -118,7 +118,7 @@ val mobileMessageKeys = listOf(
     "mobileCountSeriesSingular", "mobileCountSeriesPlural",
     "mobileCountEpisodeSingular", "mobileCountEpisodePlural", "epgMobileNoGuide",
     "epgMobileSourceUnavailable",
-    "autoWatching", "autoCouldNotPlayVideoUnsupportedFormatOrNetworkError",
+    "autoWatching", "autoSeasonNumber", "autoEpisodeNumber", "autoCouldNotPlayVideoUnsupportedFormatOrNetworkError",
     "autoRetryingStream", "autoFailedToReconnectAfter5Attempts", "commonSearch", "autoManageMACAddresses",
     "configEnableEpg", "epgEnablePlaybackOnly", "epgMobilePlaybackOnlyNeedsEpg",
     "configGlobalEpgSource", "configEpgRefreshInterval", "configEpgRefreshIntervalHelp",

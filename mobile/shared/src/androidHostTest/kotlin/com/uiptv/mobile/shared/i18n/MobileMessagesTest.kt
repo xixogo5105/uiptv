@@ -24,7 +24,9 @@ class MobileMessagesTest {
             "configAccentOrange",
             "configAccentYellow",
             "configAccentGreen",
-            "configAccentGraphite"
+            "configAccentGraphite",
+            "autoSeasonNumber",
+            "autoEpisodeNumber"
         )
         try {
             for (locale in listOf(Locale.US, Locale.UK, Locale.FRANCE, Locale.forLanguageTag("ar-SA"))) {

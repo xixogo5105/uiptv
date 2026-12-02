@@ -2457,14 +2457,18 @@ private fun WatchingNowSeriesDetail(
     modifier: Modifier = Modifier
 ) {
     val seasonTabs = remember(episodes) { episodes.seasonTabs() }
-    val watchedSeasonKey = remember(episodes) { episodes.firstOrNull { it.isWatched }?.seasonTab()?.key.orEmpty() }
-    var selectedSeasonKey by rememberSaveable(series.accountId, series.categoryProviderId, series.contentId) { mutableStateOf(watchedSeasonKey) }
+    val preferredSeasonKey = remember(seasonTabs) {
+        seasonTabs.firstOrNull { it.label == "1" }?.key
+            ?: seasonTabs.firstOrNull { it.key.startsWith("season:") }?.key
+            ?: seasonTabs.firstOrNull()?.key.orEmpty()
+    }
+    var selectedSeasonKey by rememberSaveable(series.accountId, series.categoryProviderId, series.contentId) { mutableStateOf(preferredSeasonKey) }
     var seasonPickedByUser by rememberSaveable(series.accountId, series.categoryProviderId, series.contentId) { mutableStateOf(false) }
     val activeSeasonKey = seasonTabs.firstOrNull { it.key == selectedSeasonKey }?.key
-        ?: seasonTabs.firstOrNull { it.key == watchedSeasonKey }?.key
+        ?: seasonTabs.firstOrNull { it.key == preferredSeasonKey }?.key
         ?: seasonTabs.firstOrNull()?.key.orEmpty()
-    LaunchedEffect(seasonTabs, watchedSeasonKey, activeSeasonKey, seasonPickedByUser) {
-        val preferred = if (!seasonPickedByUser && watchedSeasonKey.isNotBlank()) watchedSeasonKey else activeSeasonKey
+    LaunchedEffect(seasonTabs, preferredSeasonKey, activeSeasonKey, seasonPickedByUser) {
+        val preferred = if (!seasonPickedByUser && preferredSeasonKey.isNotBlank()) preferredSeasonKey else activeSeasonKey
         if (preferred != selectedSeasonKey) selectedSeasonKey = preferred
     }
     val visibleEpisodes = remember(episodes, activeSeasonKey) {
@@ -2497,7 +2501,7 @@ private fun WatchingNowSeriesDetail(
             }
         }
         if (visibleEpisodes.isNotEmpty()) item {
-            Text("Episodes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Episodes", style = MaterialTheme.typography.titleMedium, color = DeepNightText, fontWeight = FontWeight.SemiBold)
         }
         if (episodes.isEmpty()) item { EmptyState(emptyTitle, emptyDetail) }
         items(visibleEpisodes, key = { it.stableWatchingNowEpisodeKey() }) { episode ->
@@ -2614,7 +2618,7 @@ private fun EpisodeDetails(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                episode.title,
+                episodeDisplayTitle(episode),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium,
                 color = textColor,
@@ -2637,6 +2641,17 @@ private fun EpisodeDetails(
             style = MaterialTheme.typography.bodyMedium
         )
     }
+}
+
+private fun episodeDisplayTitle(episode: MobileWatchingNowEpisode): String {
+    val season = episode.resolvedSeason().trim()
+    val episodeNumber = episode.resolvedEpisodeNumber().trim()
+    if (season.isBlank() || episodeNumber.isBlank()) return episode.title
+
+    fun padded(value: String): String = value.toIntOrNull()?.toString()?.padStart(2, '0') ?: value
+    val prefix = "${MobileMessages.text("autoSeasonNumber", padded(season))} - " +
+        MobileMessages.text("autoEpisodeNumber", padded(episodeNumber))
+    return "$prefix: ${episode.title}"
 }
 
 @Composable

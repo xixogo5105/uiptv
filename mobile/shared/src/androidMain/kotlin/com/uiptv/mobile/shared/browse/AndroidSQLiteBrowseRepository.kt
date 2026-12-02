@@ -1928,6 +1928,8 @@ class AndroidSQLiteBrowseRepository(
                 episode
             } else {
                 episode.copy(
+                    season = episode.season.ifBlank { match.season },
+                    episodeNumber = episode.episodeNumber.ifBlank { match.episodeNumber },
                     title = if (episode.title.isGenericEpisodeTitle() && match.title.isNotBlank()) match.title else episode.title,
                     logo = firstNonBlank(match.logo, episode.logo),
                     plot = firstNonBlank(match.plot, episode.plot),
