@@ -9,29 +9,55 @@ import java.net.URLEncoder
 import java.net.URL
 import java.util.Locale
 
-class AndroidImdbMetadataService(
-    private val databaseHelper: AndroidUiptvDatabaseHelper,
-    private val httpGet: (String, Map<String, String>) -> String = ::defaultHttpGet
+class AndroidImdbMetadataService private constructor(
+    private val databaseHelper: AndroidUiptvDatabaseHelper?,
+    private val httpGet: (String, Map<String, String>) -> String,
+    private val fixedMetadataConfig: MetadataConfig?
 ) : AndroidImdbMetadataProvider {
-    override fun findSeriesDetails(title: String, preferredImdbId: String, hints: List<String>): AndroidImdbMetadata {
+    constructor(
+        databaseHelper: AndroidUiptvDatabaseHelper,
+        httpGet: (String, Map<String, String>) -> String = ::defaultHttpGet
+    ) : this(databaseHelper, httpGet, null)
+
+    internal constructor(
+        metadataEnabled: Boolean,
+        tmdbToken: String,
+        languageTag: String,
+        httpGet: (String, Map<String, String>) -> String
+    ) : this(
+        databaseHelper = null,
+        httpGet = httpGet,
+        fixedMetadataConfig = MetadataConfig(metadataEnabled, tmdbToken, languageTag)
+    )
+
+    override fun findSeriesDetails(title: String, preferredImdbId: String, hints: List<String>): AndroidImdbMetadata =
+        findSeriesDetails(title, preferredImdbId, hints, emptyList())
+
+    override fun findSeriesDetails(
+        title: String,
+        preferredImdbId: String,
+        hints: List<String>,
+        episodes: List<AndroidEpisodeMetadata>
+    ): AndroidImdbMetadata {
         if (!metadataEnabled()) {
             return AndroidImdbMetadata()
         }
-        return findBestEffort(title, preferredImdbId, moviePreferred = false, hints = hints)
+        return findBestEffort(title, preferredImdbId, moviePreferred = false, hints = hints, requestedEpisodes = episodes)
     }
 
     override fun findMovieDetails(title: String, preferredImdbId: String, hints: List<String>): AndroidImdbMetadata {
         if (!metadataEnabled()) {
             return AndroidImdbMetadata()
         }
-        return findBestEffort(title, preferredImdbId, moviePreferred = true, hints = hints)
+        return findBestEffort(title, preferredImdbId, moviePreferred = true, hints = hints, requestedEpisodes = emptyList())
     }
 
     private fun findBestEffort(
         rawTitle: String,
         preferredImdbId: String,
         moviePreferred: Boolean,
-        hints: List<String>
+        hints: List<String>,
+        requestedEpisodes: List<AndroidEpisodeMetadata>
     ): AndroidImdbMetadata {
         if (rawTitle.isBlank() && preferredImdbId.isBlank()) {
             return AndroidImdbMetadata()
@@ -40,7 +66,7 @@ class AndroidImdbMetadataService(
         val candidate = searchBestCandidate(searchQueries)
         val imdbId = resolvePreferredImdbId(preferredImdbId, candidate)
         if (imdbId.isBlank()) {
-            return AndroidImdbMetadata()
+            return fetchTmdbDetailsByTitle(rawTitle, hints, moviePreferred, requestedEpisodes).toMetadata()
         }
 
         val details = JSONObject()
@@ -57,7 +83,7 @@ class AndroidImdbMetadataService(
         val secondary = if (moviePreferred) fetchCinemetaSeriesDetails(imdbId) else fetchCinemetaMovieDetails(imdbId)
         mergeInto(details, primary, replace = false)
         mergeInto(details, secondary, replace = false, copyEpisodes = details.optJSONArray(KEY_EPISODES_META) == null)
-        applyTmdbLocalization(details, primary, secondary, moviePreferred)
+        applyTmdbLocalization(details, primary, secondary, moviePreferred, rawTitle, hints, requestedEpisodes)
         return details.toMetadata()
     }
 
@@ -202,6 +228,7 @@ class AndroidImdbMetadataService(
             .put(KEY_DIRECTOR, joinStringArray(meta.optJSONArray(KEY_DIRECTOR), 4).ifBlank { meta.optString(KEY_DIRECTOR) })
             .put(KEY_RELEASE_DATE, meta.optString("releaseInfo").ifBlank { meta.optString("released").take(10) })
             .put(KEY_RATING, meta.optString("imdbRating"))
+        .put(KEY_BACKDROP, meta.optString("background").ifBlank { meta.optString("backdrop") })
             .apply {
                 if (meta.has("moviedb_id")) {
                     put(KEY_TMDB_MEDIA_ID, meta.opt("moviedb_id")?.toString().orEmpty())
@@ -263,28 +290,140 @@ class AndroidImdbMetadataService(
             if (showId <= 0) JSONArray() else JSONArray(readUrl("https://api.tvmaze.com/shows/$showId/episodes"))
         }.getOrDefault(JSONArray())
 
-    private fun applyTmdbLocalization(details: JSONObject, primary: JSONObject, secondary: JSONObject, moviePreferred: Boolean) {
+    private fun applyTmdbLocalization(
+        details: JSONObject,
+        primary: JSONObject,
+        secondary: JSONObject,
+        moviePreferred: Boolean,
+        rawTitle: String,
+        hints: List<String>,
+        requestedEpisodes: List<AndroidEpisodeMetadata>
+    ) {
         val config = metadataConfig()
-        val localeTag = config.languageTag
-        if (localeTag.isBlank() || localeTag.lowercase(Locale.ROOT).startsWith("en") || config.tmdbToken.isBlank()) {
+        val localeTag = config.languageTag.ifBlank { "en-US" }
+        if (config.tmdbToken.isBlank()) {
             return
         }
-        val tmdbId = primary.optString(KEY_TMDB_MEDIA_ID).ifBlank { secondary.optString(KEY_TMDB_MEDIA_ID) }
+        val mediaType = if (moviePreferred) "movie" else "tv"
+        val imdbId = details.optString(KEY_TMDB)
+        val tmdbId = primary.optString(KEY_TMDB_MEDIA_ID)
+            .ifBlank { secondary.optString(KEY_TMDB_MEDIA_ID) }
+            .ifBlank { findTmdbIdByImdb(imdbId, mediaType, localeTag, config.tmdbToken) }
+            .ifBlank { findTmdbIdByTitle(rawTitle, hints, mediaType, localeTag, config.tmdbToken) }
         if (tmdbId.isBlank()) {
             return
         }
-        val localized = fetchTmdbLocalizedDetails(tmdbId, if (moviePreferred) "movie" else "tv", localeTag, config.tmdbToken)
+        val localized = fetchTmdbLocalizedDetails(tmdbId, mediaType, localeTag, config.tmdbToken)
             .takeIf { it.length() > 0 }
             ?: fetchTmdbLocalizedDetails(tmdbId, if (moviePreferred) "tv" else "movie", localeTag, config.tmdbToken)
+        details.put(KEY_TMDB_MEDIA_ID, tmdbId)
         replaceIfPresent(details, localized, KEY_NAME)
         replaceIfPresent(details, localized, KEY_PLOT)
         replaceIfPresent(details, localized, KEY_GENRE)
         replaceIfPresent(details, localized, KEY_RELEASE_DATE)
         mergeIfPresent(details, localized, KEY_COVER)
         mergeIfPresent(details, localized, KEY_RATING)
+        replaceIfPresent(details, localized, KEY_BACKDROP)
         if (!moviePreferred) {
-            enrichEpisodesMetaWithTmdb(details.optJSONArray(KEY_EPISODES_META), tmdbId, localeTag, config.tmdbToken)
+            val episodes = episodeMetadataRows(details.optJSONArray(KEY_EPISODES_META), requestedEpisodes)
+            enrichEpisodesMetaWithTmdb(episodes, tmdbId, localeTag, config.tmdbToken)
+            if (episodes.length() > 0) details.put(KEY_EPISODES_META, episodes)
         }
+    }
+
+    private fun fetchTmdbDetailsByTitle(
+        rawTitle: String,
+        hints: List<String>,
+        moviePreferred: Boolean,
+        requestedEpisodes: List<AndroidEpisodeMetadata>
+    ): JSONObject {
+        val config = metadataConfig()
+        if (config.tmdbToken.isBlank() || rawTitle.isBlank()) return JSONObject()
+        val localeTag = config.languageTag.ifBlank { "en-US" }
+        val mediaType = if (moviePreferred) "movie" else "tv"
+        val tmdbId = findTmdbIdByTitle(rawTitle, hints, mediaType, localeTag, config.tmdbToken)
+        if (tmdbId.isBlank()) return JSONObject()
+        val details = fetchTmdbLocalizedDetails(tmdbId, mediaType, localeTag, config.tmdbToken)
+        if (details.length() == 0) return details
+        details.put(KEY_TMDB_MEDIA_ID, tmdbId)
+        if (!moviePreferred) {
+            val episodes = episodeMetadataRows(null, requestedEpisodes)
+            enrichEpisodesMetaWithTmdb(episodes, tmdbId, localeTag, config.tmdbToken)
+            if (episodes.length() > 0) details.put(KEY_EPISODES_META, episodes)
+        }
+        return details
+    }
+
+    private fun findTmdbIdByImdb(imdbId: String, mediaType: String, localeTag: String, token: String): String {
+        if (!isLikelyImdbId(imdbId)) return ""
+        return runCatching {
+            val url = "$TMDB_BASE_URL/find/${imdbId.url()}?external_source=imdb_id&language=${localeTag.url()}"
+            val payload = JSONObject(readUrl(url, buildTmdbHeaders(token)))
+            val resultKeys = if (mediaType == "movie") listOf("movie_results", "tv_results") else listOf("tv_results", "movie_results")
+            resultKeys.firstNotNullOfOrNull { key ->
+                payload.optJSONArray(key)?.optJSONObject(0)?.opt("id")?.toString()?.takeIf { it.isNotBlank() }
+            }.orEmpty()
+        }.getOrDefault("")
+    }
+
+    private fun findTmdbIdByTitle(
+        rawTitle: String,
+        hints: List<String>,
+        mediaType: String,
+        localeTag: String,
+        token: String
+    ): String {
+        val queries = (listOf(rawTitle) + hints).map(String::trim).filter { it.length >= 2 }.distinct()
+        if (queries.isEmpty()) return ""
+        var bestId = ""
+        var bestScore = Int.MIN_VALUE
+        for (query in queries) {
+            val results = runCatching {
+                val url = "$TMDB_BASE_URL/search/$mediaType?query=${query.url()}&language=${localeTag.url()}"
+                JSONObject(readUrl(url, buildTmdbHeaders(token))).optJSONArray("results")
+            }.getOrNull() ?: continue
+            for (index in 0 until results.length()) {
+                val result = results.optJSONObject(index) ?: continue
+                val title = result.optString(KEY_NAME).ifBlank { result.optString(KEY_TITLE) }
+                    .ifBlank { result.optString("original_name").ifBlank { result.optString("original_title") } }
+                val id = result.opt("id")?.toString().orEmpty()
+                if (title.isBlank() || id.isBlank()) continue
+                val score = scoreCandidate(rawTitle, title, mediaType)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestId = id
+                }
+            }
+        }
+        return bestId.takeIf { bestScore >= 40 }.orEmpty()
+    }
+
+    private fun episodeMetadataRows(
+        existing: JSONArray?,
+        requestedEpisodes: List<AndroidEpisodeMetadata>
+    ): JSONArray {
+        val rows = JSONArray()
+        val knownKeys = mutableSetOf<String>()
+        if (existing != null) {
+            for (index in 0 until existing.length()) {
+                val row = existing.optJSONObject(index) ?: continue
+                rows.put(row)
+                episodeKey(row.optString(KEY_SEASON), row.optString(KEY_EPISODE_NUMBER))?.let(knownKeys::add)
+            }
+        }
+        requestedEpisodes.forEach { episode ->
+            val key = episodeKey(episode.season, episode.episodeNumber) ?: return@forEach
+            if (knownKeys.add(key)) {
+                rows.put(JSONObject().put(KEY_SEASON, episode.season).put(KEY_EPISODE_NUMBER, episode.episodeNumber))
+            }
+        }
+        return rows
+    }
+
+    private fun episodeKey(season: String, episode: String): String? {
+        val normalizedSeason = safeNumeric(season)
+        val normalizedEpisode = safeNumeric(episode)
+        return if (normalizedSeason.isBlank() || normalizedEpisode.isBlank()) null else "$normalizedSeason:$normalizedEpisode"
     }
 
     private fun fetchTmdbLocalizedDetails(tmdbId: String, mediaType: String, localeTag: String, token: String): JSONObject =
@@ -294,13 +433,16 @@ class AndroidImdbMetadataService(
             JSONObject()
                 .put(KEY_NAME, payload.optString(KEY_NAME).ifBlank { payload.optString(KEY_TITLE) })
                 .put(KEY_PLOT, payload.optString(KEY_OVERVIEW))
-                .put(KEY_RATING, payload.optDouble("vote_average", 0.0).toString())
                 .put(KEY_RELEASE_DATE, payload.optString("release_date").ifBlank { payload.optString("first_air_date") })
                 .apply {
+                    payload.optDouble("vote_average", 0.0).takeIf { it > 0.0 }?.let { put(KEY_RATING, it.toString()) }
                     val genres = joinGenreNames(payload.optJSONArray("genres"))
                     if (genres.isNotBlank()) put(KEY_GENRE, genres)
                     payload.optString("poster_path").takeIf { it.isNotBlank() }?.let {
                         put(KEY_COVER, "https://image.tmdb.org/t/p/w500$it")
+                    }
+                    payload.optString("backdrop_path").takeIf { it.isNotBlank() }?.let {
+                        put(KEY_BACKDROP, "https://image.tmdb.org/t/p/original$it")
                     }
                 }
         }.getOrDefault(JSONObject())
@@ -326,7 +468,9 @@ class AndroidImdbMetadataService(
                 sanitizeEpisodeTitle(episode.optString(KEY_NAME)).takeIf { it.isNotBlank() }?.let { target.put(KEY_TITLE, it) }
                 episode.optString(KEY_OVERVIEW).takeIf { it.isNotBlank() }?.let { target.put(KEY_PLOT, it) }
                 episode.optString("air_date").takeIf { it.isNotBlank() }?.let { target.put(KEY_RELEASE_DATE, it) }
-                episode.optString("still_path").takeIf { it.isNotBlank() }?.let { target.put(KEY_LOGO, "https://image.tmdb.org/t/p/w500$it") }
+                episode.optString("still_path").takeIf { it.isNotBlank() }?.let {
+                    target.put(KEY_LOGO, "https://image.tmdb.org/t/p/original$it")
+                }
             }
         }
     }
@@ -345,7 +489,7 @@ class AndroidImdbMetadataService(
     }
 
     private fun mergeInto(target: JSONObject, source: JSONObject, replace: Boolean, copyEpisodes: Boolean = true) {
-        val keys = listOf(KEY_NAME, KEY_COVER, KEY_PLOT, KEY_CAST, KEY_DIRECTOR, KEY_GENRE, KEY_RELEASE_DATE, KEY_RATING, KEY_TMDB, KEY_IMDB_URL, KEY_TMDB_MEDIA_ID)
+        val keys = listOf(KEY_NAME, KEY_COVER, KEY_BACKDROP, KEY_PLOT, KEY_CAST, KEY_DIRECTOR, KEY_GENRE, KEY_RELEASE_DATE, KEY_RATING, KEY_TMDB, KEY_IMDB_URL, KEY_TMDB_MEDIA_ID)
         keys.forEach { key ->
             if (replace) replaceIfPresent(target, source, key) else mergeIfPresent(target, source, key)
         }
@@ -366,7 +510,8 @@ class AndroidImdbMetadataService(
             rating = optString(KEY_RATING),
             tmdb = optString(KEY_TMDB),
             imdbUrl = optString(KEY_IMDB_URL),
-            episodesMeta = optJSONArray(KEY_EPISODES_META).toEpisodeMetadata()
+            episodesMeta = optJSONArray(KEY_EPISODES_META).toEpisodeMetadata(),
+            backdrop = optString(KEY_BACKDROP)
         )
 
     private fun JSONArray?.toEpisodeMetadata(): List<AndroidEpisodeMetadata> {
@@ -395,7 +540,8 @@ class AndroidImdbMetadataService(
         metadataConfig().enableThumbnails
 
     private fun metadataConfig(): MetadataConfig {
-        val db = databaseHelper.readableDatabase
+        fixedMetadataConfig?.let { return it }
+        val db = requireNotNull(databaseHelper).readableDatabase
         return db.rawQuery(
             "SELECT enableThumbnails, tmdbReadAccessToken, languageLocale FROM Configuration ORDER BY id LIMIT 1",
             null
@@ -585,6 +731,7 @@ class AndroidImdbMetadataService(
         private const val JSON_SUFFIX = ".json"
         private const val USER_AGENT_BROWSER = "Mozilla/5.0"
         private const val KEY_CAST = "cast"
+        private const val KEY_BACKDROP = "backdrop"
         private const val KEY_COVER = "cover"
         private const val KEY_DIRECTOR = "director"
         private const val KEY_EPISODE_NUMBER = "episodeNum"

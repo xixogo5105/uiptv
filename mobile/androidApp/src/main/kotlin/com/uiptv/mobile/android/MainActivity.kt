@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
                         },
                         listWatchingNow = browseRepository::listWatchingNow,
                         listWatchingNowEpisodes = browseRepository::listWatchingNowEpisodes,
+                        enrichBrowseItem = browseRepository::enrichBrowseItem,
                         enrichWatchingNowItem = browseRepository::enrichWatchingNowItem,
                         enrichSeriesDetails = browseRepository::enrichSeriesDetails,
                         markWatchingNowEpisode = browseRepository::markWatchingNowEpisode,

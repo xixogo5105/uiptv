@@ -788,6 +788,45 @@ class AndroidSQLiteBrowseRepository(
         }
     }
 
+    override suspend fun enrichBrowseItem(item: MobileBrowseItem): MobileBrowseItem = withContext(Dispatchers.IO) {
+        if (item.mode != BrowseMode.VOD) {
+            return@withContext item
+        }
+        val enriched = enrichWatchingNowItem(
+            MobileWatchingNowItem(
+                rowId = item.rowId,
+                accountId = item.accountId,
+                accountName = item.accountName,
+                mode = item.mode,
+                title = item.name,
+                subtitle = item.categoryTitle,
+                command = item.command,
+                logo = item.logo,
+                categoryProviderId = item.categoryProviderId,
+                categoryRowId = item.categoryRowId,
+                contentId = item.channelId,
+                plot = item.plot,
+                releaseDate = item.releaseDate,
+                rating = item.rating,
+                duration = item.duration,
+                genre = item.genre,
+                imdbUrl = item.imdbUrl,
+                backdrop = item.backdrop
+            )
+        )
+        item.copy(
+            name = enriched.title,
+            logo = enriched.logo,
+            backdrop = enriched.backdrop,
+            plot = enriched.plot,
+            releaseDate = enriched.releaseDate,
+            rating = enriched.rating,
+            duration = enriched.duration,
+            genre = enriched.genre,
+            imdbUrl = enriched.imdbUrl
+        )
+    }
+
     override suspend fun enrichSeriesDetails(
         series: MobileWatchingNowItem,
         episodes: List<MobileWatchingNowEpisode>
@@ -801,7 +840,13 @@ class AndroidSQLiteBrowseRepository(
                 metadataProvider.findSeriesDetails(
                     title = series.title,
                     preferredImdbId = series.imdbIdCandidate(),
-                    hints = hints
+                    hints = hints,
+                    episodes = episodes.map {
+                        AndroidEpisodeMetadata(
+                            season = it.resolvedSeason(),
+                            episodeNumber = it.resolvedEpisodeNumber()
+                        )
+                    }
                 )
             }.getOrDefault(AndroidImdbMetadata())
         }
@@ -1837,12 +1882,13 @@ class AndroidSQLiteBrowseRepository(
         copy(
             title = if (replaceTitle && metadata.name.isNotBlank()) metadata.name else title,
             logo = firstNonBlank(logo, metadata.cover),
-            plot = firstNonBlank(plot, metadata.plot),
-            releaseDate = firstNonBlank(releaseDate, metadata.releaseDate),
-            rating = firstNonBlank(rating, metadata.rating),
+            plot = firstNonBlank(metadata.plot, plot),
+            releaseDate = firstNonBlank(metadata.releaseDate, releaseDate),
+            rating = firstNonBlank(metadata.rating, rating),
             duration = firstNonBlank(duration, metadata.duration),
-            genre = firstNonBlank(genre, metadata.genre),
-            imdbUrl = firstNonBlank(imdbUrl, metadata.imdbUrl)
+            genre = firstNonBlank(metadata.genre, genre),
+            imdbUrl = firstNonBlank(imdbUrl, metadata.imdbUrl),
+            backdrop = firstNonBlank(metadata.backdrop, backdrop)
         )
 
     private fun MobileWatchingNowItem.imdbIdCandidate(): String =
@@ -1883,10 +1929,10 @@ class AndroidSQLiteBrowseRepository(
             } else {
                 episode.copy(
                     title = if (episode.title.isGenericEpisodeTitle() && match.title.isNotBlank()) match.title else episode.title,
-                    logo = firstNonBlank(episode.logo, match.logo),
-                    plot = firstNonBlank(episode.plot, match.plot),
-                    releaseDate = firstNonBlank(episode.releaseDate, match.releaseDate),
-                    rating = firstNonBlank(episode.rating, match.rating)
+                    logo = firstNonBlank(match.logo, episode.logo),
+                    plot = firstNonBlank(match.plot, episode.plot),
+                    releaseDate = firstNonBlank(match.releaseDate, episode.releaseDate),
+                    rating = firstNonBlank(match.rating, episode.rating)
                 )
             }
         }

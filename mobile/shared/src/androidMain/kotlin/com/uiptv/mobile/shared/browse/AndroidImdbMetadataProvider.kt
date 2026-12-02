@@ -2,6 +2,12 @@ package com.uiptv.mobile.shared.browse
 
 interface AndroidImdbMetadataProvider {
     fun findSeriesDetails(title: String, preferredImdbId: String, hints: List<String>): AndroidImdbMetadata
+    fun findSeriesDetails(
+        title: String,
+        preferredImdbId: String,
+        hints: List<String>,
+        episodes: List<AndroidEpisodeMetadata>
+    ): AndroidImdbMetadata = findSeriesDetails(title, preferredImdbId, hints)
     fun findMovieDetails(title: String, preferredImdbId: String, hints: List<String>): AndroidImdbMetadata
 }
 
@@ -17,7 +23,8 @@ data class AndroidImdbMetadata(
     val tmdb: String = "",
     val imdbUrl: String = "",
     val duration: String = "",
-    val episodesMeta: List<AndroidEpisodeMetadata> = emptyList()
+    val episodesMeta: List<AndroidEpisodeMetadata> = emptyList(),
+    val backdrop: String = ""
 )
 
 data class AndroidEpisodeMetadata(

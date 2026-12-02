@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.drawscope.scale
@@ -320,6 +321,7 @@ internal fun MobileVodDetail(
     onToggleBookmark: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val heroArtwork = item.backdrop.ifBlank { item.logo }.maximumResolutionArtwork()
     Column(modifier.fillMaxSize()) {
         MobileScreenHeader(item.name, item.categoryTitle, onBack = onBack)
         Column(
@@ -331,8 +333,10 @@ internal fun MobileVodDetail(
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
-                if (item.logo.isNotBlank()) {
-                    logoRenderer(item.logo, "Poster ${item.name}", Modifier.fillMaxSize())
+                if (heroArtwork.isNotBlank()) {
+                    CompositionLocalProvider(LocalMobileArtworkContentScale provides ContentScale.Crop) {
+                        logoRenderer(heroArtwork, "${item.name} backdrop", Modifier.fillMaxSize())
+                    }
                 } else {
                     Icon(Icons.Outlined.Movie, contentDescription = null, modifier = Modifier.size(64.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)

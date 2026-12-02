@@ -192,7 +192,6 @@ typealias LogoRenderer = @Composable (String, String, Modifier) -> Unit
 typealias PlayerIconRenderer = @Composable (PlayerChoice, Modifier) -> Unit
 
 val LocalMobileArtworkContentScale = staticCompositionLocalOf { ContentScale.Fit }
-val LocalMobilePortraitArtworkOnly = staticCompositionLocalOf { false }
 
 private val DeepNightPrimaryBase = Color(0xFFB7C6FF)
 private val DeepNightSurfaceBase = Color(0xFF111318)
@@ -837,6 +836,10 @@ private fun ChannelsScreen(
             running = true
             if (!forcePlayerPicker && item.mode == BrowseMode.VOD) {
                 selectedBrowseVod = item
+                runCatching { browseActions.enrichBrowseItem(item) }
+                    .onSuccess { enriched ->
+                        if (selectedBrowseVod?.rowId == item.rowId) selectedBrowseVod = enriched
+                    }
             } else if (!forcePlayerPicker && item.mode == BrowseMode.SERIES && item.command.isBlank()) {
                 val series = item.toWatchingNowSeriesItem()
                 runCatching { browseActions.listWatchingNowEpisodes(series) }
@@ -2446,27 +2449,7 @@ private fun WatchingNowSeriesDetail(
             }
         }
         if (visibleEpisodes.isNotEmpty()) item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Episodes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val artworkWidth = if (wideLayout) {
-                        (maxWidth * 0.48f).coerceAtMost(420.dp)
-                    } else {
-                        (maxWidth * 0.82f).coerceAtMost(380.dp)
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(visibleEpisodes, key = { "art:${it.stableWatchingNowEpisodeKey()}" }) { episode ->
-                            EpisodeArtworkCarouselItem(
-                                episode = episode,
-                                showThumbnail = showThumbnail,
-                                logoRenderer = logoRenderer,
-                                width = artworkWidth,
-                                onPlay = { onPlayEpisode(episode, visibleEpisodes) }
-                            )
-                        }
-                    }
-                }
-            }
+            Text("Episodes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
         if (episodes.isEmpty()) item { EmptyState(emptyTitle, emptyDetail) }
         items(visibleEpisodes, key = { it.stableWatchingNowEpisodeKey() }) { episode ->
@@ -2609,34 +2592,6 @@ private fun EpisodeDetails(
 }
 
 @Composable
-private fun EpisodeArtworkCarouselItem(
-    episode: MobileWatchingNowEpisode,
-    showThumbnail: Boolean,
-    logoRenderer: LogoRenderer,
-    width: androidx.compose.ui.unit.Dp,
-    onPlay: () -> Unit
-) {
-    Column(
-        modifier = Modifier.width(width).clickable(onClick = onPlay),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        EpisodeArtwork(
-            episode = episode,
-            showThumbnail = showThumbnail,
-            logoRenderer = logoRenderer,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-        )
-        Text(
-            episode.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
 private fun SeriesMetadataHeader(
     series: MobileWatchingNowItem,
     showThumbnail: Boolean,
@@ -2652,16 +2607,16 @@ private fun SeriesMetadataHeader(
         val wide = maxWidth >= 600.dp
         val heroTextWidth = if (wide) maxWidth * 0.60f else maxWidth
         val heroMinHeight = if (wide) 360.dp else 320.dp
-        val posterWidth = (maxWidth * 0.38f).coerceAtMost(heroMinHeight * 0.78f)
+        val heroArtwork = series.backdrop.ifBlank { series.logo }.maximumResolutionArtwork()
         Box(
             Modifier.fillMaxWidth().heightIn(min = heroMinHeight)
                 .clip(RoundedCornerShape(18.dp)).background(DeepNightSurfaceHighest)
         ) {
-            if (showThumbnail && series.logo.isNotBlank()) {
+            if (showThumbnail && heroArtwork.isNotBlank()) {
                 CompositionLocalProvider(LocalMobileArtworkContentScale provides ContentScale.Crop) {
                     logoRenderer(
-                        series.logo.maximumResolutionArtwork(),
-                        "Backdrop ${series.title}",
+                        heroArtwork,
+                        "${series.title} backdrop",
                         Modifier.matchParentSize()
                     )
                 }
@@ -2678,27 +2633,6 @@ private fun SeriesMetadataHeader(
                     Brush.verticalGradient(listOf(Color(0x44080B10), Color.Transparent, Color(0xCC080B10)))
                 )
             )
-            if (wide && showThumbnail && series.logo.isNotBlank()) {
-                Box(Modifier.matchParentSize()) {
-                    Box(Modifier.align(Alignment.CenterEnd).width(posterWidth).fillMaxHeight()) {
-                        CompositionLocalProvider(
-                            LocalMobileArtworkContentScale provides ContentScale.Fit,
-                            LocalMobilePortraitArtworkOnly provides true
-                        ) {
-                            logoRenderer(
-                                series.logo.maximumResolutionArtwork(),
-                                "${series.title} poster",
-                                Modifier.matchParentSize()
-                            )
-                        }
-                        Box(
-                            Modifier.align(Alignment.CenterStart).width(36.dp).fillMaxHeight().background(
-                                Brush.horizontalGradient(listOf(Color(0x66080B10), Color.Transparent))
-                            )
-                        )
-                    }
-                }
-            }
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2754,7 +2688,7 @@ private fun SeriesMetadataHeader(
     }
 }
 
-private fun String.maximumResolutionArtwork(): String =
+internal fun String.maximumResolutionArtwork(): String =
     replace(Regex("(/t/p/)(?:w|h)\\d+(/)")) { match ->
         "${match.groupValues[1]}original${match.groupValues[2]}"
     }
@@ -5890,6 +5824,7 @@ data class BrowseUiActions(
     val removeRecentlyPlayedBookmark: suspend (MobileBookmark) -> Unit,
     val listWatchingNow: suspend (String) -> List<MobileWatchingNowItem>,
     val listWatchingNowEpisodes: suspend (MobileWatchingNowItem) -> List<MobileWatchingNowEpisode>,
+    val enrichBrowseItem: suspend (MobileBrowseItem) -> MobileBrowseItem,
     val enrichWatchingNowItem: suspend (MobileWatchingNowItem) -> MobileWatchingNowItem,
     val enrichSeriesDetails: suspend (MobileWatchingNowItem, List<MobileWatchingNowEpisode>) -> MobileSeriesDetails,
     val markWatchingNowEpisode: suspend (MobileWatchingNowEpisode) -> Unit,
@@ -5955,6 +5890,7 @@ data class BrowseUiActions(
                     listOf(MobileWatchingNowItem(1, 1, "Demo", BrowseMode.VOD, "Demo Movie", "Demo", updatedAtEpochSeconds = 1))
                 },
                 listWatchingNowEpisodes = { emptyList() },
+                enrichBrowseItem = { it },
                 enrichWatchingNowItem = { it },
                 enrichSeriesDetails = { series, episodes -> MobileSeriesDetails(series, episodes) },
                 markWatchingNowEpisode = {},

@@ -39,7 +39,6 @@ fun RemoteLogoImage(
     val cache = remember(context) { ThumbnailCache.getInstance(context) }
     val useFallbackPanel = com.uiptv.mobile.shared.ui.LocalThumbnailFallbackPanel.current
     val contentScale = com.uiptv.mobile.shared.ui.LocalMobileArtworkContentScale.current
-    val portraitArtworkOnly = com.uiptv.mobile.shared.ui.LocalMobilePortraitArtworkOnly.current
 
     val latestFallbackLoader by rememberUpdatedState(fallbackLoader)
     var bitmap by remember(logoUrl, fallbackLogoUrl, contentDescription) {
@@ -52,42 +51,36 @@ fun RemoteLogoImage(
 
     val loadedBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     if (loadedBitmap == null) {
-        if (!portraitArtworkOnly) {
-            val fallbackModifier = if (useFallbackPanel) {
-                modifier
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-            } else {
-                modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-            }
-            Box(
-                modifier = fallbackModifier,
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = remember(contentDescription) { fallbackInitials(contentDescription) },
-                    color = if (useFallbackPanel) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        val fallbackModifier = if (useFallbackPanel) {
+            modifier
+                .padding(4.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+        } else {
+            modifier.background(MaterialTheme.colorScheme.surfaceVariant)
         }
-    } else if (portraitArtworkOnly && loadedBitmap.width >= loadedBitmap.height) {
-        Box(modifier = modifier)
+        Box(
+            modifier = fallbackModifier,
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = remember(contentDescription) { fallbackInitials(contentDescription) },
+                color = if (useFallbackPanel) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     } else {
-        val imageAlignment = remember(loadedBitmap, contentScale, portraitArtworkOnly) {
-            if (portraitArtworkOnly) {
-                Alignment.CenterEnd
-            } else if (contentScale == ContentScale.Crop && loadedBitmap.height > loadedBitmap.width) {
-                // Portrait posters usually place the cast and story focus above center.
-                BiasAlignment(horizontalBias = 0f, verticalBias = -0.45f)
+        val imageAlignment = remember(loadedBitmap, contentScale) {
+            if (contentScale == ContentScale.Crop && loadedBitmap.height > loadedBitmap.width) {
+                // Portrait artwork usually puts faces above the centre; keep the focus near the upper third.
+                BiasAlignment(horizontalBias = 0f, verticalBias = -0.25f)
             } else {
                 Alignment.Center
             }
@@ -95,7 +88,7 @@ fun RemoteLogoImage(
         Image(
             bitmap = loadedBitmap,
             contentDescription = contentDescription,
-            modifier = if (portraitArtworkOnly) modifier else modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
             contentScale = contentScale,
             alignment = imageAlignment
         )

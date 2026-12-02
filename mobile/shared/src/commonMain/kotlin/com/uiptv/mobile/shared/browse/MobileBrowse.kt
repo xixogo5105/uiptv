@@ -47,6 +47,7 @@ data class MobileBrowseItem(
     val duration: String = "",
     val genre: String = "",
     val imdbUrl: String = "",
+    val backdrop: String = "",
     /** Non-zero only when rowId is an actual local Channel row, never for synthetic live entries. */
     val localChannelRowId: Long = 0
 )
@@ -140,7 +141,8 @@ data class MobileWatchingNowItem(
     val rating: String = "",
     val duration: String = "",
     val genre: String = "",
-    val imdbUrl: String = ""
+    val imdbUrl: String = "",
+    val backdrop: String = ""
 )
 
 @Immutable
@@ -241,6 +243,8 @@ interface BrowseRepository {
     suspend fun listWatchingNowEpisodes(item: MobileWatchingNowItem): List<MobileWatchingNowEpisode>
 
     suspend fun enrichWatchingNowItem(item: MobileWatchingNowItem): MobileWatchingNowItem
+
+    suspend fun enrichBrowseItem(item: MobileBrowseItem): MobileBrowseItem = item
 
     suspend fun enrichSeriesDetails(
         series: MobileWatchingNowItem,
