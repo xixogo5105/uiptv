@@ -1269,6 +1269,51 @@
     -fx-font-size: 0.86em;
 }
 
+.manage-account-header-save {
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-background-insets: 0;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-insets: 0;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-effect: none;
+}
+
+.manage-account-header-save:hover,
+.manage-account-header-save:focused {
+    -fx-background-color: -uiptv-nav-selected-bg;
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
+}
+
+.manage-account-delete-button {
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-background-insets: 0;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-insets: 0;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-font-weight: bold;
+}
+
+.manage-account-delete-button:hover,
+.manage-account-delete-button:focused {
+    -fx-background-color: rgba(239, 68, 68, 0.12);
+    -fx-border-color: rgba(239, 68, 68, 0.4);
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
+}
+
+.manage-account-delete-icon {
+    -fx-text-fill: #ef4444;
+    -fx-font-size: 1.05em;
+    -fx-font-weight: bold;
+}
+
 .account-list-panel {
     -fx-background-color: linear-gradient(to bottom right, -uiptv-surface-muted, -uiptv-surface);
     -fx-border-color: rgba(255, 255, 255, 0.08);
@@ -4515,7 +4560,20 @@
     -fx-text-fill: -uiptv-text-primary;
 }
 
-.manage-account-info-profile-button,
+.manage-account-info-profile-button {
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-padding: 5 12 5 12;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-font-size: 0.82em;
+    -fx-font-weight: bold;
+}
+
 .account-info-popup-copy-button,
 .account-info-popup-close-button {
     -fx-background-insets: 0;
@@ -4532,7 +4590,13 @@
 }
 
 .manage-account-info-profile-button:hover,
-.manage-account-info-profile-button:focused,
+.manage-account-info-profile-button:focused {
+    -fx-background-color: -uiptv-nav-selected-bg;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
+}
+
 .account-info-popup-copy-button:hover,
 .account-info-popup-copy-button:focused,
 .account-info-popup-close-button:hover,

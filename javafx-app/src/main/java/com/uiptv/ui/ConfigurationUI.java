@@ -154,7 +154,7 @@ public class ConfigurationUI extends VBox {
     private final SwitchToggle lanAccessSwitch = new SwitchToggle();
     private final SwitchToggle lanAccessWithoutKeySwitch = new SwitchToggle();
     private final Button resetLanAccessKeyButton = new Button(I18n.tr("configLanAccessResetKey"));
-    private Node resetLanAccessKeyRow;
+    private final HBox resetLanAccessKeyRow = new HBox(resetLanAccessKeyButton);
     private final CheckBox enableThumbnailsCheckBox = new CheckBox(I18n.tr("configEnableThumbnails"));
     private final CheckBox wideViewCheckBox = new CheckBox(I18n.tr("configWideView"));
     private final Hyperlink wideViewHelpLink = new Hyperlink("(?)");
@@ -445,11 +445,9 @@ public class ConfigurationUI extends VBox {
         lanAccessWithoutKeySwitch.selectedProperty().addListener((_, _, _) -> refreshLanAccessControls());
         resetLanAccessKeyButton.setOnAction(_ -> resetLanAccessKey());
         resetLanAccessKeyButton.setMaxWidth(Region.USE_PREF_SIZE);
-        HBox resetLanAccessRow = new HBox(resetLanAccessKeyButton);
-        resetLanAccessRow.setAlignment(Pos.CENTER_RIGHT);
-        resetLanAccessRow.setVisible(false);
-        resetLanAccessRow.setManaged(false);
-        resetLanAccessKeyRow = resetLanAccessRow;
+        resetLanAccessKeyRow.setAlignment(Pos.CENTER_RIGHT);
+        resetLanAccessKeyRow.setVisible(false);
+        resetLanAccessKeyRow.setManaged(false);
         lanAccessWithoutKeySwitch.setDisable(true);
         VBox serverGroup = new VBox(
                 10,

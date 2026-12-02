@@ -1236,6 +1236,51 @@
     -fx-border-insets: 0;
 }
 
+.manage-account-header-save {
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-background-insets: 0;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-insets: 0;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-effect: none;
+}
+
+.manage-account-header-save:hover,
+.manage-account-header-save:focused {
+    -fx-background-color: -uiptv-nav-selected-bg;
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
+}
+
+.manage-account-delete-button {
+    -fx-background-color: -uiptv-glass-surface;
+    -fx-background-insets: 0;
+    -fx-border-color: -uiptv-glass-border;
+    -fx-border-insets: 0;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-text-fill: -uiptv-text-primary;
+    -fx-font-weight: bold;
+}
+
+.manage-account-delete-button:hover,
+.manage-account-delete-button:focused {
+    -fx-background-color: rgba(220, 38, 38, 0.08);
+    -fx-border-color: rgba(220, 38, 38, 0.35);
+    -fx-background-insets: 0;
+    -fx-border-insets: 0;
+}
+
+.manage-account-delete-icon {
+    -fx-text-fill: #dc2626;
+    -fx-font-size: 1.05em;
+    -fx-font-weight: bold;
+}
+
 .account-list-panel {
     -fx-background-color: #ffffff;
     -fx-border-color: rgba(17, 19, 24, 0.08);

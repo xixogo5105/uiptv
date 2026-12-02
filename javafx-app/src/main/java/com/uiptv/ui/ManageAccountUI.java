@@ -136,6 +136,10 @@ public class ManageAccountUI extends VBox {
         getChildren().setAll(scrollPane);
 
         saveButton.getStyleClass().add("manage-account-header-save");
+        deleteButton.getStyleClass().add("manage-account-delete-button");
+        Label deleteWarningIcon = new Label("⚠");
+        deleteWarningIcon.getStyleClass().add("manage-account-delete-icon");
+        deleteButton.setGraphic(deleteWarningIcon);
         saveButton.setMinWidth(72);
         saveButton.setPrefWidth(86);
         saveButton.setMaxWidth(Region.USE_PREF_SIZE);
