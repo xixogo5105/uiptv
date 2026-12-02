@@ -2,11 +2,10 @@ package com.uiptv.mobile.android
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +35,7 @@ fun RemoteLogoImage(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val cache = remember(context) { ThumbnailCache.getInstance(context) }
-    val useFallbackPanel = com.uiptv.mobile.shared.ui.LocalThumbnailFallbackPanel.current
+    val isChannelLogo = com.uiptv.mobile.shared.ui.LocalChannelLogoFallback.current
     val contentScale = com.uiptv.mobile.shared.ui.LocalMobileArtworkContentScale.current
 
     val latestFallbackLoader by rememberUpdatedState(fallbackLoader)
@@ -51,13 +49,10 @@ fun RemoteLogoImage(
 
     val loadedBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     if (loadedBitmap == null) {
-        val fallbackModifier = if (useFallbackPanel) {
-            modifier
-                .padding(4.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer)
+        val fallbackModifier = if (isChannelLogo) {
+            modifier.border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
         } else {
-            modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+            modifier
         }
         Box(
             modifier = fallbackModifier,
@@ -65,12 +60,9 @@ fun RemoteLogoImage(
         ) {
             Text(
                 text = remember(contentDescription) { fallbackInitials(contentDescription) },
-                color = if (useFallbackPanel) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.fillMaxSize(),
+                color = if (isChannelLogo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -88,7 +80,7 @@ fun RemoteLogoImage(
         Image(
             bitmap = loadedBitmap,
             contentDescription = contentDescription,
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = modifier,
             contentScale = contentScale,
             alignment = imageAlignment
         )
@@ -112,10 +104,10 @@ internal suspend fun loadLogoBitmap(cache: ThumbnailCache, primary: String, fall
 
 private fun fallbackInitials(contentDescription: String): String {
     val label = contentDescription.removePrefix("Logo").trim()
-    val words = label.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val words = Regex("\\p{L}+").findAll(label).map { it.value }.toList()
     return when {
         words.size >= 2 -> words.take(2).joinToString("") { it.first().uppercaseChar().toString() }
         words.size == 1 -> words.first().take(2).uppercase()
         else -> "TV"
-    }
+    }.filter { it.isLetter() }.ifBlank { "TV" }
 }

@@ -104,7 +104,7 @@ internal fun MobilePreferenceSwitchRow(
 }
 val LocalThumbnailFallback = staticCompositionLocalOf { "" }
 val LocalThumbnailFallbackLoader = staticCompositionLocalOf<(suspend () -> String)?> { null }
-val LocalThumbnailFallbackPanel = staticCompositionLocalOf { false }
+val LocalChannelLogoFallback = staticCompositionLocalOf { false }
 internal val LocalEpgState = staticCompositionLocalOf { EpgUiState() }
 
 @Composable

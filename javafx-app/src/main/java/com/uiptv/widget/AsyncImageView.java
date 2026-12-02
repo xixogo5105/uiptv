@@ -82,7 +82,7 @@ public class AsyncImageView extends StackPane {
 
     static String channelLogoInitials(String label) {
         if (label == null || label.isBlank()) return "TV";
-        String clean = label.replaceAll("[^\\p{L}\\p{N}\\s]+", " ").trim();
+        String clean = label.replaceAll("[^\\p{L}\\s]+", " ").trim();
         if (clean.isEmpty()) return "TV";
         String[] words = clean.split("\\s+");
         if (words.length >= 2) {

@@ -115,6 +115,7 @@ class MpvNowPlayingPanelTest {
 
             ButtonBase pauseButton = button(strip, I18n.tr("mpvPause"));
             ToggleButton repeatButton = (ToggleButton) button(strip, I18n.tr("mpvRepeat"));
+            ToggleButton guideButton = (ToggleButton) button(strip, I18n.tr("epgWebPlayerNowNext"));
             assertEquals(Color.web("#e7f9ed"), pauseButton.getBackground().getFills().getFirst().getFill());
             assertEquals(Color.web("#14532d"), ((SVGPath) pauseButton.getGraphic()).getFill());
             assertEquals(Color.web("#34c759"), ((SVGPath) repeatButton.getGraphic()).getFill());
@@ -122,9 +123,15 @@ class MpvNowPlayingPanelTest {
                 assertEquals(Insets.EMPTY, button.getBackground().getFills().getFirst().getInsets());
             }
 
-            repeatButton.setSelected(true);
+            repeatButton.setDisable(false);
+            repeatButton.fire();
+            guideButton.setSelected(true);
             root.applyCss();
-            assertEquals(Color.web("#14532d"), ((SVGPath) repeatButton.getGraphic()).getFill());
+            assertEquals(Color.web("#34c759"), ((SVGPath) repeatButton.getGraphic()).getFill());
+            assertEquals(Color.web("#34c759"), ((SVGPath) guideButton.getGraphic()).getFill());
+            assertTrue(((SVGPath) repeatButton.getGraphic()).getContent().contains("a1.5 1.5"));
+            assertEquals(Color.TRANSPARENT, repeatButton.getBackground().getFills().getFirst().getFill());
+            assertEquals(Color.TRANSPARENT, guideButton.getBackground().getFills().getFirst().getFill());
             panel.shutdown();
             return null;
         });
@@ -170,11 +177,13 @@ class MpvNowPlayingPanelTest {
             assertTrue(repeatButton.isSelected());
             assertTrue(repeatButton.getGraphic() instanceof SVGPath);
             assertTrue(repeatButton.getGraphic().getStyleClass().contains("mpv-mini-icon"));
+            assertTrue(((SVGPath) repeatButton.getGraphic()).getContent().contains("a1.5 1.5"));
             verify(setup.controls()).setRepeating(true);
             verify(setup.controls(), never()).refresh();
             repeatButton.fire();
             assertFalse(repeatButton.isSelected());
             assertTrue(repeatButton.getGraphic() instanceof SVGPath);
+            assertFalse(((SVGPath) repeatButton.getGraphic()).getContent().contains("a1.5 1.5"));
             verify(setup.controls()).setRepeating(false);
             verify(setup.controls(), never()).refresh();
             setup.panel().shutdown();

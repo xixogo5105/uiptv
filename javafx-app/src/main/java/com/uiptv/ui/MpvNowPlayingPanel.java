@@ -41,6 +41,8 @@ final class MpvNowPlayingPanel {
     private static final String PAUSE_ICON = "M3 1h4v14H3z M9 1h4v14H9z";
     private static final String REPEAT_ICON =
             "M7 7h10v3l4-4-4-4v3H7a5 5 0 0 0-5 5v1h2v-1a3 3 0 0 1 3-3zm10 10H7v-3l-4 4 4 4v-3h10a5 5 0 0 0 5-5v-1h-2v1a3 3 0 0 1-3 3z";
+    private static final String REPEAT_ENABLED_DOT =
+            "M12 10.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z";
     private static final String REFRESH_ICON =
             "M8 3a5 5 0 1 0 4.8 6.5h1.8A6.7 6.7 0 1 1 12.5 3V1L16 5l-3.5 4V5A5 5 0 0 0 8 3Z";
     private static final String GUIDE_ICON =
@@ -256,6 +258,8 @@ final class MpvNowPlayingPanel {
         strip.rewind.setDisable(!transportReady);
         strip.fastForward.setDisable(!transportReady);
         strip.repeat.setSelected(selection.repeating);
+        configureIcon(strip.repeat, selection.repeating ? REPEAT_ICON + REPEAT_ENABLED_DOT : REPEAT_ICON,
+                I18n.tr("mpvRepeat"));
         strip.repeat.setDisable(!transportReady);
         strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING);
         visible(strip.guide, live);
@@ -311,7 +315,7 @@ final class MpvNowPlayingPanel {
         private final Button next = iconButton(new Button(), NEXT_ICON, I18n.tr("playerNextItem"), 26);
         private final ToggleButton repeat = repeatButton();
         private final Button refresh = iconButton(new Button(), REFRESH_ICON, I18n.tr("mpvRefreshStream"), 26);
-        private final ToggleButton guide = iconButton(new ToggleButton(), GUIDE_ICON, I18n.tr("epgWebPlayerNowNext"), 26);
+        private final ToggleButton guide = guideButton();
 
         private ControlStrip() {
             super(2);
@@ -334,6 +338,14 @@ final class MpvNowPlayingPanel {
     }
 
     private static ToggleButton repeatButton() {
-        return iconButton(new ToggleButton(), REPEAT_ICON, I18n.tr("mpvRepeat"), 26);
+        ToggleButton button = iconButton(new ToggleButton(), REPEAT_ICON, I18n.tr("mpvRepeat"), 26);
+        button.getStyleClass().add("mpv-mini-toggle-icon-only");
+        return button;
+    }
+
+    private static ToggleButton guideButton() {
+        ToggleButton button = iconButton(new ToggleButton(), GUIDE_ICON, I18n.tr("epgWebPlayerNowNext"), 26);
+        button.getStyleClass().add("mpv-mini-toggle-icon-only");
+        return button;
     }
 }

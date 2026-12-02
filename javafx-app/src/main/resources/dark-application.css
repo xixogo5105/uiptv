@@ -1762,6 +1762,21 @@
     -fx-fill: -uiptv-selected-card-fg;
 }
 
+.mpv-mini-player .mpv-mini-toggle-icon-only:hover,
+.mpv-mini-player .mpv-mini-toggle-icon-only:armed,
+.mpv-mini-player .mpv-mini-toggle-icon-only:selected,
+.mpv-mini-player .mpv-mini-toggle-icon-only:focused {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.mpv-mini-player .mpv-mini-toggle-icon-only .mpv-mini-icon,
+.mpv-mini-player .mpv-mini-toggle-icon-only:armed .mpv-mini-icon,
+.mpv-mini-player .mpv-mini-toggle-icon-only:selected .mpv-mini-icon,
+.mpv-mini-player .mpv-mini-toggle-icon-only:focused .mpv-mini-icon {
+    -fx-fill: -uiptv-accent;
+}
+
 .app-header-nav-badge {
     -fx-background-color: -uiptv-accent;
     -fx-text-fill: ladder(-uiptv-accent, #ffffff 49%, #111318 50%);

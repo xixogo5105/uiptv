@@ -1572,14 +1572,14 @@ private fun ChannelLogo(
             .height(48.dp)
             .clip(RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
-        color = DeepNightSurfaceHighest,
+        color = Color.Transparent,
         contentColor = DeepNightPrimary
     ) {
         if (showThumbnail && (logo.isNotBlank() || fallbackLogo.isNotBlank() || fallbackLoader != null)) {
             CompositionLocalProvider(
                 LocalThumbnailFallback provides fallbackLogo,
                 LocalThumbnailFallbackLoader provides fallbackLoader,
-                LocalThumbnailFallbackPanel provides true
+                LocalChannelLogoFallback provides true
             ) {
                 logoRenderer(
                     logo.ifBlank { fallbackLogo },
@@ -1590,23 +1590,33 @@ private fun ChannelLogo(
                 )
             }
         } else {
-            Surface(
-                modifier = Modifier.padding(4.dp).fillMaxSize(),
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            val initials = remember(label) { channelInitials(label) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        label.take(3),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    initials,
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
             }
         }
     }
+}
+
+private fun channelInitials(label: String): String {
+    val words = Regex("\\p{L}+").findAll(label).map { it.value }.toList()
+    return when {
+        words.size >= 2 -> words.take(2).joinToString("") { it.first().uppercaseChar().toString() }
+        words.size == 1 -> words.first().take(2).uppercase()
+        else -> "TV"
+    }.filter { it.isLetter() }.ifBlank { "TV" }
 }
 
 @Composable
