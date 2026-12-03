@@ -1,8 +1,10 @@
 package com.uiptv.application;
 
 import com.uiptv.model.Account;
+import com.uiptv.model.AccountInfo;
 import com.uiptv.model.Channel;
 import com.uiptv.util.*;
+import com.uiptv.service.AccountInfoService;
 import com.uiptv.service.HandshakeService;
 import org.json.*;
 import java.nio.charset.StandardCharsets;
@@ -77,38 +79,60 @@ public class NativeEpgApplicationService {
     private List<EpgProgramme> fetchAction(Account account, Channel channel, String action,
                                             java.util.concurrent.atomic.AtomicBoolean sessionRefreshAttempted)
             throws java.io.IOException {
-        boolean xtreme = account.getType() == AccountType.XTREME_API;
-        String body = xtreme ? XtremeApiParser.fetchEpg(account, action, channel.getChannelId())
-                : fetchStalkerAction(account, channel, action, sessionRefreshAttempted);
-        return parse(body, xtreme, "UTC", channel.getChannelId());
+        if (account.getType() == AccountType.XTREME_API) {
+            String body = XtremeApiParser.fetchEpg(account, action, channel.getChannelId());
+            return parse(body, true, "UTC", channel.getChannelId());
+        }
+        return fetchStalkerAction(account, channel.getChannelId(), action, sessionRefreshAttempted);
     }
 
-    private String fetchStalkerAction(Account account, Channel channel, String action,
-                                      java.util.concurrent.atomic.AtomicBoolean sessionRefreshAttempted) {
-        Map<String, String> params = Map.of("type", "itv", "action", action, "ch_id", channel.getChannelId(),
+    private List<EpgProgramme> fetchStalkerAction(Account account, String channelId, String action,
+                                                   java.util.concurrent.atomic.AtomicBoolean sessionRefreshAttempted) {
+        Map<String, String> params = Map.of("type", "itv", "action", action, "ch_id", channelId,
                 "period", "24", "size", "100", "JsHttpRequest", "1-xml");
-        var response = FetchAPI.fetchWithDiagnostics(params, utcRequestAccount(account), OPTIONS);
+        Account request = stalkerGuideRequest(account);
+        var response = FetchAPI.fetchWithDiagnostics(params, request, OPTIONS);
         if ((response.statusCode() == 401 || response.statusCode() == 403)
                 && sessionRefreshAttempted.compareAndSet(false, true)) {
             synchronized (HANDSHAKE_LOCK) { HandshakeService.getInstance().connect(account); }
-            if (account.isNotConnected()) return "";
-            response = FetchAPI.fetchWithDiagnostics(params, utcRequestAccount(account), OPTIONS);
+            if (account.isNotConnected()) return List.of();
+            request = stalkerGuideRequest(account);
+            response = FetchAPI.fetchWithDiagnostics(params, request, OPTIONS);
         }
-        return response.body();
+        return parse(response.body(), false, request.getTimezone(), channelId);
     }
 
-    private static Account utcRequestAccount(Account account) {
-        Account request = Objects.requireNonNull(AccountCopyUtil.detachedCopy(account), "account copy");
-        request.setTimezone("UTC");
+    private static Account stalkerGuideRequest(Account account) {
+        AccountInfo info = AccountInfoService.getInstance().getByAccountId(account.getDbId());
+        ZoneId zone = info == null ? null : profileZone(info.getProfileJson());
+        if (zone == null && info != null) zone = validZone(info.getDefaultTimezone());
+        if (zone == null) zone = validZone(FetchAPI.stalkerTimezone(account));
+
+        Account request = AccountCopyUtil.detachedCopy(account);
+        request.setTimezone(zone == null ? "Europe/London" : zone.getId());
         return request;
     }
+
+    private static ZoneId profileZone(String json) {
+        if (json == null || json.isBlank()) return null;
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONObject profile = root.optJSONObject("js");
+            if (profile == null) profile = root;
+            ZoneId zone = validZone(profile.optString("timezone"));
+            return zone != null ? zone : validZone(profile.optString("default_timezone"));
+        } catch (JSONException _) {
+            return null;
+        }
+    }
+
     private static ZoneId sourceZone(Object data, ZoneId fallback) {
         if (!(data instanceof JSONObject object)) return fallback;
         String name = object.optString("timezone", "");
         JSONObject server = object.optJSONObject("server_info");
         if (server != null) name = server.optString("timezone", name);
-        try { return name.isBlank() ? fallback : ZoneId.of(name); }
-        catch (DateTimeException _) { return fallback; }
+        ZoneId zone = validZone(name);
+        return zone != null ? zone : fallback;
     }
 
     private record ParsedPayload(Object data, ZoneId zone) { }
@@ -126,8 +150,14 @@ public class NativeEpgApplicationService {
     }
 
     private static ZoneId parseZone(String sourceTimezone) {
-        try { return ZoneId.of(sourceTimezone == null || sourceTimezone.isBlank() ? "UTC" : sourceTimezone); }
-        catch (DateTimeException _) { return ZoneOffset.UTC; }
+        ZoneId zone = validZone(sourceTimezone);
+        return zone != null ? zone : ZoneOffset.UTC;
+    }
+
+    private static ZoneId validZone(String name) {
+        if (name == null || name.isBlank()) return null;
+        try { return ZoneId.of(name.strip()); }
+        catch (DateTimeException _) { return null; }
     }
 
     private static ParsedPayload unwrapPayload(Object data, ZoneId zone, String channelId) {

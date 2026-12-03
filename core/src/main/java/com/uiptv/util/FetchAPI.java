@@ -187,12 +187,16 @@ public class FetchAPI {
         if (account.isConnected() && !account.isTokenlessStalkerSession()) {
             headers.put("Authorization", "Bearer " + account.getToken());
         }
-        String timezone = account.getTimezone() != null ? account.getTimezone() : "Europe/London";
+        String timezone = stalkerTimezone(account);
         headers.put("Cookie", "mac=" + account.getMacAddress() + "; stb_lang=en; timezone=" + timezone + ";");
         if (isPost) {
             headers.put("Content-Type", "application/x-www-form-urlencoded");
         }
         return headers;
+    }
+
+    public static String stalkerTimezone(Account account) {
+        return isBlank(account.getTimezone()) ? "Europe/London" : account.getTimezone();
     }
 
     public static String mapToString(Map<String, String> parameters) {

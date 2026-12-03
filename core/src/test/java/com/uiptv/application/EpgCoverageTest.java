@@ -1,11 +1,17 @@
 package com.uiptv.application;
 
 import com.uiptv.model.Account;
+import com.uiptv.model.AccountInfo;
 import com.uiptv.model.Channel;
+import com.uiptv.service.AccountInfoService;
 import com.uiptv.service.ConfigurationService;
 import com.uiptv.service.DbBackedTest;
 import com.uiptv.util.AccountType;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import com.uiptv.util.FetchAPI;
@@ -14,6 +20,7 @@ import com.uiptv.util.XtremeApiParser;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -165,6 +172,50 @@ class EpgCoverageTest extends DbBackedTest {
             assertTrue(service.schedule(null, channel).isEmpty());
             assertTrue(service.schedule(invalid, channel).isEmpty());
             assertFalse(constructions.constructed().isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "{\"js\":{\"timezone\":\"Africa/Lagos\",\"default_timezone\":\"UTC\"}} | UTC | Africa/Lagos",
+            "{\"js\":{\"timezone\":\"unknown\",\"default_timezone\":\"Africa/Lagos\"}} | UTC | Africa/Lagos",
+            "{\"timezone\":\"Africa/Lagos\"} | UTC | Africa/Lagos",
+            "invalid JSON | Africa/Lagos | Africa/Lagos",
+            "{} | unknown | Asia/Kolkata"
+    }, delimiter = '|')
+    void stalkerGuideUsesTheAccountsPortalTimezoneBeforeTheSavedSetting(
+            String profileJson, String portalDefault, String expectedZone) {
+        Account stalker = new Account();
+        stalker.setDbId("42");
+        stalker.setType(AccountType.STALKER_PORTAL);
+        stalker.setAction(Account.AccountAction.itv);
+        stalker.setToken("token");
+        stalker.setTimezone("Asia/Kolkata");
+
+        AccountInfo info = new AccountInfo();
+        info.setAccountId(stalker.getDbId());
+        info.setProfileJson(profileJson);
+        info.setDefaultTimezone(portalDefault);
+        AccountInfoService.getInstance().save(info);
+
+        Channel channel = new Channel();
+        channel.setChannelId("channel");
+        Instant start = Instant.ofEpochSecond(Instant.now().getEpochSecond() + 60);
+        String localStart = DateTimeFormatter.ISO_LOCAL_DATE_TIME.withZone(ZoneId.of(expectedZone)).format(start);
+        String body = new JSONObject().put("data", new JSONArray().put(new JSONObject()
+                .put("ch_id", "channel").put("start", localStart)
+                .put("duration", 60).put("title", "Evening News"))).toString();
+
+        try (var fetch = org.mockito.Mockito.mockStatic(FetchAPI.class);
+             var epg = org.mockito.Mockito.mockConstruction(EpgApplicationService.class,
+                     (mock, context) -> org.mockito.Mockito.when(mock.isEnabled()).thenReturn(true))) {
+            fetch.when(() -> FetchAPI.stalkerTimezone(stalker)).thenCallRealMethod();
+            fetch.when(() -> FetchAPI.fetchWithDiagnostics(org.mockito.ArgumentMatchers.anyMap(),
+                    org.mockito.ArgumentMatchers.argThat(request -> expectedZone.equals(request.getTimezone())),
+                    org.mockito.ArgumentMatchers.any())).thenReturn(FetchAPI.FetchResult.success(body, 200));
+            var schedule = new NativeEpgApplicationService().schedule(stalker, channel);
+            assertEquals(start.toEpochMilli(), schedule.getFirst().start());
+            assertEquals("Asia/Kolkata", stalker.getTimezone());
         }
     }
 }
