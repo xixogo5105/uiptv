@@ -8,15 +8,18 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.json.JSONArray;
@@ -32,6 +35,7 @@ import static com.uiptv.util.StringUtils.isNotBlank;
 
 public class ManageAccountInfoPane extends BorderPane {
     private static final String PROFILE_DATA_TITLE_KEY = "manageAccountInfoProfileJson";
+    private static final String RECORDED_DATES_TITLE_KEY = "manageAccountInfoRecordedDates";
     private static final double PROFILE_POPUP_WIDTH = 840;
     private static final double PROFILE_POPUP_HEIGHT = 560;
 
@@ -41,6 +45,7 @@ public class ManageAccountInfoPane extends BorderPane {
 
     private String accountInfoProfileRawJson;
     private String accountInfoProfileFormattedText = "";
+    private String accountInfoRecordedDatesJson;
     private boolean accountInfoHasProfileJson;
     private boolean accountInfoHasSummary;
 
@@ -63,10 +68,11 @@ public class ManageAccountInfoPane extends BorderPane {
         }
 
         String profileJson = safeText(info.getProfileJson());
+        accountInfoRecordedDatesJson = safeText(info.getRecordedDatesJson());
         accountInfoHasProfileJson = isNotBlank(profileJson);
         String rawExpire = safeText(info.getExpireDate());
         boolean missingExpiry = isBlank(rawExpire) || rawExpire.startsWith("0000-00-00");
-        accountInfoHasSummary = accountInfoHasProfileJson || !missingExpiry;
+        accountInfoHasSummary = accountInfoHasProfileJson || isNotBlank(accountInfoRecordedDatesJson) || !missingExpiry;
         if (!accountInfoHasSummary) {
             clear();
             return;
@@ -89,6 +95,7 @@ public class ManageAccountInfoPane extends BorderPane {
         accountInfoHasSummary = false;
         compactAccountInfoExpireDate.setText("");
         setAccountInfoProfileJson("");
+        accountInfoRecordedDatesJson = "";
         updateExpiryIndicator(null, false);
     }
 
@@ -110,6 +117,8 @@ public class ManageAccountInfoPane extends BorderPane {
         compactAccountInfoExpireDate.setMinWidth(0);
         compactAccountInfoExpireDate.setMaxWidth(Double.MAX_VALUE);
         compactAccountInfoExpireDate.setTextOverrun(OverrunStyle.ELLIPSIS);
+        compactAccountInfoExpireDate.setOnMouseClicked(event -> showRecordedDatesPopup());
+        compactAccountInfoExpireDate.setStyle("-fx-cursor: hand;");
         HBox compactExpiry = new HBox(6, compactAccountInfoExpiryIndicator, compactLabel, compactAccountInfoExpireDate);
         compactExpiry.setAlignment(Pos.CENTER_LEFT);
         compactExpiry.setMinWidth(0);
@@ -191,6 +200,105 @@ public class ManageAccountInfoPane extends BorderPane {
         VBox.setVgrow(card, Priority.ALWAYS);
 
         Scene scene = new Scene(root, PROFILE_POPUP_WIDTH, PROFILE_POPUP_HEIGHT);
+        RootApplication.applyThemeToPopupScene(scene);
+        stage.setScene(scene);
+        stage.showAndWait();
+    }
+
+    private void showRecordedDatesPopup() {
+        if (isBlank(accountInfoRecordedDatesJson)) return;
+        JSONArray dates;
+        try {
+            dates = new JSONArray(accountInfoRecordedDatesJson);
+        } catch (Exception _) {
+            return;
+        }
+        List<String[]> entries = new ArrayList<>();
+        for (int i = 0; i < dates.length(); i++) {
+            JSONObject date = dates.optJSONObject(i);
+            if (date == null) continue;
+            String title = date.optString("title", "");
+            String value = date.optString("value", "");
+            if (isBlank(title) || isBlank(value)) continue;
+            AccountInfoUiUtil.ParsedDate parsed = AccountInfoUiUtil.parseDateValue(value);
+            if (parsed.instant() == null) continue;
+            entries.add(new String[]{humanizeDateTitle(title), AccountInfoUiUtil.formatDate(value)});
+        }
+        if (entries.isEmpty()) return;
+        showRecordedDatesWindow(I18n.tr(RECORDED_DATES_TITLE_KEY), entries);
+    }
+
+    private String humanizeDateTitle(String title) {
+        String normalized = title.replaceAll("\\[\\d+\\]", "").replace('.', ' ').replace('_', ' ').trim();
+        String[] words = normalized.split("\\s+");
+        StringBuilder label = new StringBuilder();
+        for (String word : words) {
+            if (word.isBlank()) continue;
+            if (!label.isEmpty()) label.append(' ');
+            label.append(word.substring(0, 1).toUpperCase(Locale.ROOT));
+            if (word.length() > 1) label.append(word.substring(1));
+        }
+        return label.toString();
+    }
+
+    private void showRecordedDatesWindow(String popupTitle, List<String[]> entries) {
+        Stage stage = new Stage();
+        Window owner = resolveOwnerWindow();
+        if (owner != null) {
+            stage.initOwner(owner);
+            stage.initModality(Modality.WINDOW_MODAL);
+        } else {
+            stage.initModality(Modality.APPLICATION_MODAL);
+        }
+        stage.setTitle(popupTitle);
+        Label title = new Label(popupTitle);
+        title.getStyleClass().add("account-info-popup-title");
+        GridPane dateRows = new GridPane();
+        dateRows.getStyleClass().add("recorded-date-list");
+        dateRows.setHgap(16);
+        dateRows.setVgap(10);
+        for (int i = 0; i < entries.size(); i++) {
+            String[] entry = entries.get(i);
+            Label name = new Label(entry[0]);
+            name.getStyleClass().add("recorded-date-name");
+            name.setWrapText(true);
+            Label value = new Label(entry[1]);
+            value.getStyleClass().add("recorded-date-value");
+            value.setWrapText(true);
+            HBox nameCell = new HBox(name);
+            nameCell.getStyleClass().add("recorded-date-name-cell");
+            nameCell.setMinWidth(240);
+            nameCell.setPrefWidth(340);
+            HBox valueCell = new HBox(value);
+            valueCell.getStyleClass().add("recorded-date-value-cell");
+            valueCell.setMinWidth(260);
+            GridPane.setHgrow(valueCell, Priority.ALWAYS);
+            dateRows.add(nameCell, 0, i);
+            dateRows.add(valueCell, 1, i);
+        }
+        ScrollPane scrollPane = new ScrollPane(dateRows);
+        scrollPane.getStyleClass().add("recorded-date-scroll-pane");
+        scrollPane.setFitToWidth(true);
+        scrollPane.setPannable(true);
+        VBox.setVgrow(scrollPane, Priority.ALWAYS);
+        Button copyButton = new Button(I18n.tr("autoCopy"));
+        Button closeButton = new Button(I18n.tr("commonClose"));
+        String clipboardText = entries.stream().map(entry -> entry[0] + "\t" + entry[1]).collect(java.util.stream.Collectors.joining("\n"));
+        copyButton.setOnAction(event -> copyToClipboard(clipboardText));
+        closeButton.setOnAction(event -> stage.close());
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox actions = new HBox(8, spacer, copyButton, closeButton);
+        VBox card = new VBox(12, title, scrollPane, actions);
+        card.getStyleClass().add("account-info-popup-card");
+        VBox.setVgrow(card, Priority.ALWAYS);
+        VBox root = new VBox(card);
+        root.getStyleClass().add("account-info-popup-root");
+        root.setPadding(new Insets(16));
+        javafx.geometry.Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
+        double width = bounds.getWidth() * 0.92;
+        double height = bounds.getHeight() * 0.88;
+        Scene scene = new Scene(root, width, height);
         RootApplication.applyThemeToPopupScene(scene);
         stage.setScene(scene);
         stage.showAndWait();

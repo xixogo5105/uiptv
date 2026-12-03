@@ -18,6 +18,7 @@ public class AccountInfo extends BaseJson {
     private String tariffPlan;
     private String defaultTimezone;
     private String profileJson;
+    private String recordedDatesJson;
     private String passHash;
     private String parentPasswordHash;
     private String passwordHash;

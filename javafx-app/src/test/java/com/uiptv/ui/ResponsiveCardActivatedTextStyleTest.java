@@ -8,7 +8,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.Paint;
-import javafx.scene.shape.Circle;
+import javafx.scene.shape.SVGPath;
 import javafx.scene.text.Text;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -65,16 +65,16 @@ class ResponsiveCardActivatedTextStyleTest {
     }
 
     @Test
-    void broadcastIndicatorAppearsAsThemeColoredRingAndDot() throws Exception {
+    void broadcastIndicatorUsesAVisibleAccentColoredRecordIcon() throws Exception {
         for (String theme : THEMES) {
             IndicatorSnapshot hidden = runOnFxThread(() -> indicatorSnapshot(theme, State.PLAIN));
             IndicatorSnapshot shown = runOnFxThread(() -> indicatorSnapshot(theme, State.ACTIVATED));
-            Color expected = theme.contains("dark") ? Color.WHITE : Color.BLACK;
 
             assertEquals(0, hidden.opacity(), 0.001, theme + ": indicator must start hidden");
             assertEquals(1, shown.opacity(), 0.001, theme + ": indicator must appear on activation");
-            assertEquals(expected, shown.ringStroke(), theme + ": ring should follow the theme text color");
-            assertEquals(expected, shown.dotFill(), theme + ": center dot should follow the theme text color");
+            assertTrue(shown.iconFill() instanceof Color, theme + ": record icon should have a solid accent fill");
+            assertTrue(((Color) shown.iconFill()).getSaturation() > 0.4,
+                    theme + ": record icon should use a strong accent color");
         }
     }
 
@@ -91,9 +91,8 @@ class ResponsiveCardActivatedTextStyleTest {
                 card.pseudoClassStateChanged(ACTIVATED, true);
                 root.applyCss();
             }
-            Circle ring = (Circle) indicator.lookup(".playing-card-recording-ring");
-            Circle dot = (Circle) indicator.lookup(".playing-card-recording-dot");
-            return new IndicatorSnapshot(indicator.getOpacity(), ring.getStroke(), dot.getFill());
+            SVGPath icon = (SVGPath) indicator.lookup(".playing-card-recording-icon");
+            return new IndicatorSnapshot(indicator.getOpacity(), icon.getFill());
         });
     }
 
@@ -163,6 +162,6 @@ class ResponsiveCardActivatedTextStyleTest {
     private record Snapshot(List<Paint> labelFills, List<Paint> textFills) {
     }
 
-    private record IndicatorSnapshot(double opacity, Paint ringStroke, Paint dotFill) {
+    private record IndicatorSnapshot(double opacity, Paint iconFill) {
     }
 }

@@ -21,6 +21,7 @@ class AccountInfoDbTest extends DbBackedTest {
         info.setTariffPlan("plan-1");
         info.setDefaultTimezone("Europe/Amsterdam");
         info.setProfileJson("{\"js\":{\"id\":\"1\"}}");
+        info.setRecordedDatesJson("[{\"title\":\"expire_billing_date\",\"value\":\"2027-01-01\"}]");
         info.setPassHash("hash-pass");
         info.setParentPasswordHash("hash-parent");
         info.setPasswordHash("hash-password");
@@ -40,6 +41,7 @@ class AccountInfoDbTest extends DbBackedTest {
         assertEquals("plan-1", loaded.getTariffPlan());
         assertEquals("Europe/Amsterdam", loaded.getDefaultTimezone());
         assertEquals("{\"js\":{\"id\":\"1\"}}", loaded.getProfileJson());
+        assertEquals(info.getRecordedDatesJson(), loaded.getRecordedDatesJson());
         assertEquals("hash-pass", loaded.getPassHash());
         assertEquals("hash-parent", loaded.getParentPasswordHash());
         assertEquals("hash-password", loaded.getPasswordHash());

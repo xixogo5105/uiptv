@@ -3397,14 +3397,8 @@
     -fx-opacity: 1;
 }
 
-.playing-card-recording-ring {
-    -fx-fill: transparent;
-    -fx-stroke: #ffffff;
-    -fx-stroke-width: 1.2;
-}
-
-.playing-card-recording-dot {
-    -fx-fill: #ffffff;
+.playing-card-recording-icon {
+    -fx-fill: -uiptv-accent;
 }
 
 .uiptv-responsive-card:selected .bookmark-channel-title,
@@ -4637,6 +4631,47 @@
 
 .account-info-popup-subtitle {
     -fx-text-fill: -uiptv-text-secondary;
+}
+
+.recorded-date-list {
+    -fx-padding: 4;
+}
+
+.recorded-date-name-cell,
+.recorded-date-value-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 14 18 14 18;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+}
+
+.recorded-date-name-cell {
+    -fx-background-color: -uiptv-surface-muted;
+    -fx-border-color: transparent;
+}
+
+.recorded-date-value-cell {
+    -fx-background-color: -uiptv-surface;
+    -fx-border-color: -uiptv-border-subtle;
+    -fx-border-width: 1;
+}
+
+.recorded-date-name {
+    -fx-font-size: 1.02em;
+    -fx-font-weight: 700;
+    -fx-text-fill: -uiptv-text-secondary;
+}
+
+.recorded-date-value {
+    -fx-font-size: 1.08em;
+    -fx-font-weight: 800;
+    -fx-text-fill: -uiptv-text-primary;
+}
+
+.recorded-date-scroll-pane,
+.recorded-date-scroll-pane > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
 }
 
 .account-info-profile-text-area {

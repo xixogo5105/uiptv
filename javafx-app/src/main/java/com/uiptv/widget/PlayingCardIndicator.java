@@ -2,7 +2,8 @@ package com.uiptv.widget;
 
 import javafx.geometry.Pos;
 import javafx.scene.layout.StackPane;
-import javafx.scene.shape.Circle;
+import javafx.scene.shape.FillRule;
+import javafx.scene.shape.SVGPath;
 
 public class PlayingCardIndicator extends StackPane {
     public PlayingCardIndicator() {
@@ -15,11 +16,12 @@ public class PlayingCardIndicator extends StackPane {
         setManaged(false);
         setVisible(false);
 
-        Circle recordingRing = new Circle(5);
-        recordingRing.getStyleClass().add("playing-card-recording-ring");
-        Circle recordingDot = new Circle(1.4);
-        recordingDot.getStyleClass().add("playing-card-recording-dot");
-        getChildren().addAll(recordingRing, recordingDot);
+        SVGPath recordingIcon = new SVGPath();
+        recordingIcon.getStyleClass().add("playing-card-recording-icon");
+        recordingIcon.setContent("M7 1.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11 "
+                + "M7 5.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3");
+        recordingIcon.setFillRule(FillRule.EVEN_ODD);
+        getChildren().add(recordingIcon);
 
     }
 

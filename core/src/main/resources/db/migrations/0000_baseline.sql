@@ -202,6 +202,8 @@ CREATE TABLE IF NOT EXISTS AccountInfo
     TEXT,
     profileJson
     TEXT,
+    recordedDatesJson
+    TEXT,
     passHash
     TEXT,
     parentPasswordHash

@@ -2,7 +2,7 @@ package com.uiptv.widget;
 
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
-import javafx.scene.paint.Color;
+import javafx.scene.shape.SVGPath;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -28,7 +28,7 @@ class PlayingCardIndicatorTest {
             assertFalse(indicator.isAnimationRunning());
             indicator.setVisible(true);
             assertFalse(indicator.isAnimationRunning());
-            assertNotNull(indicator.lookup(".playing-card-recording-dot"));
+            assertNotNull(indicator.lookup(".playing-card-recording-icon"));
             indicator.setVisible(false);
             assertFalse(indicator.isAnimationRunning());
             return null;
@@ -36,7 +36,7 @@ class PlayingCardIndicatorTest {
     }
 
     @Test
-    void lightThemeIndicatorUsesThemeColoredRingAndCenterDot() throws Exception {
+    void lightThemeIndicatorUsesStrongAccentColoredRecordIcon() throws Exception {
         runOnFxThread(() -> {
             PlayingCardIndicator indicator = new PlayingCardIndicator();
             StackPane root = new StackPane(indicator);
@@ -46,11 +46,9 @@ class PlayingCardIndicatorTest {
             ).toExternalForm());
             root.applyCss();
 
-            var ring = (javafx.scene.shape.Circle) indicator.lookup(".playing-card-recording-ring");
-            var dot = (javafx.scene.shape.Circle) indicator.lookup(".playing-card-recording-dot");
-            assertEquals(Color.TRANSPARENT, ring.getFill());
-            assertEquals(Color.BLACK, ring.getStroke());
-            assertEquals(Color.BLACK, dot.getFill());
+            SVGPath icon = (SVGPath) indicator.lookup(".playing-card-recording-icon");
+            assertEquals("EVEN_ODD", icon.getFillRule().toString());
+            assertNotNull(icon.getFill());
             return null;
         });
     }

@@ -135,6 +135,7 @@ public class DatabaseUtils {
                 new DataColumn("tariffPlan", "TEXT"),
                 new DataColumn("defaultTimezone", "TEXT"),
                 new DataColumn("profileJson", "TEXT"),
+                new DataColumn("recordedDatesJson", "TEXT"),
                 new DataColumn("passHash", "TEXT"),
                 new DataColumn("parentPasswordHash", "TEXT"),
                 new DataColumn("passwordHash", "TEXT"),

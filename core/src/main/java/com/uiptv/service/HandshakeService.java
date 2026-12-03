@@ -426,6 +426,7 @@ public class HandshakeService {
         }
         boolean updated = false;
         updated |= updateIfNotBlank(json, info::getProfileJson, info::setProfileJson);
+        updated |= collectRecordedDates(info, js, "get_profile");
         String expireDate = deriveExpiryDate(js);
         updated |= updateIfNotBlank(expireDate, info::getExpireDate, info::setExpireDate);
         AccountStatus derivedStatus = deriveAccountStatus(js);
@@ -450,6 +451,7 @@ public class HandshakeService {
             accountInfoJson = js;
         }
         boolean updated = false;
+        updated |= collectRecordedDates(info, js, "get_main_info");
         String balance = firstNonBlank(
                 nullSafeString(accountInfoJson, KEY_ACCOUNT_INFO),
                 nullSafeString(accountInfoJson, "account_balance"),
@@ -477,6 +479,78 @@ public class HandshakeService {
             updated |= applyPasswordHashes(info, js);
         }
         return updated;
+    }
+
+    private boolean collectRecordedDates(AccountInfo info, JSONObject response, String source) {
+        JSONArray collected = new JSONArray();
+        collectDateValues(response, "", source, collected);
+        if (collected.isEmpty()) return false;
+        JSONArray merged;
+        try {
+            merged = isBlank(info.getRecordedDatesJson()) ? new JSONArray() : new JSONArray(info.getRecordedDatesJson());
+        } catch (Exception _) {
+            merged = new JSONArray();
+        }
+        Map<String, JSONObject> byIdentity = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < merged.length(); i++) {
+            JSONObject entry = merged.optJSONObject(i);
+            if (entry != null) byIdentity.put(dateIdentity(entry), entry);
+        }
+        for (int i = 0; i < collected.length(); i++) {
+            JSONObject entry = collected.optJSONObject(i);
+            if (entry != null) byIdentity.put(dateIdentity(entry), entry);
+        }
+        JSONArray result = new JSONArray();
+        byIdentity.values().forEach(result::put);
+        String serialized = result.toString();
+        if (serialized.equals(info.getRecordedDatesJson())) return false;
+        info.setRecordedDatesJson(serialized);
+        return true;
+    }
+
+    private void collectDateValues(Object value, String path, String source, JSONArray result) {
+        if (value instanceof JSONObject object) {
+            for (String key : object.keySet()) {
+                String childPath = path.isBlank() ? key : path + "." + key;
+                collectDateValues(object.opt(key), childPath, source, result);
+            }
+        } else if (value instanceof JSONArray array) {
+            for (int i = 0; i < array.length(); i++) collectDateValues(array.opt(i), path + "[" + i + "]", source, result);
+        } else if (value != null && value != JSONObject.NULL && isDateField(path)) {
+            String text = String.valueOf(value).trim();
+            String normalizedDate = normalizeRecordedDate(path, text);
+            if (isNotBlank(normalizedDate)) {
+                result.put(new JSONObject().put("title", path).put("value", normalizedDate).put("source", source));
+            }
+        }
+    }
+
+    private boolean isDateField(String path) {
+        String key = path.toLowerCase(Locale.ROOT);
+        return key.contains("date") || key.contains("expire") || key.contains("expiry")
+                || key.contains("extend") || key.contains("start") || key.contains("end") || key.contains("created")
+                || key.contains("updated") || key.contains("renew") || key.contains("valid") || key.contains("activation")
+                || key.endsWith("_at") || key.endsWith("_until") || key.equals("phone") || key.endsWith(".phone");
+    }
+
+    private String normalizeRecordedDate(String path, String value) {
+        if (isBlank(value) || DATE_ZERO.equals(value) || value.startsWith("0000-00-00")) return "";
+        String normalized = normalizeAccountInfoExpiry(value);
+        if (isNotBlank(normalized)) return normalized;
+        if (path.toLowerCase(Locale.ROOT).endsWith("_at")) {
+            String epochDate = resolveExtendAt(value);
+            if (isNotBlank(epochDate)) return epochDate;
+        }
+        try {
+            LocalDateTime dateTime = LocalDateTime.parse(value, DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+            return CANONICAL_DATE_TIME_FORMATTER.format(dateTime);
+        } catch (DateTimeParseException _) {
+            return "";
+        }
+    }
+
+    private String dateIdentity(JSONObject entry) {
+        return entry.optString("source") + "|" + entry.optString("title") + "|" + entry.optString("value");
     }
 
     private JSONObject parsePortalResponse(String json) {

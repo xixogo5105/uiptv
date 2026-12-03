@@ -3,6 +3,7 @@ package com.uiptv.service;
 import com.uiptv.model.AccountInfo;
 import com.uiptv.model.AccountStatus;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -163,6 +164,21 @@ class HandshakeServiceProfileInferenceTest {
 
         assertTrue(updated);
         assertEquals(rawJson, info.getProfileJson());
+    }
+
+    @Test
+    void applyProfileDetailsRecordsOtherProfileDatesWithoutChangingExpirySelection() throws Exception {
+        AccountInfo info = new AccountInfo();
+        String rawJson = "{\"js\":{\"tariff_expired_date\":\"2027-02-16 00:00:00\",\"expire_billing_date\":\"2027-03-01 00:00:00\",\"created_at\":\"2024-01-02 03:04:05\",\"default_timezone\":\"America/Toronto\",\"watchdog_timeout\":180}}";
+
+        invokePrivate("applyProfileDetails", new Class[]{AccountInfo.class, String.class}, info, rawJson);
+
+        assertEquals("2027-02-16 00:00:00", info.getExpireDate());
+        JSONArray dates = new JSONArray(info.getRecordedDatesJson());
+        assertEquals(3, dates.length());
+        assertTrue(dates.toString().contains("created_at"));
+        assertFalse(dates.toString().contains("default_timezone"));
+        assertFalse(dates.toString().contains("watchdog_timeout"));
     }
 
     @SuppressWarnings("unchecked")

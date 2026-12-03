@@ -40,6 +40,7 @@ public class AccountInfoDb extends BaseDb {
         info.setTariffPlan(nullSafeString(resultSet, "tariffPlan"));
         info.setDefaultTimezone(nullSafeString(resultSet, "defaultTimezone"));
         info.setProfileJson(nullSafeString(resultSet, "profileJson"));
+        info.setRecordedDatesJson(nullSafeString(resultSet, "recordedDatesJson"));
         info.setPassHash(nullSafeString(resultSet, "passHash"));
         info.setParentPasswordHash(nullSafeString(resultSet, "parentPasswordHash"));
         info.setPasswordHash(nullSafeString(resultSet, "passwordHash"));
@@ -95,14 +96,15 @@ public class AccountInfoDb extends BaseDb {
             statement.setString(6, info.getTariffPlan());
             statement.setString(7, info.getDefaultTimezone());
             statement.setString(8, info.getProfileJson());
-            statement.setString(9, info.getPassHash());
-            statement.setString(10, info.getParentPasswordHash());
-            statement.setString(11, info.getPasswordHash());
-            statement.setString(12, info.getSettingsPasswordHash());
-            statement.setString(13, info.getAccountPagePasswordHash());
-            statement.setString(14, info.getAllowedStbTypesJson());
-            statement.setString(15, info.getAllowedStbTypesForLocalRecordingJson());
-            statement.setString(16, info.getPreferredStbType());
+            statement.setString(9, info.getRecordedDatesJson());
+            statement.setString(10, info.getPassHash());
+            statement.setString(11, info.getParentPasswordHash());
+            statement.setString(12, info.getPasswordHash());
+            statement.setString(13, info.getSettingsPasswordHash());
+            statement.setString(14, info.getAccountPagePasswordHash());
+            statement.setString(15, info.getAllowedStbTypesJson());
+            statement.setString(16, info.getAllowedStbTypesForLocalRecordingJson());
+            statement.setString(17, info.getPreferredStbType());
             statement.execute();
         } catch (SQLException e) {
             throw new DatabaseAccessException("Unable to execute query", e);
@@ -111,7 +113,7 @@ public class AccountInfoDb extends BaseDb {
 
     private void update(AccountInfo info) {
         String sql = "UPDATE " + ACCOUNT_INFO_TABLE.getTableName()
-                + " SET expireDate=?, accountStatus=?, accountBalance=?, tariffName=?, tariffPlan=?, defaultTimezone=?, profileJson=?,"
+                + " SET expireDate=?, accountStatus=?, accountBalance=?, tariffName=?, tariffPlan=?, defaultTimezone=?, profileJson=?, recordedDatesJson=?,"
                 + " passHash=?, parentPasswordHash=?, passwordHash=?, settingsPasswordHash=?, accountPagePasswordHash=?"
                 + ", allowedStbTypesJson=?, allowedStbTypesForLocalRecordingJson=?, preferredStbType=?"
                 + " WHERE accountId=?";
@@ -123,15 +125,16 @@ public class AccountInfoDb extends BaseDb {
             statement.setString(5, info.getTariffPlan());
             statement.setString(6, info.getDefaultTimezone());
             statement.setString(7, info.getProfileJson());
-            statement.setString(8, info.getPassHash());
-            statement.setString(9, info.getParentPasswordHash());
-            statement.setString(10, info.getPasswordHash());
-            statement.setString(11, info.getSettingsPasswordHash());
-            statement.setString(12, info.getAccountPagePasswordHash());
-            statement.setString(13, info.getAllowedStbTypesJson());
-            statement.setString(14, info.getAllowedStbTypesForLocalRecordingJson());
-            statement.setString(15, info.getPreferredStbType());
-            statement.setString(16, info.getAccountId());
+            statement.setString(8, info.getRecordedDatesJson());
+            statement.setString(9, info.getPassHash());
+            statement.setString(10, info.getParentPasswordHash());
+            statement.setString(11, info.getPasswordHash());
+            statement.setString(12, info.getSettingsPasswordHash());
+            statement.setString(13, info.getAccountPagePasswordHash());
+            statement.setString(14, info.getAllowedStbTypesJson());
+            statement.setString(15, info.getAllowedStbTypesForLocalRecordingJson());
+            statement.setString(16, info.getPreferredStbType());
+            statement.setString(17, info.getAccountId());
             statement.execute();
         } catch (SQLException e) {
             throw new DatabaseAccessException("Unable to update account info", e);
