@@ -8,6 +8,7 @@
     --surface-high: #22282e;
     --surface-highest: #2a3138;
     --accent: #4fd8eb;
+    --accent-strong: color-mix(in srgb, var(--accent) 75%, black);
     --text: #f4f7fa;
     --muted: #aeb8c2;
     --bg: #0f1216;
@@ -28,6 +29,7 @@
     --surface-high: #eaf1f7;
     --surface-highest: #dde7f0;
     --accent: #007d8d;
+    --accent-strong: color-mix(in srgb, var(--accent) 75%, black);
     --text: #111820;
     --muted: #52616e;
     --bg: #ffffff;
@@ -49,6 +51,7 @@
         --surface-high: #eaf1f7;
         --surface-highest: #dde7f0;
         --accent: #007d8d;
+        --accent-strong: color-mix(in srgb, var(--accent) 75%, black);
         --text: #111820;
         --muted: #52616e;
         --bg: #ffffff;
@@ -1092,6 +1095,10 @@ a[href] {
     background: var(--accent);
 }
 
+.status-progress.is-complete span {
+    background: var(--accent-strong);
+}
+
 .accounts-drilldown {
     min-width: 0;
     min-height: 0;
@@ -1691,7 +1698,6 @@ a[href] {
     align-items: stretch;
 }
 
-.episode-card.episode-card-immersive > .episode-thumb,
 .episode-card.episode-card-immersive > .logo-box {
     box-sizing: border-box;
     width: 100%;
@@ -1704,8 +1710,11 @@ a[href] {
 }
 
 .episode-card.episode-card-immersive > .episode-thumb {
-    object-fit: cover;
-    object-position: center;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    align-self: flex-start;
+    flex: 0 0 auto;
 }
 
 .episode-card.episode-card-immersive > .content-copy {
@@ -2101,6 +2110,7 @@ a[href] {
     border: 0.18em solid currentColor;
     border-right-color: transparent;
     border-radius: 50%;
+    color: var(--accent);
     animation: spinner-border 0.75s linear infinite;
 }
 
@@ -2611,6 +2621,7 @@ a[href] {
 .card-epg-title { overflow: hidden; text-overflow: ellipsis; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: .85rem; color: var(--text); }
 .card-epg small { color: var(--muted); font-size: .75rem; }
 .card-epg progress { display: block; width: 100%; height: 4px; margin: 3px 0 5px; accent-color: var(--accent); }
+.card-epg progress.is-complete { accent-color: var(--accent-strong); }
 
 /* UIPTV visual refresh: calmer glass surfaces, stronger hierarchy, and a more
    deliberate player shell while keeping the existing layout contracts intact. */

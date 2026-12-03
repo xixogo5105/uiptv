@@ -204,7 +204,7 @@ internal fun mobileEpgSourceStatus(
 private fun ProgrammeSchedule(result: MobileEpgResult?, modifier: Modifier = Modifier) {
     val programmes = remember(result) { result?.programmes.orEmpty().filter { it.hasProgrammeInformation() }.distinctBy { "${it.start}:${it.stop}:${it.title}" } }
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (result == null) item { Text(MobileMessages.text("epgLoading")); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (result == null) item { Text(MobileMessages.text("epgLoading")); AccentProgressIndicator(Modifier.fillMaxWidth()) }
         if (result != null && programmes.isEmpty()) item { Text(MobileMessages.text("epgNoGuide")) }
         else if (result?.status == MobileEpgStatus.STALE || result?.status == MobileEpgStatus.UNAVAILABLE) {
             item { Text(MobileMessages.text("epgSourceStale")) }

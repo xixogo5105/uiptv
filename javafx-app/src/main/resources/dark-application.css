@@ -483,6 +483,14 @@
     -fx-background-color: rgba(255, 255, 255, 0.07);
 }
 
+.progress-bar > .bar {
+    -fx-background-color: -uiptv-accent;
+}
+
+.progress-bar.progress-complete > .bar {
+    -fx-background-color: -uiptv-accent-strong;
+}
+
 .progress-bar-segment {
     -fx-min-height: 6;
     -fx-pref-height: 6;
@@ -496,7 +504,7 @@
 }
 
 .progress-bar-segment.success {
-    -fx-background-color: -uiptv-accent;
+    -fx-background-color: -uiptv-accent-strong;
 }
 
 .progress-bar-segment.processing {
@@ -900,7 +908,7 @@
 }
 
 .channel-bookmark-icon .channel-bookmark-glyph {
-    -fx-fill: #e03131;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .channel-bookmark-chip {
@@ -1021,7 +1029,7 @@
 .bookmark-context-menu .menu-item:focused,
 .bookmark-context-menu .menu-item:hover,
 .bookmark-context-menu .menu-item:armed {
-    -fx-background-color: #303030;
+    -fx-background-color: -uiptv-action-hover-bg;
 }
 
 .context-menu .separator .line,
@@ -1450,14 +1458,14 @@
 }
 
 .account-loading-progress-bar > .bar {
-    -fx-background-color: linear-gradient(to right, #bdbdbd, #f2f2f2);
+    -fx-background-color: -uiptv-accent;
     -fx-background-insets: 0;
     -fx-background-radius: 999;
     -fx-padding: 0.26em;
 }
 
 .account-loading-progress-card.complete .account-loading-progress-bar > .bar {
-    -fx-background-color: linear-gradient(to right, #4ade80, #22c55e);
+    -fx-background-color: -uiptv-accent-strong;
 }
 
 .account-card {
@@ -1490,6 +1498,14 @@
 
 .account-card-pin-icon {
     -fx-padding: 0;
+}
+
+.account-card-pin-icon .account-pin-glyph {
+    -fx-fill: -uiptv-accent-strong;
+}
+
+.account-filter-pin-icon .account-pin-glyph {
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .uiptv-responsive-card:selected .account-card-title,
@@ -1727,7 +1743,7 @@
 .app-header-nav-button-active .app-header-nav-favorite-icon,
 .app-header-nav-button-active:hover .app-header-nav-favorite-icon,
 .app-header-nav-button.app-header-nav-button-active:focused .app-header-nav-favorite-icon {
-    -fx-fill: -uiptv-text-primary;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .mpv-mini-player {
@@ -2018,7 +2034,7 @@
 .bookmarks-quick-action-button-lock-paused .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-paused:hover .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-paused:focused .bookmarks-quick-action-icon {
-    -fx-fill: #f87171;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .bookmarks-quick-action-button-active {
@@ -3447,7 +3463,7 @@
 .uiptv-responsive-card.selected .channel-bookmark-icon .channel-bookmark-glyph,
 .bookmark-card:selected .channel-bookmark-icon .channel-bookmark-glyph,
 .bookmark-card.selected .channel-bookmark-icon .channel-bookmark-glyph {
-    -fx-fill: #e03131;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .uiptv-responsive-card .channel-logo-view.has-image,

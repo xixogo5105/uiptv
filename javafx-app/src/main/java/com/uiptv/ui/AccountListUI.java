@@ -34,7 +34,6 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Side;
 import javafx.scene.Cursor;
-import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
@@ -42,7 +41,6 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.*;
-import javafx.scene.paint.Color;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
@@ -84,6 +82,7 @@ public class AccountListUI extends HBox implements SearchTarget {
             new AccountExpiry("", AccountInfoUiUtil.ExpiryState.UNKNOWN);
     private static final String ICON_SORT = "M3 18H9V16H3V18ZM3 6V8H21V6H3ZM3 13H15V11H3V13Z";
     private static final String ICON_ADD = "M11 5H13V11H19V13H13V19H11V13H5V11H11V5Z";
+    private static final String ICON_PIN = "M16 9V4l1-1V2H7v1l1 1v5l-2 2v2h5v7l1 1 1-1v-7h5v-2l-2-2z";
     private static final Comparator<AccountItem> ACCOUNT_NAME_COMPARATOR =
             Comparator.comparing(AccountItem::getAccountName, String.CASE_INSENSITIVE_ORDER)
                     .thenComparing(AccountItem::getAccountName);
@@ -106,7 +105,9 @@ public class AccountListUI extends HBox implements SearchTarget {
     private final ScrollPane accountScrollPane = new ScrollPane();
     private final HBox browserLayout = new HBox(ACCOUNT_BROWSER_COLUMN_GAP);
     private final PillBar<AccountTypeFilter> accountTypePillBar =
-            new PillBar<>(AccountTypeFilter::label, AccountTypeFilter::key, null, AccountTypeFilter::compactLabel);
+            new PillBar<>(AccountTypeFilter::label, AccountTypeFilter::key,
+                    filter -> filter.pinnedOnly() ? createAccountFilterPinIcon() : null,
+                    AccountTypeFilter::compactLabel);
     private final Deque<Node> viewStack = new ArrayDeque<>();
     private final VBox embeddedContainer = new VBox();
     SearchableFilterableTableView table = new SearchableFilterableTableView();
@@ -469,9 +470,10 @@ public class AccountListUI extends HBox implements SearchTarget {
     private void configureAccountTypePillBar() {
         List<AccountTypeFilter> filters = new ArrayList<>();
         filters.add(new AccountTypeFilter("all", I18n.tr("commonAll"), Set.of()));
-        filters.add(new AccountTypeFilter(AccountType.STALKER_PORTAL.name(), AccountType.STALKER_PORTAL.getDisplay(), Set.of(AccountType.STALKER_PORTAL)));
-        filters.add(new AccountTypeFilter("m3u8", "M3U8", Set.of(AccountType.M3U8_LOCAL, AccountType.M3U8_URL)));
+        filters.add(new AccountTypeFilter("pinned", I18n.tr("accountFilterPinned"), Set.of()));
+        filters.add(new AccountTypeFilter(AccountType.STALKER_PORTAL.name(), "Stalker", Set.of(AccountType.STALKER_PORTAL)));
         filters.add(new AccountTypeFilter(AccountType.XTREME_API.name(), "Xtreme", Set.of(AccountType.XTREME_API)));
+        filters.add(new AccountTypeFilter("m3u8", "M3U", Set.of(AccountType.M3U8_LOCAL, AccountType.M3U8_URL)));
         accountTypePillBar.setItems(filters);
         accountTypePillBar.selectedItemProperty().addListener((_, _, _) -> applyAccountOrdering());
         accountTypePillBar.setNarrowReservedRowCount(2);
@@ -1186,20 +1188,28 @@ public class AccountListUI extends HBox implements SearchTarget {
     }
 
     private StackPane createAccountPinIcon() {
-        SVGPath pinStem = new SVGPath();
-        SVGPath pinHead = new SVGPath();
-        pinStem.setContent(AccountResolver.PIN_SVG_STEM_PATH);
-        pinStem.setFill(Color.web(AccountResolver.PIN_SVG_STEM_FILL));
-        pinHead.setContent(AccountResolver.PIN_SVG_HEAD_PATH);
-        pinHead.setFill(Color.web(AccountResolver.PIN_SVG_HEAD_FILL));
-        Group pinIcon = new Group(pinStem, pinHead);
-        pinIcon.setScaleX(AccountResolver.PIN_SVG_SCALE);
-        pinIcon.setScaleY(AccountResolver.PIN_SVG_SCALE);
-        StackPane pinIconWrapper = new StackPane(pinIcon);
+        SVGPath pinGlyph = new SVGPath();
+        pinGlyph.setContent(ICON_PIN);
+        pinGlyph.getStyleClass().add("account-pin-glyph");
+        StackPane pinIconWrapper = new StackPane(pinGlyph);
         pinIconWrapper.getStyleClass().add("account-card-pin-icon");
         pinIconWrapper.setMinSize(22, 22);
         pinIconWrapper.setPrefSize(22, 22);
         pinIconWrapper.setMaxSize(22, 22);
+        return pinIconWrapper;
+    }
+
+    private static StackPane createAccountFilterPinIcon() {
+        SVGPath pinGlyph = new SVGPath();
+        pinGlyph.setContent(ICON_PIN);
+        pinGlyph.getStyleClass().add("account-pin-glyph");
+        pinGlyph.setScaleX(0.68);
+        pinGlyph.setScaleY(0.68);
+        StackPane pinIconWrapper = new StackPane(pinGlyph);
+        pinIconWrapper.getStyleClass().add("account-filter-pin-icon");
+        pinIconWrapper.setMinSize(16, 16);
+        pinIconWrapper.setPrefSize(16, 16);
+        pinIconWrapper.setMaxSize(16, 16);
         return pinIconWrapper;
     }
 
@@ -1275,20 +1285,15 @@ public class AccountListUI extends HBox implements SearchTarget {
     private TableCell<AccountItem, String> createAccountNameCell() {
         return new TableCell<>() {
             private final HBox graphic = new HBox(6);
-            private final SVGPath pinStem = new SVGPath();
-            private final SVGPath pinHead = new SVGPath();
-            private final Group pinIcon = new Group(pinStem, pinHead);
-            private final StackPane pinIconWrapper = new StackPane(pinIcon);
+            private final SVGPath pinGlyph = new SVGPath();
+            private final StackPane pinIconWrapper = new StackPane(pinGlyph);
             private final Label nameLabel = new Label();
             private final Pane spacer = new Pane();
 
             {
-                pinStem.setContent(AccountResolver.PIN_SVG_STEM_PATH);
-                pinStem.setFill(Color.web(AccountResolver.PIN_SVG_STEM_FILL));
-                pinHead.setContent(AccountResolver.PIN_SVG_HEAD_PATH);
-                pinHead.setFill(Color.web(AccountResolver.PIN_SVG_HEAD_FILL));
-                pinIcon.setScaleX(AccountResolver.PIN_SVG_SCALE);
-                pinIcon.setScaleY(AccountResolver.PIN_SVG_SCALE);
+                pinGlyph.setContent(ICON_PIN);
+                pinGlyph.getStyleClass().add("account-pin-glyph");
+                pinIconWrapper.getStyleClass().add("account-card-pin-icon");
                 pinIconWrapper.setPrefSize(24, 24);
                 pinIconWrapper.setMinSize(24, 24);
                 pinIconWrapper.setMaxSize(24, 24);
@@ -1528,9 +1533,11 @@ public class AccountListUI extends HBox implements SearchTarget {
                 || accountNameValue.toLowerCase(Locale.ROOT).contains(normalizedSearch);
         AccountTypeFilter selectedType = accountTypePillBar.getSelectedItem();
         boolean matchesType = selectedType == null
-                || selectedType.types() == null
-                || selectedType.types().isEmpty()
-                || selectedType.types().stream().anyMatch(type -> type.name().equals(item.getAccountType()));
+                || (selectedType.pinnedOnly()
+                        ? item.isPinToTop()
+                        : selectedType.types() == null
+                                || selectedType.types().isEmpty()
+                                || selectedType.types().stream().anyMatch(type -> type.name().equals(item.getAccountType())));
         return matchesSearch && matchesType;
     }
 
@@ -1903,6 +1910,10 @@ public class AccountListUI extends HBox implements SearchTarget {
     }
 
     private record AccountTypeFilter(String key, String label, Set<AccountType> types) {
+        private boolean pinnedOnly() {
+            return "pinned".equals(key);
+        }
+
         private String compactLabel() {
             if (types == null || types.isEmpty()) {
                 return label;

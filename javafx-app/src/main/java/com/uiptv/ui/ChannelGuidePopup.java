@@ -3,6 +3,7 @@ package com.uiptv.ui;
 import com.uiptv.application.EpgProgramme;
 import com.uiptv.application.LiveGuideApplicationService;
 import com.uiptv.util.I18n;
+import com.uiptv.widget.AccentProgressBar;
 import javafx.collections.FXCollections;
 import javafx.geometry.Orientation;
 import javafx.geometry.Rectangle2D;
@@ -104,7 +105,7 @@ final class ChannelGuidePopup {
                 description.setTextOverrun(OverrunStyle.ELLIPSIS); description.getStyleClass().add("epg-programme-description");
                 VBox card = new VBox(8, badge, title, time);
                 if (current) {
-                    ProgressBar progress = new ProgressBar(Math.clamp((clock - p.start()) / (double) (p.stop() - p.start()), 0, 1));
+                    ProgressBar progress = new AccentProgressBar(Math.clamp((clock - p.start()) / (double) (p.stop() - p.start()), 0, 1));
                     progress.setMaxWidth(Double.MAX_VALUE); progress.getStyleClass().add("epg-programme-progress"); card.getChildren().add(progress);
                 }
                 card.getChildren().add(description);

@@ -10,6 +10,7 @@ import com.uiptv.util.I18n;
 import com.uiptv.util.ServerUrlUtil;
 import com.uiptv.util.StringUtils;
 import com.uiptv.widget.AsyncImageView;
+import com.uiptv.widget.AccentProgressBar;
 import com.uiptv.widget.BookmarkCard;
 import com.uiptv.widget.LoadingStateView;
 import com.uiptv.widget.PlayMenuButton;
@@ -151,7 +152,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
     private final Button detailBackButton = createBackButton();
     private final Label detailTitle = new Label();
     private final VBox detailContent = new VBox();
-    private final ProgressBar loadingProgress = new ProgressBar(0);
+    private final ProgressBar loadingProgress = new AccentProgressBar(0);
     private final Label loadingProgressTitle = new Label();
     private final Label loadingProgressValue = new Label();
     private final HBox loadingProgressHeader = new HBox(8, loadingProgressTitle, loadingProgressValue);

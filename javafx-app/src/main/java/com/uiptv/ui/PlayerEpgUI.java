@@ -3,6 +3,7 @@ package com.uiptv.ui;
 import com.uiptv.application.*;
 import com.uiptv.player.MediaPlayerFactory;
 import com.uiptv.util.I18n;
+import com.uiptv.widget.AccentProgressBar;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.scene.control.*;
@@ -29,7 +30,7 @@ public class PlayerEpgUI extends VBox {
     private final FlowPane cards = new FlowPane(10, 10);
     private final VBox nowCard = new VBox(6);
     private final VBox nextCard = new VBox(6);
-    private final ProgressBar progress = new ProgressBar();
+    private final ProgressBar progress = new AccentProgressBar();
     private final Hyperlink nowDetails = new Hyperlink(I18n.tr("epgProgrammeDetails"));
     private final Hyperlink nextDetails = new Hyperlink(I18n.tr("epgProgrammeDetails"));
     private final VBox expandedDetails = new VBox(8);

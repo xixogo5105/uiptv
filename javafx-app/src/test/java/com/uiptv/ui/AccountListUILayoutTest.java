@@ -7,6 +7,7 @@ import com.uiptv.model.Category;
 import com.uiptv.model.Configuration;
 import com.uiptv.service.ConfigurationService;
 import com.uiptv.util.I18n;
+import com.uiptv.widget.PillBar;
 import com.uiptv.widget.ResponsiveCardGrid;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -17,11 +18,13 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Labeled;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.SVGPath;
 import javafx.scene.text.Text;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -164,6 +167,40 @@ class AccountListUILayoutTest extends DbBackedUiTest {
         assertTrue(snapshot.addButtonHasGraphic());
         assertTrue(snapshot.hasAddIcon());
         assertFalse(snapshot.hasFooter());
+    }
+
+    @Test
+    void desktopAccountFiltersShowPinnedIconAndFilterPinnedAccounts() throws Exception {
+        AccountFilterSnapshot snapshot = runOnFxThread(() -> {
+            AccountListUI ui = new AccountListUI(null, null);
+            PillBar<?> pillBar = accountTypePillBar(ui);
+            FlowPane pillsContainer = (FlowPane) pillBar.getChildren().getFirst();
+            List<ToggleButton> pills = pillsContainer.getChildren().stream()
+                    .map(ToggleButton.class::cast)
+                    .toList();
+            List<String> labels = pills.stream().map(ToggleButton::getText).toList();
+            Node pinnedGraphic = pills.get(1).getGraphic();
+            boolean pinnedGraphicUsesPinGlyph = pinnedGraphic instanceof StackPane wrapper
+                    && wrapper.getStyleClass().contains("account-filter-pin-icon")
+                    && wrapper.getChildren().stream().anyMatch(child -> child instanceof SVGPath glyph
+                            && glyph.getStyleClass().contains("account-pin-glyph"));
+
+            masterAccountItems(ui).setAll(
+                    accountItem("Pinned account", "1", true, 0),
+                    accountItem("Unpinned account", "2", false, 1)
+            );
+            setPillBarSelection(pillBar, pills.get(1).getUserData());
+            invokeApplyAccountOrdering(ui);
+            List<String> filteredNames = accountGrid(ui).getItems().stream()
+                    .map(AccountListUI.AccountItem::getAccountName)
+                    .toList();
+            return new AccountFilterSnapshot(labels, pinnedGraphicUsesPinGlyph, filteredNames);
+        });
+
+        assertEquals(List.of(I18n.tr("commonAll"), I18n.tr("accountFilterPinned"), "Stalker", "Xtreme", "M3U"),
+                snapshot.labels());
+        assertTrue(snapshot.pinnedGraphicUsesPinGlyph());
+        assertEquals(List.of("Pinned account"), snapshot.filteredAccountNames());
     }
 
     @Test
@@ -581,6 +618,17 @@ class AccountListUILayoutTest extends DbBackedUiTest {
         return (ResponsiveCardGrid<AccountListUI.AccountItem>) field.get(ui);
     }
 
+    private static PillBar<?> accountTypePillBar(AccountListUI ui) throws Exception {
+        Field field = AccountListUI.class.getDeclaredField("accountTypePillBar");
+        field.setAccessible(true);
+        return (PillBar<?>) field.get(ui);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void setPillBarSelection(PillBar<?> pillBar, Object item) {
+        ((PillBar) pillBar).setSelectedItem(item);
+    }
+
     private static Region firstCard(ResponsiveCardGrid<?> grid) {
         GridPane cardPane = (GridPane) grid.getChildren().getFirst();
         return (Region) cardPane.getChildren().getFirst();
@@ -878,6 +926,10 @@ class AccountListUILayoutTest extends DbBackedUiTest {
     private record AccountExpiryCardSnapshot(String typeLineText, String expiryDateText, String expiryDateStyle,
                                              String expirySignalText, String expirySignalStyle,
                                              boolean signalPrecedesTitle) {
+    }
+
+    private record AccountFilterSnapshot(List<String> labels, boolean pinnedGraphicUsesPinGlyph,
+                                         List<String> filteredAccountNames) {
     }
 
     private record BrowserSearchClearSnapshot(List<String> visibleAccounts, List<String> browserQueries) {

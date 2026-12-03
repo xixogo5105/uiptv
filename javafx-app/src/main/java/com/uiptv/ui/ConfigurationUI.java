@@ -2701,7 +2701,7 @@ public class ConfigurationUI extends VBox {
         );
         Button runButton = new Button(I18n.tr(databaseSyncActionKey(importMode)));
         Button cancelButton = new Button(I18n.tr(I18N_COMMON_CLOSE));
-        ProgressBar progressBar = new ProgressBar(0);
+        ProgressBar progressBar = new AccentProgressBar(0);
         Label progressLabel = new Label();
         TextArea resultTextArea = new TextArea();
         AtomicBoolean syncRunning = new AtomicBoolean(false);

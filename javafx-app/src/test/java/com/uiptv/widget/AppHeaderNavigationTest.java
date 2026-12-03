@@ -84,13 +84,14 @@ class AppHeaderNavigationTest {
     }
 
     @Test
-    void favoriteIconStaysBlackWhenNavigationButtonIsSelected() throws Exception {
+    void favoriteIconUsesDarkAccentWhenNavigationButtonIsSelected() throws Exception {
         AppHeaderNavigation navigation = runOnFxThread(() -> new AppHeaderNavigation(new Label("UIPTV")));
         Button favoriteButton = runOnFxThread(() -> navigationButtons(navigation).getFirst());
         SVGPath favoriteIcon = runOnFxThread(() -> findDescendants(favoriteButton.getGraphic(), SVGPath.class).getFirst());
         Scene scene = runOnFxThread(() -> {
             favoriteButton.getStyleClass().add("app-header-nav-button-active");
             StackPane root = new StackPane(navigation);
+            root.setStyle("-uiptv-accent: #34c759; -uiptv-accent-strong: #279543;");
             Scene cssScene = new Scene(root, 700, 72);
             cssScene.getStylesheets().add(AppHeaderNavigationTest.class.getResource("/application.css").toExternalForm());
             root.applyCss();
@@ -98,7 +99,7 @@ class AppHeaderNavigationTest {
             return cssScene;
         });
 
-        assertEquals(Color.web("#111318"), runOnFxThread(favoriteIcon::getFill));
+        assertEquals(Color.web("#279543"), runOnFxThread(favoriteIcon::getFill));
     }
 
     @Test

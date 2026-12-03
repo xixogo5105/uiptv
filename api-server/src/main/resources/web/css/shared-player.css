@@ -72,12 +72,12 @@
 }
 
 .uiptv-favorite-icon.uiptv-favorite-on {
-    color: #e03131;
+    color: var(--accent-strong);
     opacity: 1;
 }
 
 .uiptv-favorite-icon.uiptv-favorite-off {
-    color: #8a97a5;
+    color: var(--accent-strong);
     opacity: 0.72;
 }
 

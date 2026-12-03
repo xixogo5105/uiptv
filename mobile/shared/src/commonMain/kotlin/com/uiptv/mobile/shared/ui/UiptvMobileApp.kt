@@ -62,7 +62,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -1668,7 +1667,7 @@ private fun FavouriteStar(
     IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
         Icon(if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             contentDescription = contentDescription,
-            tint = if (selected) MobileFavoriteRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary))
     }
 }
 
@@ -1924,7 +1923,7 @@ internal fun BookmarkRow(
                             Icons.Filled.Favorite,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = MobileFavoriteRed
+                            tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary)
                         )
                     }
                     ItemActionsMenu(bookmark.channelName, onChoosePlayer, onRemove,
@@ -2320,7 +2319,7 @@ private fun WatchingNowScreen(
                 )
             }
             item {
-                if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (running) AccentProgressIndicator(Modifier.fillMaxWidth())
                 Text(statusText, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
             }
           }
@@ -2510,7 +2509,7 @@ private fun WatchingNowSeriesDetail(
                 onPlay = { onPlayEpisode(episode, visibleEpisodes) }, onMenu = { onEpisodeMenu(episode, visibleEpisodes) })
         }
         item {
-            if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (running) AccentProgressIndicator(Modifier.fillMaxWidth())
             Text(statusText, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -3191,7 +3190,6 @@ private fun RemoteSyncScreen(
     val scope = rememberCoroutineScope()
     var host by remember { mutableStateOf("") }
     var portText by remember { mutableStateOf("") }
-    var useHttps by remember { mutableStateOf(false) }
     var verificationCode by remember { mutableStateOf("") }
     var lanAccessKey by remember { mutableStateOf("") }
     var pendingCertificateTrust by remember { mutableStateOf<RemoteSyncCertificateTrustRequiredException?>(null) }
@@ -3244,7 +3242,6 @@ private fun RemoteSyncScreen(
             .takeUnless { it.isLoopbackHost() }
             .orEmpty()
         host = savedHost
-        useHttps = savedEndpointHost.hasRemoteSyncHttpsScheme()
         portText = if (savedHost.isBlank()) {
             ""
         } else {
@@ -3274,17 +3271,13 @@ private fun RemoteSyncScreen(
     }
 
     fun updateHost(value: String) {
-        when {
-            value.hasRemoteSyncHttpsScheme() -> useHttps = true
-            value.hasRemoteSyncHttpScheme() -> useHttps = false
-        }
         val updatedHost = value.withoutRemoteSyncScheme()
         if (!host.equals(updatedHost, ignoreCase = true)) lanAccessKey = ""
         host = updatedHost
     }
 
     fun requestHost(): String =
-        remoteSyncRequestHost(host, useHttps)
+        remoteSyncRequestHost(host)
 
     suspend fun reloadFiltersFromDatabase() {
         val loadedFilters = filterActions.load()
@@ -3418,14 +3411,6 @@ private fun RemoteSyncScreen(
             placeholder = "Desktop sync port",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
-        SettingsSwitchRow(
-            title = "Use a secure connection",
-            description = "Connect to the desktop sync server over HTTPS.",
-            checked = useHttps,
-            enabled = !running,
-            contentDescription = "Use HTTPS for desktop sync",
-            onCheckedChange = { useHttps = it }
-        )
         AccountTextField("LAN access key (if required)", lanAccessKey) { lanAccessKey = it }
         Text(
             "Leave this blank when the desktop server is configured without a LAN access key.",
@@ -3497,7 +3482,7 @@ private fun RemoteSyncScreen(
             }
         }
         if (running) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            AccentProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
         if (verificationCode.isNotBlank()) {
             Text("Code $verificationCode", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -4344,7 +4329,7 @@ private fun AccountsScreen(
                                 onClick = { accountFilter = filter },
                                 leadingIcon = if (filter == AccountFilter.PINNED) {
                                     {
-                                        DesktopPinnedAccountIcon(Modifier.size(16.dp))
+                                        PinnedAccountIcon(Modifier.size(16.dp))
                                     }
                                 } else {
                                     null
@@ -4457,7 +4442,7 @@ private fun AccountsScreen(
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 if (running) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    AccentProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 Text(statusText, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
             }
@@ -4678,7 +4663,7 @@ private fun AccountRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (account.pinToTop) {
-                    DesktopPinnedAccountIcon(
+                    PinnedAccountIcon(
                         modifier = Modifier.size(18.dp).padding(end = 4.dp),
                         contentDescription = "Pinned account"
                     )
@@ -4815,8 +4800,8 @@ private fun CacheRefreshDialog(
                     fontWeight = FontWeight.SemiBold
                 )
                 if (job.isActive()) {
-                    LinearProgressIndicator(
-                        progress = { job.progressPercent.coerceIn(0, 100) / 100f },
+                    AccentProgressIndicator(
+                        progress = job.progressPercent.coerceIn(0, 100) / 100f,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -4892,8 +4877,8 @@ private fun CacheRefreshProgressScreen(
                 }
             }
         }
-        LinearProgressIndicator(
-            progress = { progress / 100f },
+        AccentProgressIndicator(
+            progress = progress / 100f,
             modifier = Modifier.fillMaxWidth()
         )
         Surface(
@@ -5824,7 +5809,7 @@ private fun AppTabs(
                 androidx.compose.material3.NavigationRailItem(
                     selected = selectedTab == index, onClick = { onSelect(index) },
                     icon = {
-                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = MaterialTheme.colorScheme.onSurface)
+                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary))
                         else Icon(tab.icon, contentDescription = tab.label)
                     },
                     alwaysShowLabel = false
@@ -5837,7 +5822,7 @@ private fun AppTabs(
                 NavigationBarItem(
                     selected = selectedTab == index, onClick = { onSelect(index) },
                     icon = {
-                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = MaterialTheme.colorScheme.onSurface)
+                        if (index == 0) Icon(tab.icon, contentDescription = tab.label, tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary))
                         else Icon(tab.icon, contentDescription = tab.label)
                     }
                 )
@@ -6569,12 +6554,6 @@ private fun String.isLoopbackHost(): Boolean {
     return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
 }
 
-private fun String.hasRemoteSyncHttpsScheme(): Boolean =
-    trim().startsWith("https://", ignoreCase = true)
-
-private fun String.hasRemoteSyncHttpScheme(): Boolean =
-    trim().startsWith("http://", ignoreCase = true)
-
 private fun String.withoutRemoteSyncScheme(): String {
     val trimmed = trim()
     return when {
@@ -6584,11 +6563,11 @@ private fun String.withoutRemoteSyncScheme(): String {
     }.substringBefore("/")
 }
 
-private fun remoteSyncRequestHost(host: String, useHttps: Boolean): String {
+internal fun remoteSyncRequestHost(host: String): String {
     val normalizedHost = host.withoutRemoteSyncScheme()
-    return if (useHttps && normalizedHost.isNotBlank()) {
+    return if (normalizedHost.isNotBlank()) {
         "https://$normalizedHost"
     } else {
-        normalizedHost
+        ""
     }
 }

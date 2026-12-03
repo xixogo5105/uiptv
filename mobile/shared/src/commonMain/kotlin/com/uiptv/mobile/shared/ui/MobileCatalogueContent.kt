@@ -47,23 +47,41 @@ import com.uiptv.mobile.shared.browse.MobileBrowseItem
 import com.uiptv.mobile.shared.i18n.MobileMessages
 
 internal val LocalShowNavigation = staticCompositionLocalOf<(() -> Unit)?> { null }
-internal val MobileFavoriteRed = Color(0xFFE03131)
 internal val MobileVirtualCardMinimumWidth = 264.dp
+
+internal fun mobileDarkAccentColor(accent: Color): Color =
+    Color(accent.red * 0.75f, accent.green * 0.75f, accent.blue * 0.75f, accent.alpha)
+
+@Composable
+internal fun AccentProgressIndicator(modifier: Modifier = Modifier, progress: Float? = null) {
+    val accent = MaterialTheme.colorScheme.secondary
+    val boundedProgress = progress?.coerceIn(0f, 1f)
+    val color = if (boundedProgress == 1f) mobileDarkAccentColor(accent) else accent
+    val trackColor = accent.copy(alpha = 0.24f)
+    if (boundedProgress == null) {
+        LinearProgressIndicator(modifier = modifier, color = color, trackColor = trackColor)
+    } else {
+        LinearProgressIndicator(
+            progress = { boundedProgress },
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor
+        )
+    }
+}
 
 internal fun mobileGridColumnCount(width: Dp, minimumCellWidth: Dp): Int =
     (width / minimumCellWidth).toInt().coerceIn(1, 6)
 
-private const val DESKTOP_PIN_VIEWBOX_SIZE = 320f
-private const val DESKTOP_PIN_STEM_PATH = "m 289.99122,309.99418 c -0.66028,0.58344 -50.08221,-43.19021 -52.50936,-45.29992 -2.42734,-2.10956 -51.06934,-43.57426 -52.83626,-46.26739 -1.76673,-2.69328 13.04928,-12.78624 13.70956,-13.36969 0.66024,-0.58341 12.52054,-14.06148 14.94736,-11.95215 2.42733,2.10957 37.03325,55.97684 38.80018,58.66996 1.76673,2.69328 38.54876,57.6358 37.88852,58.21919 z"
-private const val DESKTOP_PIN_HEAD_PATH = "m 56.34936,106.22036 c 20.30938,0.88278 45.68909,32.12704 73.173,75.95489 18.76942,29.93108 45.31357,11.58173 54.19751,2.7927 8.31501,-8.2259 25.42173,-32.179 -3.72915,-51.99008 -42.68539,-29.00919 -72.93354,-55.50764 -73.173,-75.954905 L 81.58356,81.621661 Z"
+private const val ACCOUNT_PIN_PATH = "M16 9V4l1-1V2H7v1l1 1v5l-2 2v2h5v7l1 1 1-1v-7h5v-2l-2-2z"
 
 @Composable
-internal fun DesktopPinnedAccountIcon(
+internal fun PinnedAccountIcon(
     modifier: Modifier = Modifier,
     contentDescription: String? = null
 ) {
-    val pinStem = remember { PathParser().parsePathString(DESKTOP_PIN_STEM_PATH).toPath() }
-    val pinHead = remember { PathParser().parsePathString(DESKTOP_PIN_HEAD_PATH).toPath() }
+    val pin = remember { PathParser().parsePathString(ACCOUNT_PIN_PATH).toPath() }
+    val tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary)
     val iconModifier = if (contentDescription.isNullOrBlank()) {
         modifier
     } else {
@@ -71,10 +89,9 @@ internal fun DesktopPinnedAccountIcon(
     }
 
     Canvas(iconModifier) {
-        val scaleFactor = minOf(size.width, size.height) / DESKTOP_PIN_VIEWBOX_SIZE
+        val scaleFactor = minOf(size.width, size.height) / 24f
         withTransform({ scale(scaleFactor, scaleFactor, pivot = Offset.Zero) }) {
-            drawPath(pinStem, Color(0xFFCAD2D2))
-            drawPath(pinHead, Color(0xFFE30000))
+            drawPath(pin, tint)
         }
     }
 }
@@ -239,7 +256,7 @@ internal fun CatalogueContent(
                     })
                 }
             }
-            if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (running) AccentProgressIndicator(Modifier.fillMaxWidth())
             if (status.startsWith("Unable")) {
                 Text(status, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = onRetry) { Text("Retry") }
@@ -281,7 +298,7 @@ internal fun CatalogueItems(
                                         } else {
                                             MobileMessages.text("autoAddFavoriteDescription", item.name)
                                         },
-                                        tint = if (item.isBookmarked) MobileFavoriteRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary)
                                     )
                                 }
                             })
@@ -361,7 +378,7 @@ internal fun MobileVodDetail(
                     Icon(
                         if (item.isBookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = if (item.isBookmarked) "Remove favourite ${item.name}" else "Add favourite ${item.name}",
-                        tint = if (item.isBookmarked) MobileFavoriteRed else MaterialTheme.colorScheme.primary
+                        tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary)
                     )
                 }
             }
@@ -481,7 +498,7 @@ internal fun BookmarkLibrary(
                     FilterChip(selected = selectedCategoryId == category.id, onClick = { onCategorySelect(category) }, label = { Text(category.name) })
                 }
             }
-            if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (running) AccentProgressIndicator(Modifier.fillMaxWidth())
             if (status.startsWith("Unable")) Text(status, color = MaterialTheme.colorScheme.error)
             if (bookmarks.isEmpty() && !running) EmptyState(
                 when {
@@ -509,7 +526,7 @@ internal fun BookmarkLibrary(
                                     Icons.Filled.Favorite,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
-                                    tint = MobileFavoriteRed
+                                    tint = mobileDarkAccentColor(MaterialTheme.colorScheme.secondary)
                                 )
                             }
                             ItemActionsMenu(bookmark.channelName, { onChoosePlayer(bookmark) }, { onRemove(bookmark) },

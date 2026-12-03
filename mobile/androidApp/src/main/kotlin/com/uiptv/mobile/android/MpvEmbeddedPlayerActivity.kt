@@ -60,6 +60,7 @@ import com.uiptv.mobile.shared.logging.AndroidAppLog
 import com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerPreference
+import com.uiptv.mobile.shared.settings.MobileThemeAccent
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +87,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     )
 
     private lateinit var playerPalette: PlayerPalette
+    private var configuredAccentColor: Int = 0xFF0D6EFD.toInt()
     private val lockOverlayIconTint: Int get() = playerPalette.onSurface
     private val M3ControlSurface: Int get() = playerPalette.controlSurface
     private val M3OverlaySurface: Int get() = withAlpha(M3ControlSurface, 184)
@@ -323,6 +325,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         playerPalette = resolvePlayerPalette()
+        loadConfiguredAccentColor()
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
@@ -409,7 +412,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         }
         loadingSpinner = ProgressBar(this, null, android.R.attr.progressBarStyleLarge).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(Color.rgb(79, 216, 235))
+            indeterminateTintList = ColorStateList.valueOf(configuredAccentColor)
             visibility = View.GONE
         }
         controlsOverlay = createControlsOverlay()
@@ -558,27 +561,61 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             }.getOrNull()
         } else null
         if (dynamicScheme != null) {
+            val selectedContainer = blendColors(dynamicScheme.surfaceContainerHigh.toArgb(), configuredAccentColor, 0.32f)
             return PlayerPalette(
                 controlSurface = withAlpha(dynamicScheme.surfaceContainerHigh.toArgb(), 244),
                 buttonSurface = dynamicScheme.surfaceContainerHighest.toArgb(),
-                accentContainer = dynamicScheme.primaryContainer.toArgb(),
-                onAccentContainer = dynamicScheme.onPrimaryContainer.toArgb(),
+                accentContainer = selectedContainer,
+                onAccentContainer = Color.WHITE,
                 onSurface = dynamicScheme.onSurface.toArgb(),
                 onSurfaceVariant = dynamicScheme.onSurfaceVariant.toArgb(),
                 outline = withAlpha(dynamicScheme.outlineVariant.toArgb(), 58),
-                primary = dynamicScheme.primary.toArgb(),
+                primary = configuredAccentColor,
             )
         }
 
+        val controlSurface = Color.argb(244, 28, 27, 31)
         return PlayerPalette(
-            controlSurface = Color.argb(244, 28, 27, 31),
+            controlSurface = controlSurface,
             buttonSurface = Color.rgb(55, 58, 63),
-            accentContainer = Color.rgb(79, 216, 235),
-            onAccentContainer = Color.rgb(0, 35, 40),
+            accentContainer = blendColors(controlSurface, configuredAccentColor, 0.32f),
+            onAccentContainer = Color.WHITE,
             onSurface = Color.rgb(241, 240, 245),
             onSurfaceVariant = Color.rgb(202, 197, 208),
             outline = Color.argb(58, 255, 255, 255),
-            primary = Color.rgb(79, 216, 235)
+            primary = configuredAccentColor
+        )
+    }
+
+    private fun resolveConfiguredAccentColor(): Int = runCatching {
+        AndroidUiptvDatabaseHelper(this).readableDatabase.rawQuery(
+            "SELECT themeAccent FROM Configuration ORDER BY id LIMIT 1", null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                0xFF000000.toInt() or MobileThemeAccent.fromPersisted(cursor.getString(0)).rgb
+            } else {
+                0xFF000000.toInt() or MobileThemeAccent.BLUE.rgb
+            }
+        }
+    }.getOrDefault(0xFF0D6EFD.toInt())
+
+    private fun loadConfiguredAccentColor() {
+        playbackScope.launch {
+            val accent = withContext(Dispatchers.IO) { resolveConfiguredAccentColor() }
+            if (!activityDestroyed && accent != configuredAccentColor) {
+                configuredAccentColor = accent
+                playerPalette = resolvePlayerPalette()
+                if (::rootLayout.isInitialized) applyPlayerTheme()
+            }
+        }
+    }
+
+    private fun blendColors(base: Int, accent: Int, accentAmount: Float): Int {
+        val baseAmount = 1f - accentAmount
+        return Color.rgb(
+            (Color.red(base) * baseAmount + Color.red(accent) * accentAmount).roundToInt().coerceIn(0, 255),
+            (Color.green(base) * baseAmount + Color.green(accent) * accentAmount).roundToInt().coerceIn(0, 255),
+            (Color.blue(base) * baseAmount + Color.blue(accent) * accentAmount).roundToInt().coerceIn(0, 255)
         )
     }
 
@@ -2575,6 +2612,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             text("${format.format(java.util.Date(current.start))} – ${format.format(java.util.Date(current.stop))}", 14f)
             epgDetails.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 1000; progress = (((now - current.start).toDouble() / (current.stop - current.start)) * 1000).toInt().coerceIn(0, 1000)
+                progressTintList = ColorStateList.valueOf(playerPalette.primary)
+                progressBackgroundTintList = ColorStateList.valueOf(withAlpha(playerPalette.primary, 80))
                 contentDescription = "Programme progress"
             })
             text(current.description.ifBlank { "No programme description available" }, 16f, "On-air programme description")
