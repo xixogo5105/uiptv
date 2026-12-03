@@ -102,7 +102,8 @@ class UiptvSyncSchemaTest {
                 "epgRefreshIntervalHours",
                 "epgSchedulerIntervalMinutes",
                 "globalEpgRefreshIntervalHours",
-                "themeAccent"
+                "themeAccent",
+                "mpvJsonIpcEnabled"
             ),
             UiptvSyncSchema.configurationColumns
         )

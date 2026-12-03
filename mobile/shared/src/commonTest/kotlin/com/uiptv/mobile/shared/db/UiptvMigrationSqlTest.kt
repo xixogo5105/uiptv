@@ -15,8 +15,8 @@ class UiptvMigrationSqlTest {
     @Test
     fun schemaVersionConstantsMatchBundledMigrationSet() {
         assertEquals("uiptv.db", UiptvSchemaInfo.DATABASE_NAME)
-        assertEquals(225, UiptvSchemaInfo.SCHEMA_VERSION_CODE)
-        assertEquals("0225", UiptvSchemaInfo.CURRENT_SCHEMA_VERSION)
+        assertEquals(227, UiptvSchemaInfo.SCHEMA_VERSION_CODE)
+        assertEquals("0227", UiptvSchemaInfo.CURRENT_SCHEMA_VERSION)
         assertEquals("db/migrations", UiptvSchemaInfo.MIGRATIONS_DIR)
         assertEquals("db/migrations/migrations.txt", UiptvSchemaInfo.MIGRATIONS_LIST)
     }
