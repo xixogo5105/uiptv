@@ -9,10 +9,14 @@ import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.service.HandshakeService;
 import com.uiptv.service.PlayerService;
 import com.uiptv.util.AccountType;
+import com.uiptv.util.AppLog;
 import com.uiptv.util.I18n;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -118,6 +122,25 @@ class PlaybackUIServiceTest {
         assertEquals(2, PlayerChannelNavigation.getQueue().currentIndex());
 
         PlayerChannelNavigation.clear();
+    }
+
+    @Test
+    void currentMpvPlaybackFailuresAreWrittenToStandardLogsWithoutShowingAlerts() throws Exception {
+        Field sequenceField = PlaybackUIService.class.getDeclaredField("PLAYBACK_REQUEST_SEQUENCE");
+        sequenceField.setAccessible(true);
+        long sequence = ((AtomicLong) sequenceField.get(null)).get();
+        var messages = new CopyOnWriteArrayList<String>();
+        Consumer<String> listener = messages::add;
+        AppLog.registerListener(listener);
+        String warning = "External MPV failed to reconnect after 5 attempts.";
+        try {
+            PlaybackUIService.logMpvWarningIfCurrent(sequence, warning);
+            PlaybackUIService.logMpvWarningIfCurrent(sequence - 1, "stale MPV failure");
+            assertTrue(messages.contains(warning));
+            assertFalse(messages.contains("stale MPV failure"));
+        } finally {
+            AppLog.unregisterListener(listener);
+        }
     }
 
     @Test

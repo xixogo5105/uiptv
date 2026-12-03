@@ -5,6 +5,7 @@ import com.uiptv.application.PlayerEpgApplicationService;
 import com.uiptv.player.ExternalMpvPlayer;
 import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.util.I18n;
+import javafx.css.PseudoClass;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.control.ButtonBase;
@@ -114,14 +115,27 @@ class MpvNowPlayingPanelTest {
             panel.begin(null, null, true, null);
 
             ButtonBase pauseButton = button(strip, I18n.tr("mpvPause"));
+            ButtonBase previousButton = button(strip, I18n.tr("playerPreviousItem"));
             ToggleButton repeatButton = (ToggleButton) button(strip, I18n.tr("mpvRepeat"));
             ToggleButton guideButton = (ToggleButton) button(strip, I18n.tr("epgWebPlayerNowNext"));
-            assertEquals(Color.web("#e7f9ed"), pauseButton.getBackground().getFills().getFirst().getFill());
-            assertEquals(Color.web("#14532d"), ((SVGPath) pauseButton.getGraphic()).getFill());
+            assertEquals(Color.web("#f5f5f5"), strip.getBackground().getFills().getFirst().getFill());
+            assertEquals(Color.TRANSPARENT, pauseButton.getBackground().getFills().getFirst().getFill());
+            assertEquals(Color.web("#34c759"), ((SVGPath) pauseButton.getGraphic()).getFill());
             assertEquals(Color.web("#34c759"), ((SVGPath) repeatButton.getGraphic()).getFill());
             for (ButtonBase button : strip.getChildren().stream().map(ButtonBase.class::cast).toList()) {
                 assertEquals(Insets.EMPTY, button.getBackground().getFills().getFirst().getInsets());
             }
+
+            PseudoClass hover = PseudoClass.getPseudoClass("hover");
+            PseudoClass focused = PseudoClass.getPseudoClass("focused");
+            previousButton.pseudoClassStateChanged(hover, true);
+            root.applyCss();
+            assertEquals(Color.web("#e7f9ed"), previousButton.getBackground().getFills().getFirst().getFill());
+            previousButton.pseudoClassStateChanged(hover, false);
+            previousButton.pseudoClassStateChanged(focused, true);
+            root.applyCss();
+            assertEquals(Color.TRANSPARENT, previousButton.getBackground().getFills().getFirst().getFill());
+            previousButton.pseudoClassStateChanged(focused, false);
 
             repeatButton.setDisable(false);
             repeatButton.fire();

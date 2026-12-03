@@ -12,9 +12,10 @@ import com.uiptv.service.ConfigurationService;
 import com.uiptv.service.HandshakeService;
 import com.uiptv.service.PlayerService;
 import com.uiptv.ui.util.UiServerUrlUtil;
-import com.uiptv.util.I18n;
 import com.uiptv.util.AccountType;
+import com.uiptv.util.AppLog;
 import com.uiptv.util.ExternalPlayerCommand;
+import com.uiptv.util.I18n;
 import com.uiptv.util.PlayerPathDisplayName;
 import com.uiptv.util.ServerUrlUtil;
 import javafx.scene.Node;
@@ -204,7 +205,12 @@ public final class PlaybackUIService {
         runLater(() -> {
             if (requestSequence != PLAYBACK_REQUEST_SEQUENCE.get()) return;
             if (isEmbeddedPlayback(request, context)) getPlayer().showPlaybackError();
-            else showErrorAlert(request.errorPrefix + (error == null ? "" : error.getMessage()));
+            else if (ExternalPlayerCommand.isMpv(request.playerPath)) {
+                String reason = error == null ? "provider returned no playback URL" : error.getClass().getSimpleName();
+                AppLog.addWarningLog(PlaybackUIService.class, "External MPV playback URL resolution failed: " + reason);
+            } else {
+                showErrorAlert(request.errorPrefix + (error == null ? "" : error.getMessage()));
+            }
         });
     }
 
@@ -367,17 +373,17 @@ public final class PlaybackUIService {
         var selection = MPV_PANEL.begin(account, channel, live, queue);
         var controls = EXTERNAL_MPV.play(playerPath, url, live, refresh,
                 status -> MPV_PANEL.status(selection, status),
-                () -> showMpvErrorIfCurrent(sequence, "autoCouldNotPlayVideoUnsupportedFormatOrNetworkError"),
-                () -> showMpvErrorIfCurrent(sequence, "autoFailedToReconnectAfter5Attempts"));
+                () -> logMpvWarningIfCurrent(sequence,
+                        "External MPV could not start playback (unsupported format or network error)."),
+                () -> logMpvWarningIfCurrent(sequence,
+                        "External MPV failed to reconnect after 5 attempts."));
         MPV_PANEL.connect(selection, controls);
     }
 
-    private static void showMpvErrorIfCurrent(long sequence, String key) {
-        runLater(() -> {
-            if (sequence == PLAYBACK_REQUEST_SEQUENCE.get()) {
-                showErrorAlert(I18n.tr(key));
-            }
-        });
+    static void logMpvWarningIfCurrent(long sequence, String message) {
+        if (sequence == PLAYBACK_REQUEST_SEQUENCE.get()) {
+            AppLog.addWarningLog(PlaybackUIService.class, message);
+        }
     }
 
     private static void playEmbedded(PlayerResponse response, boolean enabled) {

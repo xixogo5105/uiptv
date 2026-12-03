@@ -107,11 +107,16 @@ class ThemeStylesheetResolverTest {
         String pinkLight = ThemeStylesheetResolver.applyAccentHue(light, ThemeAccent.PINK);
         String pinkDark = ThemeStylesheetResolver.applyAccentHue(dark, ThemeAccent.PINK);
 
-        assertTrue(pinkLight.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.04)"));
-        assertTrue(pinkDark.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.055)"));
-        assertTrue(pinkLight.contains(".uiptv-page-header {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
+        assertTrue(pinkLight.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.01)"));
+        assertTrue(pinkDark.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.01375)"));
+        assertTrue(pinkLight.contains(".uiptv-page-header {\n    -fx-spacing: 5;"));
+        assertFalse(pinkLight.contains(".uiptv-page-header {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
+        assertFalse(pinkDark.contains(".uiptv-page-header {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
         assertTrue(pinkDark.contains(".uiptv-pill-bar {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
-        assertTrue(pinkLight.contains("-fx-background-color: -uiptv-app-bg, -uiptv-accent-wash;"));
+        assertTrue(pinkLight.contains(".uiptv-app-tabs {\n    -fx-background-color: -uiptv-app-bg;"));
+        assertTrue(pinkDark.contains(".watching-now-page {\n    -fx-background-color: -uiptv-app-bg;"));
+        assertFalse(pinkLight.contains("-uiptv-app-bg, -uiptv-accent-wash"));
+        assertFalse(pinkDark.contains("-uiptv-app-bg, -uiptv-accent-wash"));
     }
 
     @Test
