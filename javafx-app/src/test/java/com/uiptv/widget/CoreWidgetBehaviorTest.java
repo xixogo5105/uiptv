@@ -185,8 +185,8 @@ class CoreWidgetBehaviorTest {
         assertTrue(runOnFxThread(() -> pathField.getStyleClass().contains("settings-player-path-field")));
         assertEquals("...", runOnFxThread(browseButton::getText));
         assertNotNull(runOnFxThread(browseButton::getTooltip));
-        assertEquals(34.0, runOnFxThread(browseButton::getPrefWidth));
-        assertEquals(30.0, runOnFxThread(browseButton::getPrefHeight));
+        assertEquals(40.0, runOnFxThread(browseButton::getPrefWidth));
+        assertEquals(36.0, runOnFxThread(browseButton::getPrefHeight));
     }
 
     private static String labelText(Node root) {

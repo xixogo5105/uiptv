@@ -3488,40 +3488,33 @@ public class ConfigurationUI extends VBox {
     }
 
     private void addBrowserButton1ClickHandler() {
-        browserButtonPlayerPath1.setOnAction(_ -> {
-            try {
-                File file = fileChooser.showOpenDialog(RootApplication.getPrimaryStage());
-                if (file != null) {
-                    playerPath1.setText(file.getAbsolutePath());
-                }
-            } finally {
-                browserButtonPlayerPath1.setDisable(false);
-            }
-        });
+        addPlayerPathBrowserHandler(browserButtonPlayerPath1, playerPath1);
     }
 
     private void addBrowserButton2ClickHandler() {
-        browserButtonPlayerPath2.setOnAction(_ -> {
-            try {
-                File file = fileChooser.showOpenDialog(RootApplication.getPrimaryStage());
-                if (file != null) {
-                    playerPath2.setText(file.getAbsolutePath());
-                }
-            } finally {
-                browserButtonPlayerPath2.setDisable(false);
-            }
-        });
+        addPlayerPathBrowserHandler(browserButtonPlayerPath2, playerPath2);
     }
 
     private void addBrowserButton3ClickHandler() {
-        browserButtonPlayerPath3.setOnAction(_ -> {
+        addPlayerPathBrowserHandler(browserButtonPlayerPath3, playerPath3);
+    }
+
+    private void addPlayerPathBrowserHandler(Button browseButton, UIptvText pathField) {
+        browseButton.setOnAction(_ -> {
+            Stage owner = browseButton.getScene() != null
+                    && browseButton.getScene().getWindow() instanceof Stage settingsStage
+                    ? settingsStage
+                    : RootApplication.getPrimaryStage();
             try {
-                File file = fileChooser.showOpenDialog(RootApplication.getPrimaryStage());
+                File file = fileChooser.showOpenDialog(owner);
                 if (file != null) {
-                    playerPath3.setText(file.getAbsolutePath());
+                    pathField.setText(file.getAbsolutePath());
                 }
             } finally {
-                browserButtonPlayerPath3.setDisable(false);
+                if (owner != null) {
+                    owner.toFront();
+                    owner.requestFocus();
+                }
             }
         });
     }
