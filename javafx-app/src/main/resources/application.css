@@ -231,11 +231,11 @@
 }
 
 .radio-button:selected > .radio {
-    -fx-border-color: -uiptv-action-bg;
+    -fx-border-color: -uiptv-switch-on;
 }
 
 .radio-button:selected > .radio > .dot {
-    -fx-background-color: -uiptv-action-bg;
+    -fx-background-color: -uiptv-switch-on;
     -fx-background-radius: 999;
     -fx-background-insets: 0;
     -fx-padding: 3;

@@ -120,6 +120,17 @@ class ThemeStylesheetResolverTest {
     }
 
     @Test
+    void selectedRadioIndicatorUsesTheStrongSwitchAccentInBothThemes() throws Exception {
+        String light = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), false);
+        String dark = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), true);
+
+        assertTrue(light.contains(".radio-button:selected > .radio {\n    -fx-border-color: -uiptv-switch-on;"));
+        assertTrue(light.contains(".radio-button:selected > .radio > .dot {\n    -fx-background-color: -uiptv-switch-on;"));
+        assertTrue(dark.contains(".radio-button:selected > .radio {\n    -fx-border-color: -uiptv-switch-on;"));
+        assertTrue(dark.contains(".radio-button:selected > .radio > .dot {\n    -fx-background-color: -uiptv-switch-on;"));
+    }
+
+    @Test
     void accentHueKeepsPaleSelectionShadesPale() {
         String recoloured = ThemeStylesheetResolver.applyAccentHue(
                 ".selected { -fx-background-color: #dbeafe; }", ThemeAccent.PURPLE);
