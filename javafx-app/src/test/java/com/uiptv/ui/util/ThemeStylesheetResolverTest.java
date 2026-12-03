@@ -100,23 +100,18 @@ class ThemeStylesheetResolverTest {
     }
 
     @Test
-    void accentWashUsesTheSelectedHueInBothThemesAtLowOpacity() throws Exception {
+    void accentWashIsAbsentFromDesktopThemeSurfaces() throws Exception {
         String light = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), false);
         String dark = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), true);
 
-        String pinkLight = ThemeStylesheetResolver.applyAccentHue(light, ThemeAccent.PINK);
-        String pinkDark = ThemeStylesheetResolver.applyAccentHue(dark, ThemeAccent.PINK);
-
-        assertTrue(pinkLight.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.01)"));
-        assertTrue(pinkDark.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.01375)"));
-        assertTrue(pinkLight.contains(".uiptv-page-header {\n    -fx-spacing: 5;"));
-        assertFalse(pinkLight.contains(".uiptv-page-header {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
-        assertFalse(pinkDark.contains(".uiptv-page-header {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
-        assertTrue(pinkDark.contains(".uiptv-pill-bar {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
-        assertTrue(pinkLight.contains(".uiptv-app-tabs {\n    -fx-background-color: -uiptv-app-bg;"));
-        assertTrue(pinkDark.contains(".watching-now-page {\n    -fx-background-color: -uiptv-app-bg;"));
-        assertFalse(pinkLight.contains("-uiptv-app-bg, -uiptv-accent-wash"));
-        assertFalse(pinkDark.contains("-uiptv-app-bg, -uiptv-accent-wash"));
+        assertFalse(light.contains("-uiptv-accent-wash"));
+        assertFalse(dark.contains("-uiptv-accent-wash"));
+        assertTrue(light.contains(".uiptv-page-header {\n    -fx-spacing: 5;"));
+        assertTrue(dark.contains(".uiptv-page-header {\n    -fx-spacing: 5;"));
+        assertTrue(light.contains(".uiptv-pill-bar {\n    -fx-background-color: -uiptv-glass-surface;"));
+        assertTrue(dark.contains(".uiptv-pill-bar {\n    -fx-background-color: -uiptv-glass-surface;"));
+        assertTrue(light.contains(".uiptv-app-tabs {\n    -fx-background-color: -uiptv-app-bg;"));
+        assertTrue(dark.contains(".watching-now-page {\n    -fx-background-color: -uiptv-app-bg;"));
     }
 
     @Test
@@ -128,6 +123,23 @@ class ThemeStylesheetResolverTest {
         assertTrue(light.contains(".radio-button:selected > .radio > .dot {\n    -fx-background-color: -uiptv-switch-on;"));
         assertTrue(dark.contains(".radio-button:selected > .radio {\n    -fx-border-color: -uiptv-switch-on;"));
         assertTrue(dark.contains(".radio-button:selected > .radio > .dot {\n    -fx-background-color: -uiptv-switch-on;"));
+    }
+
+    @Test
+    void settingsSaveFeedbackUsesAccentVariantsInsteadOfFixedGreen() throws Exception {
+        String light = ThemeStylesheetResolver.applyAccentHue(
+                ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), false), ThemeAccent.PINK);
+        String dark = ThemeStylesheetResolver.applyAccentHue(
+                ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), true), ThemeAccent.PINK);
+        String successButtonRule = ".settings-footer-button-success,\n.settings-footer-button-success:hover,\n"
+                + ".settings-footer-button-success:focused {\n"
+                + "    -fx-background-color: -uiptv-selected-card-bg;\n    -fx-border-color: -uiptv-accent;";
+        String successIconRule = ".settings-footer-success-icon {\n    -fx-text-fill: -uiptv-accent;";
+
+        assertTrue(light.contains(successButtonRule));
+        assertTrue(dark.contains(successButtonRule));
+        assertTrue(light.contains(successIconRule));
+        assertTrue(dark.contains(successIconRule));
     }
 
     @Test
