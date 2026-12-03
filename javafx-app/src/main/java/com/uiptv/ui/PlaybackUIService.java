@@ -107,11 +107,7 @@ public final class PlaybackUIService {
         currentPlaybackSource.set(source);
         Configuration configuration = ConfigurationService.getInstance().read();
         PlaybackModeContext context = buildPlaybackModeContext(configuration, request, playbackAccount);
-        if (!isEmbeddedPlayback(request, context)) {
-            PlayerChannelNavigation.clear();
-        } else if (!PlayerChannelNavigation.isNavigationInProgress()) {
-            PlayerChannelNavigation.setQueue(request.navigationQueue);
-        }
+        updateNavigationQueue(request, isEmbeddedPlayback(request, context));
         source.setCursor(Cursor.WAIT);
         if (handleImmediatePlayback(context, request, playbackAccount)) {
             source.setCursor(null);
@@ -191,6 +187,16 @@ public final class PlaybackUIService {
 
     private static boolean isEmbeddedPlayback(PlaybackRequest request, PlaybackModeContext context) {
         return context.playerPathIsEmbedded() || (isBlank(request.playerPath) && context.useEmbeddedPlayerConfig());
+    }
+
+    static void updateNavigationQueue(PlaybackRequest request, boolean embeddedPlayback) {
+        if (embeddedPlayback || ExternalPlayerCommand.isMpv(request.playerPath)) {
+            if (!PlayerChannelNavigation.isNavigationInProgress()) {
+                PlayerChannelNavigation.setQueue(request.navigationQueue);
+            }
+        } else {
+            PlayerChannelNavigation.clear();
+        }
     }
 
     private static void showResolutionFailure(PlaybackRequest request, PlaybackModeContext context,

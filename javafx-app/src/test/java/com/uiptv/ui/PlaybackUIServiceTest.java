@@ -5,6 +5,7 @@ import com.uiptv.model.AccountMediaContext;
 import com.uiptv.model.Channel;
 import com.uiptv.model.Configuration;
 import com.uiptv.model.PlayerResponse;
+import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.service.HandshakeService;
 import com.uiptv.service.PlayerService;
 import com.uiptv.util.AccountType;
@@ -101,6 +102,22 @@ class PlaybackUIServiceTest {
     @Test
     void isEmbeddedPlayerPath_rejectsExecutablePath() {
         assertFalse(PlaybackUIService.isEmbeddedPlayerPath("/usr/bin/vlc"));
+    }
+
+    @Test
+    void externalMpvKeepsItsNavigationQueueAndPreservesTheAdvancedIndexDuringChannelChanges() {
+        var request = new PlaybackUIService.PlaybackRequest(sampleAccount(), sampleChannel(), "mpv");
+        var queue = new PlayerChannelNavigation.Queue(
+                java.util.List.of(() -> {}, () -> {}, () -> PlaybackUIService.updateNavigationQueue(request, false)),
+                java.util.List.of("Previous", "Current", "Next"), 1);
+        request.navigationQueue(queue);
+        PlayerChannelNavigation.setQueue(queue);
+
+        PlaybackUIService.updateNavigationQueue(request, false);
+        assertTrue(PlayerChannelNavigation.next());
+        assertEquals(2, PlayerChannelNavigation.getQueue().currentIndex());
+
+        PlayerChannelNavigation.clear();
     }
 
     @Test
