@@ -410,12 +410,7 @@ public abstract class BaseMainApplicationUI {
         popup.setScene(scene);
         popup.setMinWidth(Math.min(620, bounds.getWidth()));
         popup.setMinHeight(Math.min(420, bounds.getHeight()));
-        popup.setOnShown(event -> {
-            popup.setX(Math.clamp(primaryStage.getX() + (primaryStage.getWidth() - popup.getWidth()) / 2,
-                    bounds.getMinX(), Math.max(bounds.getMinX(), bounds.getMaxX() - popup.getWidth())));
-            popup.setY(Math.clamp(primaryStage.getY() + (primaryStage.getHeight() - popup.getHeight()) / 2,
-                    bounds.getMinY(), Math.max(bounds.getMinY(), bounds.getMaxY() - popup.getHeight())));
-        });
+        popup.setMaximized(true);
         popup.setOnHidden(event -> {
             AppNavigationController.setCurrentTarget(previousTarget);
             scene.getPreferences().colorSchemeProperty().unbind();

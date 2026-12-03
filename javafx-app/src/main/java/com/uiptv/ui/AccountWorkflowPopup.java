@@ -35,6 +35,7 @@ final class AccountWorkflowPopup {
         popup.setScene(scene);
         popup.setWidth(width);
         popup.setHeight(height);
+        popup.setMaximized(true);
         popup.setX(bounds.getMinX() + (bounds.getWidth() - width) / 2);
         popup.setY(bounds.getMinY() + (bounds.getHeight() - height) / 2);
         scene.setOnKeyPressed(event -> {
