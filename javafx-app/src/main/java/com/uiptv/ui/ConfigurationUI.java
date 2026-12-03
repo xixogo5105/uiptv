@@ -557,8 +557,8 @@ public class ConfigurationUI extends VBox {
             }
         });
         closeButton.setOnAction(event -> {
-            if (getScene() != null) {
-                getScene().getWindow().hide();
+            if (getScene() != null && getScene().getWindow() instanceof Stage popupStage) {
+                popupStage.close();
             }
         });
         Region footerSpacer = new Region();
