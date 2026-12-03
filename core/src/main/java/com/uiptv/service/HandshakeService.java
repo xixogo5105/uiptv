@@ -530,7 +530,11 @@ public class HandshakeService {
         return key.contains("date") || key.contains("expire") || key.contains("expiry")
                 || key.contains("extend") || key.contains("start") || key.contains("end") || key.contains("created")
                 || key.contains("updated") || key.contains("renew") || key.contains("valid") || key.contains("activation")
-                || key.endsWith("_at") || key.endsWith("_until") || key.equals("phone") || key.endsWith(".phone");
+                || key.endsWith("_at") || key.endsWith("_until") || key.equals("phone") || key.endsWith(".phone")
+                || key.equals("last_watchdog") || key.endsWith(".last_watchdog")
+                || key.equals("last_active") || key.endsWith(".last_active")
+                || key.equals("last_change_status") || key.endsWith(".last_change_status")
+                || key.matches("(^|\\.)time_last_play_(tv|video)$");
     }
 
     private String normalizeRecordedDate(String path, String value) {

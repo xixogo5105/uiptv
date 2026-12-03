@@ -181,6 +181,21 @@ class HandshakeServiceProfileInferenceTest {
         assertFalse(dates.toString().contains("watchdog_timeout"));
     }
 
+    @Test
+    void applyProfileDetailsRecordsActivityDatesMentionedInIssue182() throws Exception {
+        AccountInfo info = new AccountInfo();
+        String rawJson = "{\"js\":{\"last_watchdog\":\"October 28, 2026, 2:52 am\",\"last_active\":\"2026-10-27 09:30:00\",\"last_change_status\":null,\"last_start\":null,\"time_last_play_tv\":\"2026-10-26 20:00:00\",\"time_last_play_video\":null,\"timeslot\":40}}";
+
+        invokePrivate("applyProfileDetails", new Class[]{AccountInfo.class, String.class}, info, rawJson);
+
+        JSONArray dates = new JSONArray(info.getRecordedDatesJson());
+        assertEquals(3, dates.length());
+        assertTrue(dates.toString().contains("last_watchdog"));
+        assertTrue(dates.toString().contains("last_active"));
+        assertTrue(dates.toString().contains("time_last_play_tv"));
+        assertFalse(dates.toString().contains("timeslot"));
+    }
+
     @SuppressWarnings("unchecked")
     private <T> T invokePrivate(String methodName, Class<?>[] parameterTypes, Object... args) throws Exception {
         Method method = HandshakeService.class.getDeclaredMethod(methodName, parameterTypes);
