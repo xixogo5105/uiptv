@@ -27,8 +27,10 @@ import org.json.JSONObject;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import static com.uiptv.util.StringUtils.isBlank;
 import static com.uiptv.util.StringUtils.isNotBlank;
@@ -207,13 +209,20 @@ public class ManageAccountInfoPane extends BorderPane {
 
     private void showRecordedDatesPopup() {
         if (isBlank(accountInfoRecordedDatesJson)) return;
+        List<String[]> entries = recordedDateEntries(accountInfoRecordedDatesJson);
+        if (entries.isEmpty()) return;
+        showRecordedDatesWindow(I18n.tr(RECORDED_DATES_TITLE_KEY), entries);
+    }
+
+    static List<String[]> recordedDateEntries(String json) {
         JSONArray dates;
         try {
-            dates = new JSONArray(accountInfoRecordedDatesJson);
+            dates = new JSONArray(json);
         } catch (Exception _) {
-            return;
+            return List.of();
         }
         List<String[]> entries = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
         for (int i = 0; i < dates.length(); i++) {
             JSONObject date = dates.optJSONObject(i);
             if (date == null) continue;
@@ -222,13 +231,16 @@ public class ManageAccountInfoPane extends BorderPane {
             if (isBlank(title) || isBlank(value)) continue;
             AccountInfoUiUtil.ParsedDate parsed = AccountInfoUiUtil.parseDateValue(value);
             if (parsed.instant() == null) continue;
-            entries.add(new String[]{humanizeDateTitle(title), AccountInfoUiUtil.formatDate(value)});
+            String displayTitle = humanizeDateTitle(title);
+            String displayDate = AccountInfoUiUtil.formatDate(value);
+            if (seen.add(displayTitle + "\u0000" + displayDate)) {
+                entries.add(new String[]{displayTitle, displayDate});
+            }
         }
-        if (entries.isEmpty()) return;
-        showRecordedDatesWindow(I18n.tr(RECORDED_DATES_TITLE_KEY), entries);
+        return entries;
     }
 
-    private String humanizeDateTitle(String title) {
+    private static String humanizeDateTitle(String title) {
         String normalized = title.replaceAll("\\[\\d+\\]", "").replace('.', ' ').replace('_', ' ').trim();
         String[] words = normalized.split("\\s+");
         StringBuilder label = new StringBuilder();
