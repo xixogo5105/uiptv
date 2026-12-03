@@ -127,9 +127,7 @@ class BookmarkApplicationServiceTest extends DbBackedTest {
 
     @Test
     void saveBookmarkResolvesLiveCategoryAndChannelSnapshotWhenCatalogTablesAreEmpty() {
-        Account account = createAccount("bookmark-live-catalog");
-        account.setCacheEnabled(false);
-        AccountService.getInstance().save(account);
+        Account account = createAccount("bookmark-live-catalog", false);
         Category providerCategory = new Category("vod-cat", "Movies", "movies", false, 0);
 
         BookmarkSaveResult saved;
@@ -152,8 +150,13 @@ class BookmarkApplicationServiceTest extends DbBackedTest {
     }
 
     private Account createAccount(String name) {
+        return createAccount(name, true);
+    }
+
+    private Account createAccount(String name, boolean cacheEnabled) {
         Account account = new Account(name, "user", "pass", "http://test/xtreme", null, null, null, null, null, null,
                 AccountType.XTREME_API, null, "http://test/xtreme", false);
+        account.setCacheEnabled(cacheEnabled);
         AccountService.getInstance().save(account);
         return AccountService.getInstance().getByName(name);
     }

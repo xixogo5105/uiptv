@@ -41,22 +41,24 @@ class StalkerCatalogueReaderTest {
         String json = new JSONObject().put("js", new JSONObject().put("data",
                 new JSONArray().put(nullArtwork).put(missingArtwork))).toString();
 
-        var buffered = ChannelService.getInstance().parseItvChannels(json, false);
-        var streamed = new StalkerCatalogueReader().read(new StringReader(json));
-        for (var channels : java.util.List.of(buffered, streamed)) {
-            assertEquals(2, channels.size());
-            var first = channels.stream().filter(channel -> "17".equals(channel.getChannelId())).findFirst().orElseThrow();
-            assertEquals("12", first.getNumber());
-            assertEquals("23", first.getCategoryId());
-            assertEquals("", first.getLogo());
-            assertEquals("", first.getCmd_1());
-            assertEquals("http://example.invalid/17", first.getCmd());
+        try (var _ = new ReloadRequestScope(Duration.ZERO, Duration.ZERO, 0)) {
+            var buffered = ChannelService.getInstance().parseItvChannels(json, false);
+            var streamed = new StalkerCatalogueReader().read(new StringReader(json));
+            for (var channels : java.util.List.of(buffered, streamed)) {
+                assertEquals(2, channels.size());
+                var first = channels.stream().filter(channel -> "17".equals(channel.getChannelId())).findFirst().orElseThrow();
+                assertEquals("12", first.getNumber());
+                assertEquals("23", first.getCategoryId());
+                assertEquals("", first.getLogo());
+                assertEquals("", first.getCmd_1());
+                assertEquals("http://example.invalid/17", first.getCmd());
 
-            var second = channels.stream().filter(channel -> "18".equals(channel.getChannelId())).findFirst().orElseThrow();
-            assertEquals("18", second.getName());
-            assertEquals("", second.getLogo());
-            assertEquals("", second.getCmd());
-            assertEquals("http://example.invalid/18", second.getCmd_3());
+                var second = channels.stream().filter(channel -> "18".equals(channel.getChannelId())).findFirst().orElseThrow();
+                assertEquals("18", second.getName());
+                assertEquals("", second.getLogo());
+                assertEquals("", second.getCmd());
+                assertEquals("http://example.invalid/18", second.getCmd_3());
+            }
         }
     }
 
