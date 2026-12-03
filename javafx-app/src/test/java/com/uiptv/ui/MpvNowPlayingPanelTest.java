@@ -120,8 +120,8 @@ class MpvNowPlayingPanelTest {
             ToggleButton guideButton = (ToggleButton) button(strip, I18n.tr("epgWebPlayerNowNext"));
             assertEquals(Color.web("#f5f5f5"), strip.getBackground().getFills().getFirst().getFill());
             assertEquals(Color.TRANSPARENT, pauseButton.getBackground().getFills().getFirst().getFill());
-            assertEquals(Color.web("#34c759"), ((SVGPath) pauseButton.getGraphic()).getFill());
-            assertEquals(Color.web("#34c759"), ((SVGPath) repeatButton.getGraphic()).getFill());
+            assertEquals("0x279543ff", ((SVGPath) pauseButton.getGraphic()).getFill().toString());
+            assertEquals("0x279543ff", ((SVGPath) repeatButton.getGraphic()).getFill().toString());
             for (ButtonBase button : strip.getChildren().stream().map(ButtonBase.class::cast).toList()) {
                 assertEquals(Insets.EMPTY, button.getBackground().getFills().getFirst().getInsets());
             }
@@ -141,8 +141,8 @@ class MpvNowPlayingPanelTest {
             repeatButton.fire();
             guideButton.setSelected(true);
             root.applyCss();
-            assertEquals(Color.web("#34c759"), ((SVGPath) repeatButton.getGraphic()).getFill());
-            assertEquals(Color.web("#34c759"), ((SVGPath) guideButton.getGraphic()).getFill());
+            assertEquals("0x279543ff", ((SVGPath) repeatButton.getGraphic()).getFill().toString());
+            assertEquals("0x279543ff", ((SVGPath) guideButton.getGraphic()).getFill().toString());
             assertTrue(((SVGPath) repeatButton.getGraphic()).getContent().contains("a1.5 1.5"));
             assertEquals(Color.TRANSPARENT, repeatButton.getBackground().getFills().getFirst().getFill());
             assertEquals(Color.TRANSPARENT, guideButton.getBackground().getFills().getFirst().getFill());
@@ -166,8 +166,8 @@ class MpvNowPlayingPanelTest {
 
             ButtonBase previousButton = button(strip, I18n.tr("playerPreviousItem"));
             ButtonBase refreshButton = button(strip, I18n.tr("mpvRefreshStream"));
-            assertEquals(Color.web("#34c759"), ((SVGPath) previousButton.getGraphic()).getFill());
-            assertEquals(Color.web("#34c759"), ((SVGPath) refreshButton.getGraphic()).getFill());
+            assertEquals("0x279543ff", ((SVGPath) previousButton.getGraphic()).getFill().toString());
+            assertEquals("0x279543ff", ((SVGPath) refreshButton.getGraphic()).getFill().toString());
             panel.shutdown();
             return null;
         });
