@@ -31,6 +31,7 @@
         <uiptv.keep.app.image>false</uiptv.keep.app.image>
         <vlcj.version>4.12.1</vlcj.version>
         <lombok.version>1.18.48</lombok.version>
+        <mockito.version>5.25.0</mockito.version>
         <sonar.organization>xixogo5105</sonar.organization>
         <sonar.exclusions>.github/**</sonar.exclusions>
         <sonar.coverage.jacoco.xmlReportPaths>
@@ -271,7 +272,7 @@
             <dependency>
                 <groupId>org.mockito</groupId>
                 <artifactId>mockito-core</artifactId>
-                <version>5.25.0</version>
+                <version>${mockito.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -325,7 +326,7 @@
                     <version>3.6.1</version>
                     <configuration>
                         <useModulePath>false</useModulePath>
-                        <argLine>@{argLine} -javaagent:${settings.localRepository}/org/mockito/mockito-core/5.24.0/mockito-core-5.24.0.jar</argLine>
+                        <argLine>@{argLine} -javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar</argLine>
                         <systemPropertyVariables>
                             <uiptv.hls.ts.delete.grace.millis>100</uiptv.hls.ts.delete.grace.millis>
                             <uiptv.hls.missing.ts.retry.attempts>50</uiptv.hls.missing.ts.retry.attempts>
@@ -408,7 +409,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <useModulePath>false</useModulePath>
-                    <argLine>@{argLine} -javaagent:${settings.localRepository}/org/mockito/mockito-core/5.24.0/mockito-core-5.24.0.jar</argLine>
+                    <argLine>@{argLine} -javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar</argLine>
                     <systemPropertyVariables>
                         <uiptv.hls.ts.delete.grace.millis>100</uiptv.hls.ts.delete.grace.millis>
                         <uiptv.hls.missing.ts.retry.attempts>50</uiptv.hls.missing.ts.retry.attempts>
