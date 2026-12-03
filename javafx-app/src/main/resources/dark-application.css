@@ -13,6 +13,7 @@
     -uiptv-card-bg: #242424;
     -uiptv-card-border: #3a3a3a;
     -uiptv-app-bg: #1e1e1e;
+    -uiptv-accent-wash: rgba(13, 110, 253, 0.055);
     -uiptv-surface: #252525;
     -uiptv-surface-muted: #2b2b2b;
     -uiptv-surface-hover: #333333;
@@ -1074,7 +1075,7 @@
 }
 
 .uiptv-app-tabs {
-    -fx-background-color: -uiptv-app-bg;
+    -fx-background-color: -uiptv-app-bg, -uiptv-accent-wash;
     -fx-tab-min-width: 0;
     -fx-tab-max-width: 0;
     -fx-tab-min-height: 0;
@@ -1125,14 +1126,14 @@
 }
 
 .uiptv-app-tabs > .tab-content-area {
-    -fx-background-color: -uiptv-app-bg;
+    -fx-background-color: -uiptv-app-bg, -uiptv-accent-wash;
     -fx-border-color: transparent;
     -fx-border-width: 0;
     -fx-padding: 0;
 }
 
 .uiptv-nav-shell {
-    -fx-background-color: -uiptv-app-bg;
+    -fx-background-color: -uiptv-app-bg, -uiptv-accent-wash;
 }
 
 .uiptv-nav-item {
@@ -1177,7 +1178,7 @@
 .account-list-page,
 .settings-page-root,
 .settings-page {
-    -fx-background-color: -uiptv-app-bg;
+    -fx-background-color: -uiptv-app-bg, -uiptv-accent-wash;
 }
 
 .bookmarks-page,
@@ -1616,6 +1617,7 @@
 }
 
 .uiptv-page-header {
+    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;
     -fx-spacing: 5;
     -fx-fill-width: true;
 }
@@ -2171,7 +2173,7 @@
 }
 
 .uiptv-pill-bar {
-    -fx-background-color: -uiptv-glass-surface;
+    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;
     -fx-background-radius: 16;
     -fx-border-color: -uiptv-glass-border;
     -fx-border-radius: 16;
@@ -2303,7 +2305,7 @@
 }
 
 .watching-now-page {
-    -fx-background-color: -uiptv-app-bg;
+    -fx-background-color: -uiptv-app-bg, -uiptv-accent-wash;
     -fx-padding: 5 10 20 10;
 }
 

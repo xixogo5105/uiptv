@@ -100,6 +100,21 @@ class ThemeStylesheetResolverTest {
     }
 
     @Test
+    void accentWashUsesTheSelectedHueInBothThemesAtLowOpacity() throws Exception {
+        String light = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), false);
+        String dark = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), true);
+
+        String pinkLight = ThemeStylesheetResolver.applyAccentHue(light, ThemeAccent.PINK);
+        String pinkDark = ThemeStylesheetResolver.applyAccentHue(dark, ThemeAccent.PINK);
+
+        assertTrue(pinkLight.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.04)"));
+        assertTrue(pinkDark.contains("-uiptv-accent-wash: rgba(236, 72, 153, 0.055)"));
+        assertTrue(pinkLight.contains(".uiptv-page-header {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
+        assertTrue(pinkDark.contains(".uiptv-pill-bar {\n    -fx-background-color: -uiptv-glass-surface, -uiptv-accent-wash;"));
+        assertTrue(pinkLight.contains("-fx-background-color: -uiptv-app-bg, -uiptv-accent-wash;"));
+    }
+
+    @Test
     void accentHueKeepsPaleSelectionShadesPale() {
         String recoloured = ThemeStylesheetResolver.applyAccentHue(
                 ".selected { -fx-background-color: #dbeafe; }", ThemeAccent.PURPLE);
