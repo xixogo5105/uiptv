@@ -36,6 +36,7 @@
     -uiptv-header-action-hover-border: -uiptv-selected-card-border;
     -uiptv-header-action-hover-fg: -uiptv-accent;
     -uiptv-accent: derive(-uiptv-badge-blue, 55%);
+    -uiptv-accent-strong: derive(-uiptv-accent, -25%);
     -uiptv-selected-card-bg: #29364a;
     -uiptv-selected-card-border: #526a8b;
     -uiptv-selected-card-fg: #e2efff;
@@ -1650,7 +1651,7 @@
     -fx-border-radius: 999;
     -fx-padding: 0 9 0 9;
     -fx-graphic-text-gap: 6;
-    -fx-text-fill: -uiptv-text-secondary;
+    -fx-text-fill: -uiptv-accent-strong;
     -fx-font-size: 0.92em;
     -fx-font-weight: 700;
     -fx-cursor: hand;
@@ -1662,13 +1663,13 @@
 .app-header-nav-button:hover {
     -fx-background-color: -uiptv-header-action-hover-bg;
     -fx-border-color: -uiptv-header-action-hover-border;
-    -fx-text-fill: -uiptv-header-action-hover-fg;
+    -fx-text-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button.app-header-nav-button-active {
     -fx-background-color: -uiptv-selected-card-bg;
     -fx-border-color: -uiptv-selected-card-border;
-    -fx-text-fill: -uiptv-selected-card-fg;
+    -fx-text-fill: -uiptv-accent-strong;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.13), 10, 0.18, 0, 2);
     -fx-translate-y: -1;
 }
@@ -1676,13 +1677,13 @@
 .app-header-nav-button:focused {
     -fx-background-color: transparent;
     -fx-border-color: -uiptv-border-subtle;
-    -fx-text-fill: -uiptv-text-secondary;
+    -fx-text-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button-active {
     -fx-background-color: -uiptv-nav-selected-bg;
     -fx-border-color: -uiptv-selected-card-border;
-    -fx-text-fill: -uiptv-selected-card-fg;
+    -fx-text-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button-active:hover {
@@ -1693,7 +1694,7 @@
 .app-header-nav-button.app-header-nav-button-active:focused {
     -fx-background-color: -uiptv-selected-card-bg;
     -fx-border-color: -uiptv-selected-card-border;
-    -fx-text-fill: -uiptv-selected-card-fg;
+    -fx-text-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button-icon-only {
@@ -1701,23 +1702,23 @@
 }
 
 .app-header-nav-icon {
-    -fx-fill: -uiptv-text-secondary;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-favorite-icon {
-    -fx-fill: -uiptv-text-primary;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button:hover .app-header-nav-icon {
-    -fx-fill: -uiptv-header-action-hover-fg;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button:focused .app-header-nav-icon {
-    -fx-fill: -uiptv-text-secondary;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button-active .app-header-nav-icon {
-    -fx-fill: -uiptv-selected-card-fg;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-button .app-header-nav-favorite-icon,
@@ -1726,7 +1727,7 @@
 .app-header-nav-button-active .app-header-nav-favorite-icon,
 .app-header-nav-button-active:hover .app-header-nav-favorite-icon,
 .app-header-nav-button.app-header-nav-button-active:focused .app-header-nav-favorite-icon {
-    -fx-fill: -uiptv-text-primary;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .mpv-mini-player {
@@ -1770,11 +1771,11 @@
 }
 
 .mpv-mini-icon {
-    -fx-fill: -uiptv-accent;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .mpv-mini-player .mpv-mini-toggle-icon-only .mpv-mini-icon {
-    -fx-fill: -uiptv-accent;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .app-header-nav-badge {
@@ -2011,7 +2012,7 @@
 .bookmarks-quick-action-button-lock-ok .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:hover .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:focused .bookmarks-quick-action-icon {
-    -fx-fill: -uiptv-accent;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .bookmarks-quick-action-button-lock-paused .bookmarks-quick-action-icon,
@@ -2058,7 +2059,7 @@
 .bookmarks-quick-action-button-lock-ok .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:hover .bookmarks-quick-action-icon,
 .bookmarks-quick-action-button-lock-ok:focused .bookmarks-quick-action-icon {
-    -fx-fill: -uiptv-accent;
+    -fx-fill: -uiptv-accent-strong;
 }
 
 .bookmarks-quick-action-button-lock-paused .bookmarks-quick-action-icon,

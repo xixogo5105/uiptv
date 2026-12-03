@@ -103,6 +103,7 @@ public class ResponsiveCardGrid<T> extends StackPane {
     private boolean suppressFocusSelection;
     /** True while a caller streams items in incrementally, to skip costly full-card restyles. */
     private boolean appendInProgress;
+    private long cardBuildGeneration;
     private boolean singleColumn;
     private boolean virtualizationEnabled = true;
     private boolean detachedCardCachingEnabled;
@@ -447,6 +448,7 @@ public class ResponsiveCardGrid<T> extends StackPane {
     }
 
     private void rebuildCards() {
+        cardBuildGeneration++;
         pruneSelection();
         disposeAllCards();
         cardsByItem.clear();
@@ -477,7 +479,7 @@ public class ResponsiveCardGrid<T> extends StackPane {
     }
 
     private void rebuildCardsTimeSliced(List<T> pending) {
-        buildCardsChunked(0, pending, 0, () -> {
+        buildCardsChunked(0, pending, 0, cardBuildGeneration, () -> {
             updatePlaceholderVisibility();
             updateCardWidths();
             updateSelectionStyles();
@@ -564,15 +566,19 @@ public class ResponsiveCardGrid<T> extends StackPane {
      */
     private void insertCardsTimeSliced(int index, List<T> newItems, Runnable onComplete) {
         int start = Math.clamp(index, 0, cardPane.getChildren().size());
-        buildCardsChunked(start, new ArrayList<>(newItems), 0, onComplete);
+        buildCardsChunked(start, new ArrayList<>(newItems), 0, cardBuildGeneration, onComplete);
     }
 
-    private void buildCardsChunked(int start, List<T> pending, int offset, Runnable onComplete) {
+    private void buildCardsChunked(int start, List<T> pending, int offset, long generation, Runnable onComplete) {
+        // A newer rebuild owns the grid. An old batch would overlap its cards.
+        if (generation != cardBuildGeneration) {
+            return;
+        }
         long deadline = System.nanoTime() + CARD_BUILD_PULSE_BUDGET_NANOS;
         while (offset < pending.size()) {
             if (offset > 0 && System.nanoTime() > deadline) {
                 final int resumeAt = offset;
-                Platform.runLater(() -> buildCardsChunked(start, pending, resumeAt, onComplete));
+                Platform.runLater(() -> buildCardsChunked(start, pending, resumeAt, generation, onComplete));
                 return;
             }
             T item = pending.get(offset);
