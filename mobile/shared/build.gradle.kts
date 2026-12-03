@@ -386,7 +386,7 @@ sourceSets.named("androidMain") {
 
 // Android's host-test stub does not implement org.json methods. Use the JVM
 // implementation so metadata-service tests can exercise the real parser.
-dependencies.add("androidHostTestImplementation", "org.json:json:20240303")
+dependencies.add("androidHostTestImplementation", "org.json:json:20260814")
 
 kover {
     reports {
