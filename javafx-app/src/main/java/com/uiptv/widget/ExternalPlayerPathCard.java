@@ -21,18 +21,29 @@ public class ExternalPlayerPathCard extends PlayerOptionCard {
                                   RadioButton defaultSelector,
                                   TextInputControl pathField,
                                   Button browseButton) {
-        super(title, description, defaultSelector, createPathChooserContent(pathField, browseButton));
+        super(title, description, defaultSelector, createPathFieldContent(pathField), configureBrowseButton(browseButton));
         pathField.textProperty().addListener((observable, previousPath, currentPath) ->
                 setTitle(PlayerPathDisplayName.withPlayerName(title, currentPath)));
         setTitle(PlayerPathDisplayName.withPlayerName(title, pathField.getText()));
     }
 
-    private static HBox createPathChooserContent(TextInputControl pathField, Button browseButton) {
+    private static HBox createPathFieldContent(TextInputControl pathField) {
         pathField.getStyleClass().add("settings-player-path-field");
         pathField.setMinWidth(0);
         pathField.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(pathField, Priority.ALWAYS);
 
+        HBox inputRow = new HBox(pathField);
+        inputRow.setAlignment(Pos.CENTER_LEFT);
+        inputRow.setPadding(new Insets(3));
+        inputRow.getStyleClass().add("settings-player-field-row");
+        inputRow.setMinWidth(0);
+        inputRow.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(inputRow, Priority.ALWAYS);
+        return inputRow;
+    }
+
+    private static Button configureBrowseButton(Button browseButton) {
         Tooltip browseTooltip = new Tooltip(I18n.tr("autoBrowse"));
         browseTooltip.setShowDelay(Duration.millis(150));
 
@@ -45,14 +56,6 @@ public class ExternalPlayerPathCard extends PlayerOptionCard {
         browseButton.setPrefSize(BROWSE_BUTTON_WIDTH, BROWSE_BUTTON_HEIGHT);
         browseButton.setMaxSize(BROWSE_BUTTON_WIDTH, BROWSE_BUTTON_HEIGHT);
         UiRenderQuality.optimizeTextNode(browseButton);
-
-        HBox inputRow = new HBox(6, pathField, browseButton);
-        inputRow.setAlignment(Pos.CENTER_LEFT);
-        inputRow.setPadding(new Insets(3));
-        inputRow.getStyleClass().add("settings-player-field-row");
-        inputRow.setMinWidth(0);
-        inputRow.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(inputRow, Priority.ALWAYS);
-        return inputRow;
+        return browseButton;
     }
 }
