@@ -30,8 +30,8 @@ class StalkerCategoryPagingTest extends DbBackedTest {
                 if (failLater && page == 25) { exchange.sendResponseHeaders(503, -1); exchange.close(); return; }
                 int id = Math.max(1, page); // p=0 aliases p=1, as on many real portals.
                 JSONObject row = new JSONObject().put("id", id).put("name", "Channel " + id).put("number", "" + id)
-                        .put("cmd", "http://example.invalid/stream").put("cmd_1", "").put("cmd_2", "").put("cmd_3", "")
-                        .put("logo", "").put("tv_genre_id", "10");
+                        .put("cmd", "http://example.invalid/stream").put("cmd_1", JSONObject.NULL)
+                        .put("logo", JSONObject.NULL).put("tv_genre_id", "10");
                 body = new JSONObject().put("js", new JSONObject().put("total_items", 30).put("max_page_items", 1)
                         .put("data", new JSONArray().put(row))).toString();
             }
@@ -57,7 +57,12 @@ class StalkerCategoryPagingTest extends DbBackedTest {
             }
             assertEquals(failLater ? 1 : 30, ChannelDb.get().getChannelCountForAccount(account.getDbId()));
             assertEquals(failLater ? 26 : 31, pages.get());
-            if (failLater) assertEquals("Existing", CategoryDb.get().getCategories(account).getFirst().getTitle());
+            if (failLater) {
+                assertEquals("Existing", CategoryDb.get().getCategories(account).getFirst().getTitle());
+            } else {
+                assertTrue(ChannelDb.get().getCachedLiveChannels(account.getDbId()).stream()
+                        .allMatch(channel -> "".equals(channel.getLogo()) && "".equals(channel.getCmd_1())));
+            }
         } finally { server.stop(0); }
     }
 }

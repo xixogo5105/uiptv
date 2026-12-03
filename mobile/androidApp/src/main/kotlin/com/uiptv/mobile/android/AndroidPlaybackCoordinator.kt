@@ -19,6 +19,7 @@ import com.uiptv.mobile.shared.browse.MobileWatchingNowItem
 import com.uiptv.mobile.shared.browse.resolvedEpisodeNumber
 import com.uiptv.mobile.shared.browse.resolvedSeason
 import com.uiptv.mobile.shared.browse.seasonTab
+import com.uiptv.mobile.shared.cache.readAndroidStalkerPlaybackFallback
 import com.uiptv.mobile.shared.db.AndroidUiptvDatabaseHelper
 import com.uiptv.mobile.shared.playback.PlaybackLaunchResult
 import com.uiptv.mobile.shared.playback.PlaybackSurfQueue
@@ -531,30 +532,27 @@ class AndroidPlaybackCoordinator(
     }
 
     private fun resolveStalkerCreateLink(account: MobileAccount, target: PlaybackTarget): String {
-        val portalUrl = normalizePortalUrl(account.serverPortalUrl.ifBlank { account.url })
-        val token = stalkerHandshake(account, portalUrl)
-        runCatching {
-            readStalkerPortal(
-                portalUrl = portalUrl,
-                account = account,
-                token = token,
-                params = getStalkerProfileParams(account)
-            )
-        }
-        val body = readStalkerPortal(
-            portalUrl = portalUrl,
-            account = account,
-            token = token,
-            params = mapOf(
-                "type" to if (target.mode == BrowseMode.SERIES) "vod" else target.mode.accountAction(),
-                "action" to "create_link",
-                "cmd" to target.url,
-                "series" to target.stalkerSeriesParam(),
-                "forced_storage" to "undefined",
-                "disable_ad" to "0",
-                "download" to "0"
-            )
+        val params = mapOf(
+            "type" to if (target.mode == BrowseMode.SERIES) "vod" else target.mode.accountAction(),
+            "action" to "create_link",
+            "cmd" to target.url,
+            "series" to target.stalkerSeriesParam(),
+            "forced_storage" to "undefined",
+            "disable_ad" to "0",
+            "download" to "0"
         )
+        val portalUrl = normalizePortalUrl(account.serverPortalUrl.ifBlank { account.url })
+        val legacy = runCatching {
+            val token = stalkerHandshake(account, portalUrl)
+            runCatching { readStalkerPortal(portalUrl, account, token, getStalkerProfileParams(account)) }
+            extractStalkerCreateLink(readStalkerPortal(portalUrl, account, token, params))
+        }
+        val resolved = legacy.getOrNull().orEmpty()
+        if (resolved.isNotBlank()) return resolved
+        return extractStalkerCreateLink(readAndroidStalkerPlaybackFallback(account, params))
+    }
+
+    private fun extractStalkerCreateLink(body: String): String {
         val root = JSONObject(body)
         val js = root.optJSONObject("js")
         return js?.optString("cmd").orEmpty()

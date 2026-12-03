@@ -181,45 +181,48 @@ public class ChannelDb extends BaseDb {
         // Return fetched channels to the caller without persisting under an invalid identity.
         if (category == null) return;
         deleteAll(category.getDbId());
-        Collection<Channel> dedupedChannels = dedupeChannelsCaseInsensitive(channels);
         try (Connection conn = connect()) {
             conn.setAutoCommit(false);
-            try (PreparedStatement statement = conn.prepareStatement(insertTableSql(CHANNEL_TABLE))) {
-                int count = 0;
-                for (Channel channel : dedupedChannels) {
-                    statement.setString(1, channel.getChannelId());
-                    statement.setString(2, category.getDbId());
-                    statement.setString(3, channel.getName());
-                    statement.setString(4, channel.getNumber());
-                    statement.setString(5, channel.getCmd());
-                    statement.setString(6, channel.getCmd_1());
-                    statement.setString(7, channel.getCmd_2());
-                    statement.setString(8, channel.getCmd_3());
-                    statement.setString(9, channel.getLogo());
-                    statement.setInt(10, channel.getCensored());
-                    statement.setInt(11, channel.getStatus());
-                    statement.setInt(12, channel.getHd());
-                    statement.setString(13, channel.getDrmType());
-                    statement.setString(14, channel.getDrmLicenseUrl());
-                    statement.setString(15, channel.getClearKeysJson());
-                    statement.setString(16, channel.getInputstreamaddon());
-                    statement.setString(17, channel.getManifestType());
-            statement.setString(18, channel.getExtraJson());
-                    statement.addBatch();
-                    if (++count % BATCH_SIZE == 0) {
-                        statement.executeBatch();
-                    }
-                }
-                statement.executeBatch();
+            try {
+                insertBatch(conn, category.getDbId(), channels);
                 conn.commit();
             } catch (SQLException e) {
                 conn.rollback();
                 throw new DatabaseAccessException("Unable to execute saveAll query", e);
-            } finally {
-                conn.setAutoCommit(true);
             }
         } catch (SQLException e) {
             throw new DatabaseAccessException("Unable to connect to database", e);
+        }
+    }
+
+    int insertBatch(Connection connection, String categoryId, List<Channel> channels) throws SQLException {
+        Collection<Channel> dedupedChannels = dedupeChannelsCaseInsensitive(channels);
+        try (PreparedStatement statement = connection.prepareStatement(insertTableSql(CHANNEL_TABLE))) {
+            int count = 0;
+            for (Channel channel : dedupedChannels) {
+                statement.setString(1, channel.getChannelId());
+                statement.setString(2, categoryId);
+                statement.setString(3, channel.getName());
+                statement.setString(4, channel.getNumber());
+                statement.setString(5, channel.getCmd());
+                statement.setString(6, channel.getCmd_1());
+                statement.setString(7, channel.getCmd_2());
+                statement.setString(8, channel.getCmd_3());
+                statement.setString(9, channel.getLogo());
+                statement.setInt(10, channel.getCensored());
+                statement.setInt(11, channel.getStatus());
+                statement.setInt(12, channel.getHd());
+                statement.setString(13, channel.getDrmType());
+                statement.setString(14, channel.getDrmLicenseUrl());
+                statement.setString(15, channel.getClearKeysJson());
+                statement.setString(16, channel.getInputstreamaddon());
+                statement.setString(17, channel.getManifestType());
+                statement.setString(18, channel.getExtraJson());
+                statement.addBatch();
+                if (++count % BATCH_SIZE == 0) statement.executeBatch();
+            }
+            statement.executeBatch();
+            return count;
         }
     }
 

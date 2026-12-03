@@ -8,14 +8,12 @@ import com.uiptv.mobile.shared.accounts.MobileAccount
 import com.uiptv.mobile.shared.accounts.MobileAccountType
 import com.uiptv.mobile.shared.db.AndroidUiptvDatabaseHelper
 import com.uiptv.mobile.shared.i18n.MobileMessages
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URLEncoder
-import java.net.URL
-import java.util.UUID
-import kotlin.math.ceil
 
 class AndroidStalkerCacheReloader(
     private val databaseHelper: AndroidUiptvDatabaseHelper
@@ -33,6 +31,8 @@ class AndroidStalkerCacheReloader(
                     }
                 }
                 lastFailure = "No Stalker categories found."
+            } catch (error: AndroidStalkerRefusal) {
+                throw error
             } catch (error: Exception) {
                 lastFailure = error.message ?: lastFailure
             }
@@ -68,6 +68,8 @@ class AndroidStalkerCacheReloader(
                     }
                 }
                 lastFailure = "No Stalker channels found in the selected category."
+            } catch (error: AndroidStalkerRefusal) {
+                throw error
             } catch (error: Exception) {
                 lastFailure = error.message ?: lastFailure
             }
@@ -95,74 +97,135 @@ class AndroidStalkerCacheReloader(
             return@withContext M3uRefreshResult.failed("Stalker MAC address is required.")
         }
 
-        val payload = runCatching { loadRefreshPayload(account) }
-            .getOrElse { return@withContext M3uRefreshResult.failed(it.message ?: "Unable to load Stalker portal.") }
-        val selectedAccount = payload.account
-        val vodCategories = runCatching {
-            AndroidVodSeriesCatalogClient().fetchCategories(selectedAccount, AndroidCatalogMode.VOD)
-        }.getOrDefault(emptyList())
-        val seriesCategories = runCatching {
-            AndroidVodSeriesCatalogClient().fetchCategories(selectedAccount, AndroidCatalogMode.SERIES)
-        }.getOrDefault(emptyList())
-
+        val payload = try {
+            loadRefreshPayload(account)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            return@withContext M3uRefreshResult.failed(error.message ?: "Unable to load Stalker portal.")
+        }
+        ensureActive()
         val db = databaseHelper.writableDatabase
-        db.beginTransaction()
-        val result = try {
-            clearLiveCache(db, accountId)
-            val liveSummary = saveLive(db, accountId, payload.categories, payload.streams)
-            val vodCategoryRows = saveVodSeriesCategories(db, accountId, AndroidCatalogMode.VOD, vodCategories)
-            val seriesCategoryRows = saveVodSeriesCategories(db, accountId, AndroidCatalogMode.SERIES, seriesCategories)
-            val summary = liveSummary.copy(
-                vodCategories = vodCategoryRows,
-                seriesCategories = seriesCategoryRows
-            )
-            db.setTransactionSuccessful()
-            val liveMessage = if (summary.liveChannels > 0) {
-                "Saved ${summary.liveCategories} live categories, ${summary.liveChannels} live channels, "
-            } else {
-                "Saved ${summary.liveCategories} live categories; live channels will load when a category is opened. "
+        val liveSummary = try {
+            transaction(db) {
+                val hasCachedChannels = db.rawQuery(
+                    """SELECT 1 FROM Channel JOIN Category ON Channel.categoryId = Category.id
+                       WHERE Category.accountId = ? AND Category.accountType = 'itv' LIMIT 1""",
+                    arrayOf(accountId.toString())
+                ).use { it.moveToFirst() }
+                if (payload.streams.isEmpty() && hasCachedChannels) {
+                    null
+                } else {
+                    clearLiveCache(db, accountId)
+                    val summary = saveLive(db, accountId, payload.categories, payload.streams)
+                    db.update(
+                        "Account", ContentValues().apply { put("serverPortalUrl", payload.session.portalUrl) },
+                        "id = ? AND COALESCE(url, '') = ? AND COALESCE(serverPortalUrl, '') = ?",
+                        arrayOf(accountId.toString(), account.url, account.serverPortalUrl)
+                    )
+                    summary
+                }
             }
-            M3uRefreshResult.succeeded(
-                liveMessage + "Saved ${summary.vodCategories} VOD categories and ${summary.seriesCategories} series categories.",
-                summary
-            )
+        } catch (error: Exception) {
+            return@withContext M3uRefreshResult.failed(error.message ?: "Unable to replace Stalker live cache.")
+        } ?: return@withContext M3uRefreshResult.failed(MobileMessages.text("reloadNoChannelsLoaded"))
+
+        ensureActive()
+        val vodRows = refreshMediaCache(db, accountId, AndroidCatalogMode.VOD, payload.vod)
+        ensureActive()
+        val seriesRows = refreshMediaCache(db, accountId, AndroidCatalogMode.SERIES, payload.series)
+        val summary = liveSummary.copy(vodCategories = vodRows ?: 0, seriesCategories = seriesRows ?: 0)
+        val liveMessage = if (summary.liveChannels > 0) {
+            "Saved ${summary.liveCategories} live categories, ${summary.liveChannels} live channels."
+        } else {
+            "Saved ${summary.liveCategories} live categories; live channels will load when a category is opened."
+        }
+        val vodMessage = mediaSummary("categoryTabVideoOnDemand", vodRows)
+        val seriesMessage = mediaSummary("categoryTabTvSeries", seriesRows)
+        M3uRefreshResult.succeeded("$liveMessage $vodMessage $seriesMessage", summary)
+    }
+
+    private fun mediaSummary(modeKey: String, count: Int?): String {
+        val mode = MobileMessages.text(modeKey)
+        return if (count == null) "$mode: ${MobileMessages.text("reloadNoCategoriesFoundCacheKept")}"
+               else MobileMessages.text("reloadModeCategoriesCount", mode, count)
+    }
+
+    private inline fun <T> transaction(db: SQLiteDatabase, write: () -> T): T {
+        db.beginTransaction()
+        try {
+            val outcome = write()
+            db.setTransactionSuccessful()
+            return outcome
         } finally {
             db.endTransaction()
         }
-        db.execSQL("VACUUM")
-        result
+    }
+
+    private fun refreshMediaCache(
+        db: SQLiteDatabase, accountId: Long, mode: AndroidCatalogMode, categories: List<AndroidPortalCategory>
+    ): Int? {
+        if (categories.isEmpty()) return null
+        return runCatching { transaction(db) { saveVodSeriesCategories(db, accountId, mode, categories) } }.getOrNull()
     }
 
     private fun loadRefreshPayload(account: MobileAccount): StalkerRefreshPayload {
         var lastFailure = "Unable to load Stalker portal."
         var deferredPayload: StalkerRefreshPayload? = null
+        var recoveryAttempted = false
         for (mac in account.stalkerMacCandidates()) {
             val candidate = account.withStalkerMac(mac)
             try {
-                val session = connect(candidate)
-                val categories = fetchCategories(candidate, session)
-                if (categories.isEmpty()) {
-                    lastFailure = "No Stalker categories found. Existing cache was kept."
-                    continue
+                var session = connect(candidate)
+                val payload = try {
+                    loadCatalogue(candidate, session, retryOnSessionRejection = !recoveryAttempted)
+                } catch (_: AndroidStalkerSessionRejected) {
+                    if (recoveryAttempted) throw AndroidStalkerSessionRejected()
+                    recoveryAttempted = true
+                    session = AndroidStalkerPortalClient.connect(candidate, verifyCatalogue = true)
+                    loadCatalogue(candidate, session, retryOnSessionRejection = false)
                 }
-                val streams = runCatching {
-                    fetchGlobalChannels(candidate, session)
-                }.getOrElse { error ->
-                    lastFailure = error.message ?: "Unable to load Stalker channels from get_all_channels."
-                    emptyList()
-                }
-                if (streams.isNotEmpty()) {
-                    return StalkerRefreshPayload(candidate, categories, streams)
-                }
-                lastFailure = "No Stalker channels found from get_all_channels. Live channels will load by category."
-                if (deferredPayload == null) {
-                    deferredPayload = StalkerRefreshPayload(candidate, categories, emptyList())
-                }
-            } catch (e: Exception) {
-                lastFailure = e.message ?: "Unable to connect to Stalker portal."
+                if (payload.streams.isNotEmpty()) return payload
+                if (deferredPayload == null) deferredPayload = payload
+            } catch (error: AndroidStalkerRefusal) {
+                throw error
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                lastFailure = error.message ?: lastFailure
             }
         }
         return deferredPayload ?: error(lastFailure)
+    }
+
+    private fun loadCatalogue(
+        account: MobileAccount, session: AndroidStalkerSession, retryOnSessionRejection: Boolean
+    ): StalkerRefreshPayload {
+        val categories = fetchCategories(account, session)
+        require(categories.isNotEmpty()) { MobileMessages.text("reloadNoCategoriesFoundCacheKept") }
+        val streams = try {
+            fetchGlobalChannels(account, session)
+        } catch (error: IncompleteStalkerCatalogue) {
+            val verifiedChannels = categories.flatMap { category ->
+                val channels = fetchCategoryChannels(account, session, category.id)
+                if (channels.isEmpty()) throw error
+                channels.map { it.copy(categoryId = category.id) }
+            }.distinctBy { it.key() }
+            if (verifiedChannels.isEmpty()) throw error
+            verifiedChannels
+        }
+        val media = AndroidVodSeriesCatalogClient()
+        fun optional(mode: AndroidCatalogMode): List<AndroidPortalCategory> = try {
+            media.fetchStalkerCategories(account, session, mode, requireComplete = true)
+        } catch (error: AndroidStalkerSessionRejected) {
+            if (retryOnSessionRejection) throw error
+            emptyList()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return StalkerRefreshPayload(session, categories, streams, optional(AndroidCatalogMode.VOD), optional(AndroidCatalogMode.SERIES))
     }
 
     internal fun fetchAndSaveLiveCategory(
@@ -178,28 +241,31 @@ class AndroidStalkerCacheReloader(
             try {
                 val session = connect(candidate)
                 val streams = fetchCategoryChannels(candidate, session, categoryProviderId)
-                    .distinctBy { "${it.channelId}|${it.command}|${it.name.lowercase()}" }
+                    .distinctBy { it.key() }
                 if (streams.isEmpty()) {
                     continue
                 }
                 val db = databaseHelper.writableDatabase
-                db.beginTransaction()
-                try {
+                return transaction(db) {
+                    val exists = db.rawQuery(
+                        "SELECT 1 FROM Category WHERE id = ? AND accountId = ? AND categoryId = ? AND accountType = 'itv'",
+                        arrayOf(categoryRowId.toString(), account.id?.toString().orEmpty(), categoryProviderId)
+                    ).use { it.moveToFirst() }
+                    if (!exists) return@transaction 0
                     db.delete("Channel", "categoryId = ?", arrayOf(categoryRowId.toString()))
                     streams.forEach { stream -> insertChannel(db, categoryRowId, stream) }
-                    db.setTransactionSuccessful()
-                } finally {
-                    db.endTransaction()
+                    streams.size
                 }
-                return streams.size
-            } catch (e: Exception) {
+            } catch (_: AndroidStalkerRefusal) {
+                return 0
+            } catch (_: Exception) {
                 // Try the next saved MAC candidate before giving up on lazy category load.
             }
         }
         return 0
     }
 
-    private val epgSessions = linkedMapOf<MobileAccount, Pair<StalkerSession, Long>>()
+    private val epgSessions = linkedMapOf<MobileAccount, Pair<AndroidStalkerSession, Long>>()
 
     internal fun clearEpgSessions() { epgSessions.clear() }
 
@@ -214,7 +280,7 @@ class AndroidStalkerCacheReloader(
             }
         }
         return try {
-            readPortal(session.portalUrl, account, session.token,
+            AndroidStalkerPortalClient.read(account, session,
                 mapOf("type" to "itv", "action" to action, "ch_id" to channelId, "period" to "24", "size" to "100"),
                 maxBytes = 10 * 1024 * 1024, timeoutMillis = 10_000)
         } catch (error: Exception) {
@@ -223,34 +289,12 @@ class AndroidStalkerCacheReloader(
         }
     }
 
-    private fun connect(account: MobileAccount, timeoutMillis: Int = 60_000): StalkerSession {
-        val portalUrl = normalizePortalUrl(account.serverPortalUrl.ifBlank { account.url })
-        val handshake = readPortal(
-            portalUrl = portalUrl,
-            account = account,
-            token = "",
-            params = mapOf("type" to "stb", "action" to "handshake", "token" to ""), timeoutMillis = timeoutMillis
-        )
-        val handshakeJson = JSONObject(handshake)
-        val token = handshakeJson.optJSONObject("js")?.optString("token")
-            ?: handshakeJson.optString("token")
-        require(token.isNotBlank()) { "Unable to retrieve Stalker token." }
-        runCatching {
-            readPortal(
-                portalUrl = portalUrl,
-                account = account,
-                token = token,
-                params = getProfileParams(account), timeoutMillis = timeoutMillis
-            )
-        }
-        return StalkerSession(portalUrl, token)
-    }
+    private fun connect(account: MobileAccount, timeoutMillis: Int = 60_000) =
+        AndroidStalkerPortalClient.connect(account, timeoutMillis = timeoutMillis)
 
-    private fun fetchCategories(account: MobileAccount, session: StalkerSession): List<StalkerCategory> {
-        val body = readPortal(
-            portalUrl = session.portalUrl,
-            account = account,
-            token = session.token,
+    private fun fetchCategories(account: MobileAccount, session: AndroidStalkerSession): List<StalkerCategory> {
+        val body = AndroidStalkerPortalClient.read(
+            account, session,
             params = mapOf("type" to "itv", "action" to "get_genres")
         )
         val list = JSONObject(body).stalkerDataArray()
@@ -266,116 +310,95 @@ class AndroidStalkerCacheReloader(
         }
     }
 
-    private fun fetchGlobalChannels(account: MobileAccount, session: StalkerSession): List<StalkerChannel> {
-        val fastChannels = fetchGlobalChannelsFast(account, session)
-        if (fastChannels.isNotEmpty()) {
-            return fastChannels
-        }
-        return fetchGlobalChannelsPaged(account, session)
-    }
-
-    private fun fetchGlobalChannelsFast(account: MobileAccount, session: StalkerSession): List<StalkerChannel> {
+    private fun fetchGlobalChannels(account: MobileAccount, session: AndroidStalkerSession): List<StalkerChannel> {
         val attempts = listOf(
             emptyMap(),
             mapOf("p" to "0", "per_page" to "99999"),
-            mapOf("p" to "1", "per_page" to "99999")
+            mapOf("p" to "1", "per_page" to "99999"),
+            mapOf("p" to "0", "per_page" to STALKER_PAGE_SIZE),
+            mapOf("p" to "1", "per_page" to STALKER_PAGE_SIZE)
         )
-        attempts.forEach { paging ->
-            val parsed = runCatching {
-                val body = readPortal(
-                    portalUrl = session.portalUrl,
-                    account = account,
-                    token = session.token,
-                    params = mapOf("type" to "itv", "action" to "get_all_channels") + paging
-                )
-                parseChannels(body)
-            }.getOrDefault(emptyList())
-            if (parsed.isNotEmpty()) {
-                return parsed.distinctBy { "${it.channelId}|${it.command}|${it.name.lowercase()}" }
+        for (paging in attempts) {
+            val first = optionalPage {
+                readGlobalChannelsPage(account, session, paging, bounded = paging["per_page"] == STALKER_PAGE_SIZE)
+            } ?: continue
+            if (first.channels.isEmpty()) continue
+            if (!first.looksPaged) return first.channels.distinctBy { it.key() }
+            val requestedPage = paging["p"]?.toIntOrNull() ?: 1
+            return completePages(first, requestedPage) { page ->
+                readGlobalChannelsPage(account, session, mapOf("p" to page.toString(), "per_page" to first.pageSize.toString()),
+                    bounded = true)
             }
-        }
-        return emptyList()
-    }
-
-    private fun fetchGlobalChannelsPaged(account: MobileAccount, session: StalkerSession): List<StalkerChannel> {
-        for (startPage in listOf(0, 1)) {
-            val firstPage = readGlobalChannelsPage(
-                account,
-                session,
-                mapOf("p" to startPage.toString(), "per_page" to STALKER_PAGE_SIZE)
-            )
-            if (firstPage.channels.isEmpty()) {
-                continue
-            }
-            val channels = firstPage.channels.toMutableList()
-            val maxPage = firstPage.pageCount.coerceAtLeast(1).coerceAtMost(MAX_STALKER_PAGES)
-            for (page in (startPage + 1)..maxPage) {
-                val nextPage = readGlobalChannelsPage(
-                    account,
-                    session,
-                    mapOf("p" to page.toString(), "per_page" to STALKER_PAGE_SIZE)
-                )
-                if (nextPage.channels.isEmpty()) {
-                    break
-                }
-                channels += nextPage.channels
-            }
-            return channels.distinctBy { "${it.channelId}|${it.command}|${it.name.lowercase()}" }
         }
         return emptyList()
     }
 
     private fun readGlobalChannelsPage(
-        account: MobileAccount,
-        session: StalkerSession,
-        paging: Map<String, String>
+        account: MobileAccount, session: AndroidStalkerSession, paging: Map<String, String>, bounded: Boolean
     ): StalkerPage {
-        val body = readPortal(
-            portalUrl = session.portalUrl,
-            account = account,
-            token = session.token,
-            params = mapOf("type" to "itv", "action" to "get_all_channels") + paging,
-            maxBytes = MAX_STALKER_PAGE_BODY_BYTES
+        val body = AndroidStalkerPortalClient.read(
+            account, session,
+            mapOf("type" to "itv", "action" to "get_all_channels") + paging,
+            maxBytes = if (bounded) MAX_STALKER_PAGE_BODY_BYTES else MAX_CACHE_HTTP_BODY_BYTES
         )
-        val root = JSONObject(body)
-        val js = root.optJSONObject("js") ?: root
-        return StalkerPage(parseChannels(body), resolveStalkerPageCount(root, js))
+        return parsePage(body)
     }
 
     private fun fetchCategoryChannels(
-        account: MobileAccount,
-        session: StalkerSession,
-        categoryId: String
+        account: MobileAccount, session: AndroidStalkerSession, categoryId: String
     ): List<StalkerChannel> {
         for (startPage in listOf(0, 1)) {
-            val firstPage = fetchCategoryPage(account, session, categoryId, startPage)
-            if (firstPage.channels.isEmpty()) {
-                continue
-            }
-            val channels = firstPage.channels.toMutableList()
-            val maxPage = firstPage.pageCount.coerceAtLeast(1).coerceAtMost(MAX_STALKER_PAGES)
-            for (page in (startPage + 1)..maxPage) {
-                val nextPage = fetchCategoryPage(account, session, categoryId, page)
-                if (nextPage.channels.isEmpty()) {
-                    break
-                }
-                channels += nextPage.channels
-            }
-            return channels
+            val first = optionalPage { fetchCategoryPage(account, session, categoryId, startPage) } ?: continue
+            if (first.channels.isEmpty()) continue
+            if (first.totalItems <= first.rowCount || first.pageSize <= 0) return first.channels
+            return completePages(first, startPage) { page -> fetchCategoryPage(account, session, categoryId, page) }
         }
         return emptyList()
     }
 
+    private inline fun optionalPage(read: () -> StalkerPage): StalkerPage? =
+        try {
+            read()
+        } catch (error: AndroidStalkerSessionRejected) {
+            throw error
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun completePages(
+        first: StalkerPage, requestedPage: Int, read: (Int) -> StalkerPage
+    ): List<StalkerChannel> {
+        val firstPage = first.pageNumber ?: requestedPage
+        if (firstPage !in 0..1) throw IncompleteStalkerCatalogue()
+        val channels = first.channels.associateByTo(linkedMapOf()) { it.key() }
+        for (number in (firstPage + 1)..MAX_STALKER_PAGES) {
+            val next = optionalPage { read(number) } ?: throw IncompleteStalkerCatalogue()
+            if (next.channels.isEmpty() || (next.totalItems > 0 && next.totalItems != first.totalItems)) {
+                throw IncompleteStalkerCatalogue()
+            }
+            val previousCount = channels.size
+            next.channels.forEach { channels.putIfAbsent(it.key(), it) }
+            // Some portals treat p=0 and p=1 as aliases for the first page.
+            if (firstPage == 0 && number == 1 && channels.size == previousCount) continue
+            if (next.pageNumber?.let { it != number } == true || channels.size <= previousCount) {
+                throw IncompleteStalkerCatalogue()
+            }
+            if (channels.size == first.totalItems) return channels.values.toList()
+            if (channels.size > first.totalItems) throw IncompleteStalkerCatalogue()
+        }
+        throw IncompleteStalkerCatalogue()
+    }
+
     private fun fetchCategoryPage(
         account: MobileAccount,
-        session: StalkerSession,
+        session: AndroidStalkerSession,
         categoryId: String,
         page: Int
     ): StalkerPage {
-        val body = readPortal(
-            portalUrl = session.portalUrl,
-            account = account,
-            token = session.token,
+        val body = AndroidStalkerPortalClient.read(
+            account, session,
             params = mapOf(
                 "type" to "itv",
                 "action" to "get_ordered_list",
@@ -389,34 +412,41 @@ class AndroidStalkerCacheReloader(
                 "max_count" to "0"
             )
         )
-        val root = JSONObject(body)
-        val js = root.optJSONObject("js") ?: root
-        val pageCount = resolveStalkerPageCount(root, js)
-        return StalkerPage(parseChannels(body, categoryId), pageCount)
+        return parsePage(body, categoryId)
     }
 
-    private fun parseChannels(body: String, fallbackCategoryId: String = ""): List<StalkerChannel> {
+    private fun parsePage(body: String, fallbackCategoryId: String = ""): StalkerPage {
         val root = JSONObject(body)
         val list = root.stalkerDataArray()
+        val js = root.optJSONObject("js") ?: root
+        val pagination = root.optJSONObject("pagination") ?: js.optJSONObject("pagination") ?: js
+        return StalkerPage(
+            parseChannels(list, fallbackCategoryId),
+            list.length(),
+            pagination.optInt("total_items", -1),
+            pagination.optInt("max_page_items", pagination.optInt("per_page", pagination.optInt("page_size", -1))),
+            pagination.optInt("cur_page", pagination.optInt("current_page", -1)).takeIf { it >= 0 }
+        )
+    }
+
+    private fun parseChannels(list: org.json.JSONArray, fallbackCategoryId: String): List<StalkerChannel> {
         return buildList {
             for (index in 0 until list.length()) {
-                val item = list.optJSONObject(index) ?: continue
-                val id = item.optString("id")
-                val name = item.optString("name")
-                if (id.isBlank() || name.isBlank()) {
-                    continue
-                }
+                val item = list.getJSONObject(index)
+                val id = item.stalkerIdentifier("id")
+                if (id.isBlank()) throw JSONException("Stalker channel is missing a provider id")
+                val name = item.stalkerText("name").ifBlank { id }
                 add(
                     StalkerChannel(
                         channelId = id,
                         name = name,
-                        number = item.optString("number"),
-                        categoryId = item.optString("tv_genre_id").ifBlank { fallbackCategoryId },
-                        command = item.optString("cmd"),
-                        command1 = item.optString("cmd_1"),
-                        command2 = item.optString("cmd_2"),
-                        command3 = item.optString("cmd_3"),
-                        logo = item.optString("logo"),
+                        number = item.stalkerIdentifier("number"),
+                        categoryId = item.stalkerIdentifier("tv_genre_id").ifBlank { fallbackCategoryId },
+                        command = item.stalkerText("cmd"),
+                        command1 = item.stalkerText("cmd_1"),
+                        command2 = item.stalkerText("cmd_2"),
+                        command3 = item.stalkerText("cmd_3"),
+                        logo = item.stalkerText("logo"),
                         censored = item.optInt("censored", 0),
                         status = item.optInt("status", 1),
                         hd = item.optInt("hd", 0),
@@ -427,49 +457,11 @@ class AndroidStalkerCacheReloader(
         }
     }
 
-    private fun resolveStalkerPageCount(root: JSONObject, js: JSONObject): Int {
-        val pagination = root.optJSONObject("pagination") ?: js
-        val totalItems = pagination.optInt("total_items", 0)
-        val maxPageItems = pagination.optInt("max_page_items", 0)
-        return if (totalItems > 0 && maxPageItems > 0) {
-            ceil(totalItems.toDouble() / maxPageItems.toDouble()).toInt()
-        } else {
-            1
-        }
-    }
+    private fun JSONObject.stalkerText(key: String) = opt(key) as? String ?: ""
 
-    private fun readPortal(
-        portalUrl: String,
-        account: MobileAccount,
-        token: String,
-        params: Map<String, String>,
-        maxBytes: Int = MAX_CACHE_HTTP_BODY_BYTES,
-        timeoutMillis: Int = 60_000
-    ): String {
-        val payload = (params + ("JsHttpRequest" to "${System.currentTimeMillis()}-xml")).toQueryString()
-        val method = account.httpMethod.ifBlank { "GET" }.trim().uppercase()
-        val isPost = method == "POST"
-        val requestUrl = if (isPost) portalUrl else "$portalUrl?$payload"
-        val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = minOf(15_000, timeoutMillis)
-            readTimeout = timeoutMillis
-            requestMethod = method
-            setRequestProperty("User-Agent", "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3")
-            setRequestProperty("X-User-Agent", "Model: MAG250; Link: WiFi")
-            setRequestProperty("Referer", account.url.ifBlank { portalUrl })
-            setRequestProperty("Accept", "*/*")
-            setRequestProperty("Pragma", "no-cache")
-            setRequestProperty("Cookie", "mac=${account.macAddress}; stb_lang=en; timezone=${account.timezone.ifBlank { "Europe/London" }};")
-            if (token.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer $token")
-            }
-            if (isPost) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-            }
-        }
-        return connection.readCacheBody("Stalker request", maxBytes)
+    private fun JSONObject.stalkerIdentifier(key: String): String {
+        val value = opt(key)
+        return if (value is String || value is Number) value.toString() else ""
     }
 
     private fun saveLive(
@@ -509,7 +501,7 @@ class AndroidStalkerCacheReloader(
     }
 
     private fun insertCategory(db: SQLiteDatabase, accountId: Long, categoryId: String, title: String): Long =
-        db.insert(
+        db.insertOrThrow(
             "Category",
             null,
             ContentValues().apply {
@@ -537,7 +529,7 @@ class AndroidStalkerCacheReloader(
         val cachedAt = System.currentTimeMillis()
         val normalized = categories.distinctBy { it.title.lowercase() }
         normalized.forEach { category ->
-            db.insert(
+            db.insertOrThrow(
                 table,
                 null,
                 ContentValues().apply {
@@ -558,7 +550,7 @@ class AndroidStalkerCacheReloader(
     }
 
     private fun insertChannel(db: SQLiteDatabase, categoryDbId: Long, stream: StalkerChannel) {
-        db.insert(
+        db.insertOrThrow(
             "Channel",
             null,
             ContentValues().apply {
@@ -586,10 +578,10 @@ class AndroidStalkerCacheReloader(
 
     private fun clearLiveCache(db: SQLiteDatabase, accountId: Long) {
         db.execSQL(
-            "DELETE FROM Channel WHERE categoryId IN (SELECT id FROM Category WHERE accountId = ?)",
+            "DELETE FROM Channel WHERE categoryId IN (SELECT id FROM Category WHERE accountId = ? AND accountType = 'itv')",
             arrayOf(accountId.toString())
         )
-        db.delete("Category", "accountId = ?", arrayOf(accountId.toString()))
+        db.delete("Category", "accountId = ? AND accountType = 'itv'", arrayOf(accountId.toString()))
     }
 
     private fun JSONObject.stalkerDataArray() =
@@ -600,67 +592,22 @@ class AndroidStalkerCacheReloader(
             else -> optJSONArray("data") ?: org.json.JSONArray()
         }
 
-    private fun normalizePortalUrl(source: String): String {
-        var candidate = source.trim()
-        if (!candidate.contains("://")) {
-            candidate = "http://$candidate"
-        }
-        return if (candidate.lowercase().endsWith("portal.php") || candidate.lowercase().endsWith("load.php")) {
-            candidate
-        } else {
-            "${candidate.trimEnd('/')}/portal.php"
-        }
-    }
-
-    private fun Map<String, String>.toQueryString(): String =
-        entries.joinToString("&") { (key, value) ->
-            "${key.url()}=${value.url()}"
-        }
-
-    private fun String.url(): String =
-        URLEncoder.encode(this, Charsets.UTF_8.name())
-
-    private fun getProfileParams(account: MobileAccount): Map<String, String> {
-        val serial = account.serialNumber.ifBlank { randomId().take(32).uppercase() }
-        val device1 = account.deviceId1.ifBlank { randomId() }
-        val device2 = account.deviceId2.ifBlank { device1 }
-        val signature = account.signature.ifBlank { randomId() }
-        return mapOf(
-            "type" to "stb",
-            "action" to "get_profile",
-            "hd" to "1",
-            "ver" to "ImageDescription: 0.2.18-r23-250; ImageDate: Wed Aug 29 10:49:53 EEST 2018; PORTAL version: 5.6.9; API Version: JS API version: 343; STB API version: 146; Player Engine version: 0x58c",
-            "num_banks" to "2",
-            "sn" to serial,
-            "stb_type" to "MAG250",
-            "client_type" to "STB",
-            "image_version" to "218",
-            "video_out" to "hdmi",
-            "device_id" to device1,
-            "device_id2" to device2,
-            "signature" to signature,
-            "auth_second_step" to "1",
-            "hw_version" to "1.7-BD-00",
-            "not_valid_token" to "0",
-            "metrics" to "{\"mac\":\"${account.macAddress}\",\"sn\":\"$serial\",\"type\":\"STB\",\"model\":\"MAG250\",\"uid\":\"\",\"random\":\"${randomId()}\"}",
-            "hw_version_2" to randomId(),
-            "api_signature" to "262",
-            "prehash" to ""
-        )
-    }
-
-    private fun randomId(): String =
-        (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "")
-
     private data class StalkerRefreshPayload(
-        val account: MobileAccount,
+        val session: AndroidStalkerSession,
         val categories: List<StalkerCategory>,
-        val streams: List<StalkerChannel>
+        val streams: List<StalkerChannel>,
+        val vod: List<AndroidPortalCategory>,
+        val series: List<AndroidPortalCategory>
     )
 
-    private data class StalkerSession(val portalUrl: String, val token: String)
+    private data class StalkerPage(
+        val channels: List<StalkerChannel>, val rowCount: Int, val totalItems: Int, val pageSize: Int, val pageNumber: Int?
+    ) {
+        val looksPaged: Boolean get() = rowCount > 0 && rowCount == pageSize && totalItems > rowCount
+    }
 
-    private data class StalkerPage(val channels: List<StalkerChannel>, val pageCount: Int)
+    private class IncompleteStalkerCatalogue :
+        IllegalStateException(MobileMessages.text("reloadLiveTvGetAllChannelsFailedForStalker"))
 
     private data class StalkerCategory(val id: String, val title: String)
 
@@ -678,7 +625,9 @@ class AndroidStalkerCacheReloader(
         val status: Int,
         val hd: Int,
         val extraJson: String
-    )
+    ) {
+        fun key() = "$channelId|$command|${name.lowercase()}"
+    }
 
     private companion object {
         const val STALKER_PAGE_SIZE = "999"

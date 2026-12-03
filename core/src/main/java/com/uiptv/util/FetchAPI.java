@@ -33,10 +33,20 @@ public class FetchAPI {
      * therefore not distinguish "the provider is unreachable" from "the provider returned no
      * data", which is what made intermittent multi-account bulk reload failures hard to attribute.
      */
-    // The streaming result is deliberately transferred to FetchResult; its caller owns and closes it.
-    @SuppressWarnings("java:S2095")
     public static FetchResult fetchWithDiagnostics(Map<String, String> params, final Account account,
                                                    HttpUtil.RequestOptions options) {
+        return fetchWithDiagnostics(params, account, options, false);
+    }
+
+    /** Auth refusals can arrive in the body of either a successful or failed HTTP response. */
+    public static FetchResult fetchAuthentication(Map<String, String> params, Account account) {
+        return fetchWithDiagnostics(params, account, HttpUtil.RequestOptions.defaults(), true);
+    }
+
+    // The streaming result is deliberately transferred to FetchResult; its caller owns and closes it.
+    @SuppressWarnings("java:S2095")
+    private static FetchResult fetchWithDiagnostics(Map<String, String> params, Account account,
+                                                    HttpUtil.RequestOptions options, boolean retainErrorBody) {
         String requestUrl = "";
         try {
             String baseUrl = resolveBaseUrl(account);
@@ -56,7 +66,7 @@ public class FetchAPI {
             if (options != null && options.streamBody()) {
                 return fetchStreaming(requestUrl, headers, httpMethod, payload, isPost, options);
             }
-            return fetchBuffered(requestUrl, headers, httpMethod, payload, isPost, options, params);
+            return fetchBuffered(requestUrl, headers, httpMethod, payload, isPost, options, params, retainErrorBody);
         } catch (ReloadRequestScope.LimitExceeded ex) { throw ex;
         } catch (IOException | RuntimeException ex) {
             String reason = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
@@ -81,14 +91,17 @@ public class FetchAPI {
 
     private static FetchResult fetchBuffered(String requestUrl, Map<String, String> headers,
                                              String httpMethod, String payload, boolean isPost,
-                                             HttpUtil.RequestOptions options, Map<String, String> params)
+                                             HttpUtil.RequestOptions options, Map<String, String> params,
+                                             boolean retainErrorBody)
             throws IOException {
         HttpUtil.HttpResult response = HttpUtil.sendRequest(requestUrl, headers, httpMethod,
                 isPost ? payload : null, options);
         httpLog(requestUrl, response, params);
         if (response.statusCode() != HttpUtil.STATUS_OK) {
-            return FetchResult.transportFailure(requestUrl, response.statusCode(),
-                    "Unexpected HTTP status " + response.statusCode());
+            String reason = "Unexpected HTTP status " + response.statusCode();
+            return retainErrorBody
+                    ? new FetchResult(response.body(), true, response.statusCode(), requestUrl, reason)
+                    : FetchResult.transportFailure(requestUrl, response.statusCode(), reason);
         }
         String body = response.body();
         if (isBlank(body)) {
@@ -102,7 +115,7 @@ public class FetchAPI {
      * Outcome of a portal request. {@code transportFailure} is true when no usable payload was
      * received, so callers can log the real cause instead of silently treating it as "no data".
      *
-     * @param body           payload on success, empty otherwise
+     * @param body           payload on success, or an HTTP error body for authentication requests
      * @param transportFailure true when no usable payload was received
      * @param statusCode     HTTP status, or -1 when the request never completed
      * @param endpoint       the URL that was contacted, for diagnostics
@@ -151,8 +164,7 @@ public class FetchAPI {
             }
             String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase();
             if (appendPortalPhpWhenMissing
-                    && !path.endsWith(PORTAL_PHP)
-                    && !path.endsWith("load.php")) {
+                    && !path.endsWith(".php")) {
                 if (candidate.endsWith("/")) {
                     return candidate + PORTAL_PHP;
                 }
@@ -172,7 +184,9 @@ public class FetchAPI {
         headers.put("Referer", referer);
         headers.put("Accept", "*/*");
         headers.put("Pragma", "no-cache");
-        if (account.isConnected()) headers.put("Authorization", "Bearer " + account.getToken());
+        if (account.isConnected() && !account.isTokenlessStalkerSession()) {
+            headers.put("Authorization", "Bearer " + account.getToken());
+        }
         String timezone = account.getTimezone() != null ? account.getTimezone() : "Europe/London";
         headers.put("Cookie", "mac=" + account.getMacAddress() + "; stb_lang=en; timezone=" + timezone + ";");
         if (isPost) {

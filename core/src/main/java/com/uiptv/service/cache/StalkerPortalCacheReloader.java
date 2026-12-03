@@ -1,8 +1,10 @@
 package com.uiptv.service.cache;
 
 import com.uiptv.api.LoggerCallback;
+import com.uiptv.application.StalkerCatalogueReader;
+import com.uiptv.application.StalkerCatalogueReader.Page;
 import com.uiptv.db.CategoryDb;
-import com.uiptv.db.ChannelDb;
+import com.uiptv.db.DatabaseAccessException;
 import com.uiptv.model.Account;
 import com.uiptv.model.Category;
 import com.uiptv.model.CategoryType;
@@ -13,14 +15,22 @@ import com.uiptv.service.HandshakeService;
 import com.uiptv.util.AppLog;
 import com.uiptv.util.FetchAPI;
 import com.uiptv.util.HttpUtil;
+import com.uiptv.util.ReloadRequestScope;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.json.JSONObject;
@@ -40,44 +50,95 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
      */
     private ReloadBudget budget = ReloadBudget.start();
     private long startNanos = System.nanoTime();
+    private boolean sessionRetried;
 
     @Override
     public void reloadCache(Account account, LoggerCallback logger) {
         budget = ReloadBudget.start();
         startNanos = System.nanoTime();
+        sessionRetried = false;
 
         boolean applyCategoryCensoring = shouldApplyCategoryCensoring(account);
         boolean applyChannelCensoring = shouldApplyChannelCensoring(account);
         HandshakeService.getInstance().connect(account);
         if (account.isNotConnected()) {
+            String reason = account.getStalkerConnectionFailure();
             log(logger, "Handshake failed for: " + account.getAccountName());
+            if (isNotBlank(reason)) log(logger, reason);
             return;
         }
 
+        CensoringSummary summary = CensoringSummary.empty();
         if (account.getAction() == itv) {
-            CensoringSummary summary = reloadLive(account, logger, applyCategoryCensoring, applyChannelCensoring);
-            if (!budget.expired()) {
-                summary = summary.add(cacheVodAndSeriesCategoriesOnly(account, logger));
-            } else {
-                logBudgetExhausted("VOD/Series cache", logger);
+            try {
+                summary = reloadLive(account, logger, applyCategoryCensoring, applyChannelCensoring);
+            } catch (PortalEndpointChanged _) {
+                summary = reloadLive(account, logger, applyCategoryCensoring, applyChannelCensoring);
             }
-            logCensoringSummary(logger, summary);
-            return;
+            try {
+                for (Account.AccountAction mode : List.of(vod, series)) {
+                    account.setAction(mode);
+                    if (budget.expired()) {
+                        logBudgetExhausted(mode.name() + " cache", logger);
+                    } else {
+                        summary = summary.add(refreshMediaCategories(account, applyCategoryCensoring, logger));
+                    }
+                }
+            } finally {
+                account.setAction(itv);
+            }
+        } else if (account.getAction() == vod || account.getAction() == series) {
+            summary = refreshMediaCategories(account, applyCategoryCensoring, logger);
+        }
+        logCensoringSummary(logger, summary);
+    }
+
+    private CensoringSummary refreshMediaCategories(Account account, boolean censor, LoggerCallback logger) {
+        FetchAPI.FetchResult response = fetchCatalogue(getCategoryParams(account.getAction()), account,
+                HttpUtil.RequestOptions.defaults());
+        List<Category> raw = response == null || response.transportFailure() ? List.of()
+                : CategoryService.getInstance().parseCompleteStalkerCategories(response.body());
+        if (raw.isEmpty()) {
+            log(logger, "No categories found. Keeping existing cache.");
+            return CensoringSummary.empty();
         }
 
-        if (account.getAction() == vod || account.getAction() == series) {
-            List<Category> rawCategories = CategoryService.getInstance().get(account, false, logger);
-            if (rawCategories == null) {
-                rawCategories = List.of();
-            }
-            List<Category> categories = applyCategoryCensoring(rawCategories, applyCategoryCensoring);
-            saveVodOrSeriesCategories(account, categories);
-            log(logger, "Found Categories " + categories.size());
-            log(logger, categories.size() + " Categories & 0 Channels saved Successfully \u2713");
-            logCensoringSummary(logger, CensoringSummary.empty()
-                    .addCategories(censoredItemCount(rawCategories.size(), categories.size(), applyCategoryCensoring)));
+        List<Category> filtered = applyCategoryCensoring(raw, censor);
+        List<Category> categories = normalizeCategoriesByTitle(filtered).categories();
+        try {
+            CategoryDb.get().replaceStalkerMediaCategories(account, categories);
+        } catch (DatabaseAccessException e) {
+            log(logger, "Global " + account.getAction().name().toUpperCase(Locale.ROOT)
+                    + " category list failed: " + e.getMessage());
+            return CensoringSummary.empty();
         }
+        log(logger, "Found Categories " + categories.size());
+        log(logger, categories.size() + " Categories & 0 Channels saved Successfully \u2713");
+        return CensoringSummary.empty().addCategories(censoredItemCount(raw.size(), filtered.size(), censor));
     }
+
+    private FetchAPI.FetchResult fetchCatalogue(Map<String, String> params, Account account, HttpUtil.RequestOptions options) {
+        FetchAPI.FetchResult response = FetchAPI.fetchWithDiagnostics(params, account, options);
+        if (response != null && HandshakeService.isCatalogueSessionRejected(response, account.getAction() == itv)
+                && recoverSession(account)) {
+            return FetchAPI.fetchWithDiagnostics(params, account, options);
+        }
+        return response;
+    }
+
+    private boolean recoverSession(Account account) {
+        if (sessionRetried) return false;
+        sessionRetried = true;
+        String previousEndpoint = account.getServerPortalUrl();
+        HandshakeService.getInstance().reconnectAfterCatalogueRejection(account);
+        if (account.isConnected() && account.getAction() == itv
+                && !Objects.equals(previousEndpoint, account.getServerPortalUrl())) {
+            throw new PortalEndpointChanged();
+        }
+        return account.isConnected();
+    }
+
+    private static final class PortalEndpointChanged extends RuntimeException { }
 
     private CensoringSummary reloadLive(Account account, LoggerCallback logger,
                                         boolean applyCategoryCensoring, boolean applyChannelCensoring) {
@@ -350,7 +411,7 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
         Map<String, Channel> channels = new LinkedHashMap<>();
         long expected = -1;
         for (int page = 0; ; page++) {
-            com.uiptv.util.ReloadRequestScope.checkCurrent();
+            ReloadRequestScope.checkCurrent();
             if (budget.expired()) throw new IllegalStateException("Category fetch time limit reached; keeping existing cache.");
             CategoryPage pageData = readCategoryPage(account, categoryId, page);
             expected = pageData.expected() >= 0 ? pageData.expected() : expected;
@@ -382,7 +443,7 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
     private record CategoryPage(List<Channel> channels, long expected) { }
 
     private CategoryPage readCategoryPage(Account account, String categoryId, int page) {
-        FetchAPI.FetchResult result = FetchAPI.fetchWithDiagnostics(
+        FetchAPI.FetchResult result = fetchCatalogue(
                 ChannelService.getChannelOrSeriesParams(categoryId, page, itv, null, null), account,
                 HttpUtil.RequestOptions.defaults());
         if (result.transportFailure() || isBlank(result.body())) {
@@ -420,36 +481,19 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
                 categoryNormalization.canonicalCategoryIdByOriginalId());
         log(logger, "Found Channels " + allChannels.size() + ". Found " + grouping.orphanedChannels.size() + " Orphaned channels.");
 
-        clearCache(account);
-
-        CategoryDb.get().saveAll(categoriesWithUncategorizedIfNeeded(officialCategories, grouping.orphanedChannels), account);
-        List<Category> savedCategories = CategoryDb.get().getCategories(account);
-        Map<String, Category> savedCategoryMap = savedCategories.stream()
-                .collect(Collectors.toMap(Category::getCategoryId, c -> c, (c1, c2) -> c1));
-
-        for (Map.Entry<String, List<Channel>> entry : grouping.matchedChannelsByCatId.entrySet()) {
-            Category category = savedCategoryMap.get(entry.getKey());
-            if (category != null && category.getDbId() != null) {
-                ChannelDb.get().saveAll(entry.getValue(), category.getDbId(), account);
-            }
-        }
-
+        List<Category> categories = categoriesWithUncategorizedIfNeeded(officialCategories, grouping.orphanedChannels);
         if (!grouping.orphanedChannels.isEmpty()) {
-            Category uncategorizedCategory = findUncategorizedCategory(savedCategoryMap);
-            if (uncategorizedCategory != null && uncategorizedCategory.getDbId() != null) {
-                ChannelDb.get().saveAll(grouping.orphanedChannels, uncategorizedCategory.getDbId(), account);
-            }
+            categories.stream().filter(this::isUncategorizedCategory).findFirst().ifPresent(category ->
+                    grouping.matchedChannelsByCatId.computeIfAbsent(category.getCategoryId(), _ -> new ArrayList<>())
+                            .addAll(grouping.orphanedChannels));
         }
-
-        log(logger, savedCategories.size() + " Categories & " + allChannels.size() + " Channels saved Successfully \u2713");
+        int saved = CategoryDb.get().replaceStalkerLiveCache(account, categories, grouping.matchedChannelsByCatId);
+        log(logger, categories.size() + " Categories & " + saved + " Channels saved Successfully \u2713");
     }
 
     private void saveLiveCacheWithNoChannels(Account account, List<Category> categories, LoggerCallback logger, String reason) {
         log(logger, reason);
-        clearCache(account);
-        if (categories != null && !categories.isEmpty()) {
-            CategoryDb.get().saveAll(categories, account);
-        }
+        CategoryDb.get().replaceStalkerLiveCache(account, categories == null ? List.of() : categories, Map.of());
         log(logger, "Found Channels 0. Found 0 Orphaned channels.");
         log(logger, (categories == null ? 0 : categories.size()) + " Categories & 0 Channels saved Successfully \u2713");
     }
@@ -469,47 +513,101 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
             }
             FetchAttempt attempt = fetchStalkerAttempt(account, params, logger);
             if (attempt.stop()) return Collections.emptyList();
-            if (attempt.channels() != null && !attempt.channels().isEmpty()) return attempt.channels();
+            if (attempt.page() != null && !attempt.page().channels().isEmpty()) {
+                Page first = attempt.page();
+                if (!first.explicitlyPaged()) return first.channels();
+                log(logger, "Bulk Stalker response is paged. Fetching the remaining pages.");
+                return loadRemainingBulkPages(account, first, logger);
+            }
         }
         return Collections.emptyList();
     }
 
-    private record FetchAttempt(List<Channel> channels, boolean stop) { }
+    private List<Channel> loadRemainingBulkPages(Account account, Page first, LoggerCallback logger) {
+        Map<String, Channel> channels = new LinkedHashMap<>();
+        first.channels().forEach(channel -> channels.putIfAbsent(channel.getChannelId(), channel));
+        // A non-first page in the default response cannot establish a full snapshot.
+        if (first.pageNumber() > 1 || first.pageSize() > Integer.MAX_VALUE) return List.of();
+        long page = first.pageNumber() < 0 ? 2 : first.pageNumber() + 1;
+        while (channels.size() < first.totalItems() && !budget.expired() && page <= Integer.MAX_VALUE) {
+            FetchAttempt attempt = fetchStalkerAttempt(account, getAllChannelsParams((int) page, (int) first.pageSize()), logger);
+            Page next = attempt.page();
+            if (next == null || next.channels().isEmpty()
+                    || (next.pageNumber() >= 0 && next.pageNumber() != page)
+                    || (next.totalItems() >= 0 && next.totalItems() != first.totalItems())) break;
+            int before = channels.size();
+            next.channels().forEach(channel -> channels.putIfAbsent(channel.getChannelId(), channel));
+            if (channels.size() == before) break;
+            page++;
+        }
+        if (channels.size() != first.totalItems()) {
+            log(logger, "Bulk Stalker pagination did not produce a complete catalogue.");
+            return List.of();
+        }
+        return new ArrayList<>(channels.values());
+    }
+
+    private record FetchAttempt(Page page, boolean stop, boolean sessionRejected) {
+        FetchAttempt(Page page, boolean stop) {
+            this(page, stop, false);
+        }
+    }
 
     private FetchAttempt fetchStalkerAttempt(Account account, Map<String, String> params, LoggerCallback logger) {
-        FetchAPI.FetchResult result = FetchAPI.fetchWithDiagnostics(params, account, HttpUtil.RequestOptions.streamingCatalogue());
+        FetchAPI.FetchResult result = fetchCatalogue(params, account, HttpUtil.RequestOptions.streamingCatalogue());
         if (result.transportFailure()) {
             logTransportFailure("get_all_channels", result, logger);
             return new FetchAttempt(null, result.statusCode() < 0);
         }
-        if (result.catalogueStream() != null) {
-            return readCatalogueStream(result.catalogueStream(), logger);
-        }
-        return parseCatalogueJson(result.body());
+        if (result.catalogueStream() == null) return parseCatalogueJson(result.body());
+        FetchAttempt attempt = readCatalogueStream(result.catalogueStream(), logger);
+        if (attempt.sessionRejected() && recoverSession(account)) return fetchStalkerAttempt(account, params, logger);
+        return attempt;
     }
 
     private FetchAttempt readCatalogueStream(HttpUtil.StreamResult stream, LoggerCallback logger) {
         boolean complete = false;
         try (stream) {
-            List<Channel> channels = new com.uiptv.application.StalkerCatalogueReader().read(
-                    new java.io.InputStreamReader(stream.bodyStream(), java.nio.charset.StandardCharsets.UTF_8));
+            BufferedReader reader = new BufferedReader(new InputStreamReader(stream.bodyStream(), StandardCharsets.UTF_8));
+            if (isPlainTextAuthRefusal(reader)) return new FetchAttempt(null, false, true);
+            Page page = new StalkerCatalogueReader().readPage(reader);
             complete = true;
-            return new FetchAttempt(channels, false);
+            return new FetchAttempt(page, false);
         } catch (Exception failure) {
-            com.uiptv.util.ReloadRequestScope.checkCurrent();
+            ReloadRequestScope.checkCurrent();
             log(logger, "Unable to read bulk channel response: " + failure.getMessage());
             return new FetchAttempt(null, false);
         } finally {
             try { if (complete) stream.close(); else stream.abort(); }
-            catch (java.io.IOException _) { /* The original failure is the actionable result. */ }
+            catch (IOException _) { /* The original failure is the actionable result. */ }
         }
+    }
+
+    private boolean isPlainTextAuthRefusal(BufferedReader reader) throws IOException {
+        int limit = 64;
+        reader.mark(limit + 1);
+        StringBuilder text = new StringBuilder();
+        while (text.length() < limit) {
+            int next = reader.read();
+            if (next == -1) break;
+            if (text.isEmpty() && Character.isWhitespace(next)) {
+                text.append((char) next);
+                continue;
+            }
+            if (next == '{' || next == '<' || next == '[') break;
+            if (next == '\n' && !text.toString().isBlank()) break;
+            text.append((char) next);
+        }
+        reader.reset();
+        return HandshakeService.isPlainTextAuthRefusal(text.toString());
     }
 
     private FetchAttempt parseCatalogueJson(String json) {
         if (isBlank(json)) return new FetchAttempt(null, false);
         try {
-            return new FetchAttempt(ChannelService.getInstance().parseItvChannels(json, false), false);
+            return new FetchAttempt(new StalkerCatalogueReader().readPage(new StringReader(json)), false);
         } catch (Exception _) {
+            ReloadRequestScope.checkCurrent();
             return new FetchAttempt(null, false);
         }
     }
@@ -534,7 +632,7 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
     }
 
     private List<Category> loadOfficialLiveCategories(Account account, LoggerCallback logger) {
-        FetchAPI.FetchResult result = FetchAPI.fetchWithDiagnostics(getCategoryParams(account.getAction()), account,
+        FetchAPI.FetchResult result = fetchCatalogue(getCategoryParams(account.getAction()), account,
                 HttpUtil.RequestOptions.defaults());
         if (result.transportFailure()) {
             logTransportFailure("get_genres", result, logger);
@@ -548,7 +646,8 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
     private List<Channel> parseGlobalLiveChannels(Account account, LoggerCallback logger) {
         try {
             return fetchAllStalkerChannels(account, logger);
-        } catch (com.uiptv.util.ReloadRequestScope.LimitExceeded e) { throw e;
+        } catch (ReloadRequestScope.LimitExceeded | PortalEndpointChanged e) {
+            throw e;
         } catch (Exception _) {
             log(logger, "Bulk Stalker lookup unavailable. Trying category pages.");
             return Collections.emptyList();
@@ -582,13 +681,6 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
 
     private boolean isUncategorizedCategory(Category category) {
         return UNCATEGORIZED_ID.equals(category.getCategoryId()) || UNCATEGORIZED_NAME.equalsIgnoreCase(category.getTitle());
-    }
-
-    private Category findUncategorizedCategory(Map<String, Category> savedCategoryMap) {
-        return savedCategoryMap.values().stream()
-                .filter(this::isUncategorizedCategory)
-                .findFirst()
-                .orElse(null);
     }
 
     private record ChannelGrouping(Map<String, List<Channel>> matchedChannelsByCatId, List<Channel> orphanedChannels) {

@@ -23,6 +23,7 @@ public record AccountView(
         String m3u8Path,
         String dbId,
         String token,
+        boolean tokenlessStalkerSession,
         boolean pinToTop,
         boolean cacheEnabled,
         boolean resolveChainAndDeepRedirects,
@@ -53,6 +54,7 @@ public record AccountView(
                 account.getM3u8Path(),
                 account.getDbId(),
                 account.getToken(),
+                account.isTokenlessStalkerSession(),
                 account.isPinToTop(),
                 account.isCacheEnabled(),
                 account.isResolveChainAndDeepRedirects(),
@@ -89,6 +91,7 @@ public record AccountView(
         mutable.setXtremeCredentialsJson(xtremeCredentialsJson);
         mutable.setDbId(dbId);
         mutable.setToken(token);
+        mutable.setTokenlessStalkerSession(tokenlessStalkerSession);
         mutable.setCacheEnabled(cacheEnabled);
         mutable.setResolveChainAndDeepRedirects(resolveChainAndDeepRedirects);
         mutable.setWebPlaybackProxy(webPlaybackProxy);
@@ -117,6 +120,7 @@ public record AccountView(
                 m3u8Path,
                 dbId,
                 token,
+                tokenlessStalkerSession && java.util.Objects.equals(serverPortalUrl, value),
                 pinToTop,
                 cacheEnabled,
                 resolveChainAndDeepRedirects,

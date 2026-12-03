@@ -10,40 +10,74 @@ import java.util.*;
 /** Reads a bulk catalogue one channel at a time, without retaining the response JSON tree. */
 public final class StalkerCatalogueReader {
     public List<Channel> read(Reader source) {
-        JSONTokener input = new JSONTokener(source);
-        Map<String, Channel> channels = new LinkedHashMap<>();
-        object(input, channels);
-        return new ArrayList<>(channels.values());
+        return readPage(source).channels();
     }
 
-    private void object(JSONTokener input, Map<String, Channel> channels) {
+    public Page readPage(Reader source) {
+        JSONTokener input = new JSONTokener(source);
+        Catalogue catalogue = new Catalogue();
+        object(input, catalogue);
+        return new Page(new ArrayList<>(catalogue.channels.values()), catalogue.rowCount,
+                catalogue.totalItems, catalogue.pageSize, catalogue.pageNumber);
+    }
+
+    public record Page(List<Channel> channels, long rowCount, long totalItems, long pageSize, long pageNumber) {
+        public boolean explicitlyPaged() {
+            return rowCount > 0 && rowCount == pageSize && totalItems > rowCount;
+        }
+    }
+
+    private static final class Catalogue {
+        private final Map<String, Channel> channels = new LinkedHashMap<>();
+        private long rowCount;
+        private long totalItems = -1;
+        private long pageSize = -1;
+        private long pageNumber = -1;
+    }
+
+    private void object(JSONTokener input, Catalogue catalogue) {
         expect(input, '{');
         if (input.nextClean() == '}') return;
         input.back();
         do {
             ReloadRequestScope.checkCurrent();
-            readObjectEntry(input, channels);
+            readObjectEntry(input, catalogue);
             char next = input.nextClean();
             if (next == '}') return;
             if (next != ',') throw input.syntaxError("Expected catalogue object separator");
         } while (true);
     }
 
-    private void readObjectEntry(JSONTokener input, Map<String, Channel> channels) {
+    private void readObjectEntry(JSONTokener input, Catalogue catalogue) {
         String key = String.valueOf(input.nextValue());
         expect(input, ':');
         char next = input.nextClean();
         input.back();
         if ("js".equals(key) && next == '{') {
-            object(input, channels);
+            object(input, catalogue);
         } else if (("js".equals(key) || "data".equals(key)) && next == '[') {
-            array(input, channels);
+            array(input, catalogue);
+        } else if (next == '"' || next == '\'' || Character.isDigit(next) || next == '-') {
+            switch (key) {
+                case "total_items" -> catalogue.totalItems = number(input);
+                case "max_page_items", "per_page", "page_size" -> catalogue.pageSize = number(input);
+                case "cur_page", "current_page" -> catalogue.pageNumber = number(input);
+                default -> skip(input);
+            }
         } else {
             skip(input);
         }
     }
 
-    private void array(JSONTokener input, Map<String, Channel> channels) {
+    private long number(JSONTokener input) {
+        try {
+            return Long.parseLong(String.valueOf(input.nextValue()));
+        } catch (NumberFormatException _) {
+            return -1;
+        }
+    }
+
+    private void array(JSONTokener input, Catalogue catalogue) {
         expect(input, '[');
         if (input.nextClean() == ']') return;
         input.back();
@@ -51,9 +85,10 @@ public final class StalkerCatalogueReader {
             ReloadRequestScope.checkCurrent();
             JSONObject row = new JSONObject(input);
             Channel channel = ChannelService.getInstance().parseItvChannel(row);
+            catalogue.rowCount++;
             String key = String.join("|", value(channel.getChannelId()), value(channel.getCmd()),
-                    value(channel.getName()).toLowerCase());
-            channels.putIfAbsent(key, channel);
+                    value(channel.getName()).toLowerCase(Locale.ROOT));
+            catalogue.channels.putIfAbsent(key, channel);
             char next = input.nextClean();
             if (next == ']') return;
             if (next != ',') throw input.syntaxError("Expected channel separator");

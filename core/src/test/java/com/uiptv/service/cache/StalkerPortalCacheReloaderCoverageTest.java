@@ -65,11 +65,6 @@ class StalkerPortalCacheReloaderCoverageTest {
         assertTrue((Boolean) invoke("isUncategorizedCategory", new Class[]{Category.class}, uncategorized));
         assertFalse((Boolean) invoke("isUncategorizedCategory", new Class[]{Category.class}, news));
 
-        Map<String, Category> saved = new HashMap<>();
-        saved.put("1", news);
-        saved.put("uncategorized", uncategorized);
-        assertEquals(uncategorized, invoke("findUncategorizedCategory", new Class[]{Map.class}, saved));
-        assertNull(invoke("findUncategorizedCategory", new Class[]{Map.class}, Map.of("1", news)));
     }
 
     @Test
@@ -107,9 +102,9 @@ class StalkerPortalCacheReloaderCoverageTest {
     @Test
     void catalogueAndGenreParsingHandleEmptyMalformedAndValidInputs() throws Exception {
         Object empty = invoke("parseCatalogueJson", new Class[]{String.class}, " ");
-        assertNull(recordField(empty, "channels"));
+        assertNull(recordField(empty, "page"));
         Object malformed = invoke("parseCatalogueJson", new Class[]{String.class}, "not-json");
-        assertTrue(((List<?>) recordField(malformed, "channels")).isEmpty());
+        assertNull(recordField(malformed, "page"));
 
         assertEquals(0, ((Integer) invoke("countUnnamedGenreIds", new Class[]{List.class, List.class}, null, List.of())).intValue());
         assertEquals(0, ((Integer) invoke("countUnnamedGenreIds", new Class[]{List.class, List.class}, List.of(), List.of())).intValue());

@@ -20,6 +20,7 @@ import com.uiptv.util.ServerUtils;
 import com.uiptv.util.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -973,12 +974,31 @@ public class ChannelService {
 
     /** Maps one provider row; shared by buffered and streaming catalogue readers. */
     public Channel parseItvChannel(JSONObject jsonChannel) {
-        Channel channel = new Channel(String.valueOf(jsonChannel.get("id")), jsonChannel.getString("name"), jsonChannel.getString("number"), jsonChannel.getString("cmd"), jsonChannel.getString("cmd_1"), jsonChannel.getString("cmd_2"), jsonChannel.getString("cmd_3"), normalizeLogoUrl(null, jsonChannel.getString("logo")), nullSafeInteger(jsonChannel, FIELD_CENSORED), nullSafeInteger(jsonChannel, FIELD_STATUS), nullSafeInteger(jsonChannel, "hd"), null, null, null, null, null);
-        channel.setCategoryId(nullSafeString(jsonChannel, "tv_genre_id"));
+        String id = stalkerIdentifier(jsonChannel, "id");
+        if (isBlank(id)) {
+            throw new JSONException("Stalker channel is missing a provider id");
+        }
+        String name = stalkerText(jsonChannel, "name");
+        Channel channel = new Channel(id, isBlank(name) ? id : name, stalkerIdentifier(jsonChannel, "number"),
+                stalkerText(jsonChannel, "cmd"), stalkerText(jsonChannel, "cmd_1"),
+                stalkerText(jsonChannel, "cmd_2"), stalkerText(jsonChannel, "cmd_3"),
+                normalizeLogoUrl(null, stalkerText(jsonChannel, "logo")),
+                nullSafeInteger(jsonChannel, FIELD_CENSORED), nullSafeInteger(jsonChannel, FIELD_STATUS),
+                nullSafeInteger(jsonChannel, "hd"), null, null, null, null, null);
+        channel.setCategoryId(stalkerIdentifier(jsonChannel, "tv_genre_id"));
         channel.setRating(nullSafeString(jsonChannel, "rating"));
         channel.setExtraJson(com.uiptv.util.ChannelExtraJsonCompactor.compact(jsonChannel));
         resolveLogoIfNeeded(channel);
         return channel;
+    }
+
+    private static String stalkerText(JSONObject row, String key) {
+        return row.opt(key) instanceof String text ? text : "";
+    }
+
+    private static String stalkerIdentifier(JSONObject row, String key) {
+        Object value = row.opt(key);
+        return value instanceof String || value instanceof Number ? value.toString() : "";
     }
 
     public List<Channel> parseVodChannels(Account account, String json, boolean censor) {

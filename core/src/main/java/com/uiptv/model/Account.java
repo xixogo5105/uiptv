@@ -55,6 +55,10 @@ public class Account extends BaseJson {
     private String m3u8Path;
     private String dbId;
     private String token;
+    @EqualsAndHashCode.Exclude
+    private transient boolean tokenlessStalkerSession;
+    @EqualsAndHashCode.Exclude
+    private transient String stalkerConnectionFailure;
     private boolean pinToTop;
     private boolean cacheEnabled = true;
     private boolean resolveChainAndDeepRedirects;
@@ -90,9 +94,19 @@ public class Account extends BaseJson {
     }
 
     @JSONPropertyIgnore
+    public boolean isTokenlessStalkerSession() {
+        return tokenlessStalkerSession;
+    }
+
+    @JSONPropertyIgnore
+    public String getStalkerConnectionFailure() {
+        return stalkerConnectionFailure;
+    }
+
+    @JSONPropertyIgnore
     public boolean isConnected() {
         if (type != STALKER_PORTAL) return true;
-        return isNotBlank(token);
+        return isNotBlank(token) || tokenlessStalkerSession;
     }
 
     @JSONPropertyIgnore

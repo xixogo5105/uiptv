@@ -37,6 +37,7 @@ public final class AccountCopyUtil {
         copy.setM3u8Path(source.getM3u8Path());
         copy.setDbId(source.getDbId());
         copy.setToken(source.getToken());
+        copy.setTokenlessStalkerSession(source.isTokenlessStalkerSession());
         copy.setPinToTop(source.isPinToTop());
         copy.setCacheEnabled(source.isCacheEnabled());
         copy.setResolveChainAndDeepRedirects(source.isResolveChainAndDeepRedirects());

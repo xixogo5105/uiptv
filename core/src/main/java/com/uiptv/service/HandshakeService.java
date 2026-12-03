@@ -3,13 +3,18 @@ package com.uiptv.service;
 import com.uiptv.model.Account;
 import com.uiptv.model.AccountInfo;
 import com.uiptv.model.AccountStatus;
-import com.uiptv.service.AccountInfoService;
+import com.uiptv.util.AccountCopyUtil;
+import com.uiptv.util.AppLog;
+import com.uiptv.util.FetchAPI;
+import com.uiptv.util.HttpUtil;
+import com.uiptv.util.ReloadRequestScope;
 import com.uiptv.util.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import java.net.URI;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -18,15 +23,22 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import static com.uiptv.service.StalkerPortalCompatibility.Refusal;
 import static com.uiptv.util.FetchAPI.fetch;
 import static com.uiptv.util.FetchAPI.nullSafeString;
 import static com.uiptv.util.StringUtils.isBlank;
@@ -44,8 +56,6 @@ public class HandshakeService {
     private static final SecureRandom PASS_RANDOM = new SecureRandom();
     private static final String DEFAULT_STB_TYPE = "MAG250";
     private static final String DATE_ZERO = "0000-00-00 00:00:00";
-    private static final String MSG_UNABLE_RESOLVE_URL = "Unable to resolve server portal URL for account: ";
-    private static final String MSG_UNABLE_TOKEN = "Unable to retrieve a token:\n\n";
     private static final String KEY_ACCOUNT_INFO = "account_info";
     private static final String KEY_TARIFF_NAME = "tariff_name";
     private static final String KEY_TARIFF_PLAN = "tariff_plan";
@@ -79,6 +89,8 @@ public class HandshakeService {
             DateTimeFormatter.ofPattern(DATE_US_FORMAT),
             DateTimeFormatter.ofPattern(DATE_EU_FORMAT)
     );
+
+    private final Map<List<String>, CompletableFuture<ConnectionState>> activeConnections = new ConcurrentHashMap<>();
 
     private HandshakeService() {
     }
@@ -146,91 +158,265 @@ public class HandshakeService {
     }
 
     public void connect(Account account) {
-        account.setToken(null);
-        AccountService.getInstance().syncSessionToken(account);
-        if (isBlank(AccountService.getInstance().ensureServerPortalUrl(account))) {
-            com.uiptv.util.AppLog.addWarningLog(HandshakeService.class, MSG_UNABLE_RESOLVE_URL + account.getAccountName());
-            return;
-        }
-        String json = fetch(getHandshakeParams(), account);
-        account.setToken(parseJasonToken(json));
-        AccountService.getInstance().syncSessionToken(account);
-        if (account.isNotConnected()) {
-            String finalJson = json;
-            com.uiptv.util.AppLog.addWarningLog(HandshakeService.class, MSG_UNABLE_TOKEN + finalJson);
-            return;
-        }
-        json = fetch(getProfileParams(account), account);
-        AccountInfo info = resolveAccountInfo(account);
-        boolean updated = applyProfileDetails(info, json);
-        if (isNotBlank(json)) {
-            String accountInfoJson = fetch(getAccountParams(), account);
-            updated = applyAccountInfoDetails(info, accountInfoJson) || updated;
-        }
-        if (updated) {
-            persistAccountInfo(info);
+        if (account != null && !account.isTokenlessStalkerSession()) {
+            connectAndShare(account, false);
         }
     }
 
     public AccountInfo fetchAccountInfo(Account account) {
-        if (account == null) {
-            return null;
-        }
-        account.setToken(null);
-        if (isBlank(AccountService.getInstance().ensureServerPortalUrl(account))) {
-            com.uiptv.util.AppLog.addWarningLog(HandshakeService.class, MSG_UNABLE_RESOLVE_URL + account.getAccountName());
-            return null;
-        }
-        String json = fetch(getHandshakeParams(), account);
-        account.setToken(parseJasonToken(json));
-        if (account.isNotConnected()) {
-            String finalJson = json;
-            com.uiptv.util.AppLog.addWarningLog(HandshakeService.class, MSG_UNABLE_TOKEN + finalJson);
-            return null;
-        }
-        json = fetch(getProfileParams(account), account);
-        AccountInfo info = createTransientAccountInfo(account);
-        boolean updated = applyProfileDetails(info, json);
-        if (isNotBlank(json)) {
-            String accountInfoJson = fetch(getAccountParams(), account);
-            updated = applyAccountInfoDetails(info, accountInfoJson) || updated;
-        }
-        return updated ? info : null;
+        return connect(account, false, false);
     }
 
     public void hardTokenRefresh(Account account) {
-        account.setToken(null);
-        AccountService.getInstance().syncSessionToken(account);
-        if (isBlank(AccountService.getInstance().ensureServerPortalUrl(account))) {
-            com.uiptv.util.AppLog.addWarningLog(HandshakeService.class, MSG_UNABLE_RESOLVE_URL + account.getAccountName());
+        connectAndShare(account, false);
+    }
+
+    public void reconnectAfterCatalogueRejection(Account account) {
+        connectAndShare(account, true);
+    }
+
+    private void connectAndShare(Account account, boolean revalidateCatalogue) {
+        if (account == null) return;
+        String accountKey = isNotBlank(account.getDbId()) ? account.getDbId() : account.getAccountName();
+        List<String> identity = Arrays.asList(accountKey, account.getUrl(), account.getServerPortalUrl(),
+                account.getMacAddress(), account.getUsername(), account.getPassword(), account.getSerialNumber(),
+                account.getDeviceId1(), account.getDeviceId2(), account.getSignature(), account.getHttpMethod(),
+                account.getTimezone());
+        CompletableFuture<ConnectionState> pending = new CompletableFuture<>();
+        CompletableFuture<ConnectionState> existing = activeConnections.putIfAbsent(identity, pending);
+        if (existing != null) {
+            awaitConnection(existing).apply(account);
             return;
         }
-        String json = fetch(getHandshakeParams(), account);
-        account.setToken(parseJasonToken(json));
-        AccountService.getInstance().syncSessionToken(account);
-        if (account.isNotConnected()) {
-            String finalJson = json;
-            com.uiptv.util.AppLog.addWarningLog(HandshakeService.class, MSG_UNABLE_TOKEN + finalJson);
+        try {
+            connect(account, true, revalidateCatalogue);
+            pending.complete(new ConnectionState(account.getServerPortalUrl(), account.getToken(),
+                    account.isTokenlessStalkerSession(), account.getStalkerConnectionFailure()));
+        } catch (RuntimeException | Error failure) {
+            pending.completeExceptionally(failure);
+            throw failure;
+        } finally {
+            activeConnections.remove(identity, pending);
         }
-        json = fetch(getProfileParams(account), account);
-        AccountInfo info = resolveAccountInfo(account);
-        boolean updated = applyProfileDetails(info, json);
-        if (isNotBlank(json)) {
-            String accountInfoJson = fetch(getAccountParams(), account);
-            updated = applyAccountInfoDetails(info, accountInfoJson) || updated;
+    }
+
+    private ConnectionState awaitConnection(CompletableFuture<ConnectionState> existing) {
+        while (true) {
+            ReloadRequestScope.checkCurrent();
+            try {
+                return existing.get(100, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException _) {
+                // A waiting refresh must still observe its own cancellation and deadline.
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                ReloadRequestScope.checkCurrent();
+                throw new IllegalStateException("Stalker connection interrupted", e);
+            } catch (ExecutionException e) {
+                if (e.getCause() instanceof RuntimeException failure) throw failure;
+                if (e.getCause() instanceof Error failure) throw failure;
+                throw new IllegalStateException("Stalker connection failed", e.getCause());
+            }
         }
-        if (updated) {
-            persistAccountInfo(info);
+    }
+
+    private record ConnectionState(String endpoint, String token, boolean tokenless, String failure) {
+        void apply(Account account) {
+            account.setServerPortalUrl(endpoint);
+            account.setToken(token);
+            account.setTokenlessStalkerSession(tokenless);
+            account.setStalkerConnectionFailure(failure);
+        }
+    }
+
+    public static boolean isCatalogueSessionRejected(FetchAPI.FetchResult response, boolean forbiddenMeansRejected) {
+        return response.statusCode() == 401 || (forbiddenMeansRejected && response.statusCode() == 403)
+                || isPlainTextAuthRefusal(response.body());
+    }
+
+    public static boolean isPlainTextAuthRefusal(String body) {
+        return body != null && "Authorization failed.".equalsIgnoreCase(body.trim());
+    }
+
+    private AccountInfo connect(Account account, boolean persist, boolean revalidateCatalogue) {
+        if (account == null) return null;
+        Account attempt = AccountCopyUtil.detachedCopy(account);
+        attempt.setToken(null);
+        attempt.setTokenlessStalkerSession(false);
+        account.setStalkerConnectionFailure(null);
+        String savedEndpoint = account.getServerPortalUrl();
+        attempt.setServerPortalUrl(AccountService.getInstance().resolveServerPortalUrl(account));
+        PortalSession legacy = tryLegacySession(attempt, isNotBlank(savedEndpoint) && !revalidateCatalogue);
+        PortalSession chosen = legacy;
+        if (!legacy.verified() && legacy.refusal() == Refusal.NONE) {
+            PortalSession recovered = findCompatibleSession(account, attempt.getServerPortalUrl());
+            if (recovered.verified() || recovered.refusal() != Refusal.NONE) chosen = recovered;
+        }
+        if (revalidateCatalogue && !chosen.verified() && chosen.refusal() == Refusal.NONE) {
+            chosen = PortalSession.unavailable();
+        }
+        return publishConnection(account, chosen, persist);
+    }
+
+    private PortalSession tryLegacySession(Account attempt, boolean savedEndpoint) {
+        if (isBlank(attempt.getServerPortalUrl())) return PortalSession.unavailable();
+        FetchAPI.FetchResult handshake = FetchAPI.fetchAuthentication(getHandshakeParams(), attempt);
+        Refusal refusal = StalkerPortalCompatibility.refusal(handshake.body());
+        if (refusal != Refusal.NONE) return PortalSession.rejected(refusal);
+        if (handshake.transportFailure()) return PortalSession.unavailable();
+        attempt.setToken(parseJasonToken(handshake.body()));
+        if (attempt.isNotConnected()) return PortalSession.unavailable();
+
+        FetchAPI.FetchResult profileResponse = FetchAPI.fetchAuthentication(getProfileParams(attempt), attempt);
+        String profile = profileResponse.body();
+        refusal = StalkerPortalCompatibility.refusal(profile);
+        if (refusal == Refusal.LOGIN_REQUIRED) {
+            return verifyProfile(attempt, login(attempt, profile));
+        }
+        if (refusal != Refusal.NONE) return new PortalSession(null, profile, false, refusal);
+        JSONObject profileData = parsePortalResponse(profile);
+        boolean hasProfile = !profileResponse.transportFailure() && profileData != null && profileData.isNull("error")
+                && (!profileData.has("js") || profileData.opt("js") instanceof JSONObject);
+        if (savedEndpoint && hasProfile) return PortalSession.verified(attempt, profile);
+        if (isCatalogueSessionRejected(profileResponse, true)) return PortalSession.unavailable();
+        if (StalkerPortalCompatibility.hasCatalogue(requestGenres(attempt))) {
+            return PortalSession.verified(attempt, profile);
+        }
+        // Legacy variants may implement get_all_channels without a usable profile or genre list.
+        // Allow catalogue calls using the token without persisting this candidate.
+        return new PortalSession(attempt, hasProfile ? profile : "", false, Refusal.NONE);
+    }
+
+    private PortalSession findCompatibleSession(Account source, String failedEndpoint) {
+        for (URI endpoint : StalkerPortalCompatibility.candidates(source.getUrl(), failedEndpoint)) {
+            ReloadRequestScope.checkCurrent();
+            Account attempt = AccountCopyUtil.detachedCopy(source);
+            attempt.setServerPortalUrl(endpoint.toString());
+            attempt.setToken(null);
+            attempt.setTokenlessStalkerSession(false);
+            PortalSession result = tryCompatibleSession(attempt);
+            if (result.verified() || result.refusal() != Refusal.NONE) return result;
+        }
+        return PortalSession.unavailable();
+    }
+
+    private PortalSession tryCompatibleSession(Account attempt) {
+        HttpUtil.HttpResult genres = requestGenres(attempt);
+        if (StalkerPortalCompatibility.hasCatalogue(genres)) {
+            attempt.setTokenlessStalkerSession(true);
+            return PortalSession.verified(attempt, "");
+        }
+        Refusal refusal = StalkerPortalCompatibility.refusal(genres.body());
+        if (refusal != Refusal.NONE && refusal != Refusal.LOGIN_REQUIRED) return PortalSession.rejected(refusal);
+
+        HttpUtil.HttpResult handshake = StalkerPortalCompatibility.request(attempt, getHandshakeParams());
+        Refusal handshakeRefusal = StalkerPortalCompatibility.refusal(handshake.body());
+        if (handshakeRefusal != Refusal.NONE) return PortalSession.rejected(handshakeRefusal);
+        if (handshake.statusCode() != HttpUtil.STATUS_OK) return PortalSession.unavailable();
+        attempt.setToken(parseJasonToken(handshake.body()));
+        if (attempt.isNotConnected()) return PortalSession.unavailable();
+
+        HttpUtil.HttpResult profileResponse = StalkerPortalCompatibility.request(attempt, getProfileParams(attempt));
+        String profile = profileResponse.body();
+        Refusal profileRefusal = StalkerPortalCompatibility.refusal(profile);
+        if (profileRefusal == Refusal.LOGIN_REQUIRED) return verifyProfile(attempt, login(attempt, profile));
+        if (profileRefusal != Refusal.NONE) return new PortalSession(null, profile, false, profileRefusal);
+        return profileResponse.statusCode() == HttpUtil.STATUS_OK
+                ? verifyProfile(attempt, new ProfileAttempt(profile, Refusal.NONE)) : PortalSession.unavailable();
+    }
+
+    private HttpUtil.HttpResult requestGenres(Account account) {
+        return StalkerPortalCompatibility.request(account, Map.of(
+                "type", "itv", PARAM_ACTION, "get_genres",
+                PARAM_JS_HTTP_REQUEST, System.currentTimeMillis() + "-xml"));
+    }
+
+    private PortalSession verifyProfile(Account attempt, ProfileAttempt response) {
+        if (response.refusal() != Refusal.NONE) {
+            return new PortalSession(null, response.body(), false, response.refusal());
+        }
+        JSONObject profile = StalkerPortalCompatibility.profile(response.body());
+        return profile != null && profile.isNull("error") && StalkerPortalCompatibility.hasCatalogue(requestGenres(attempt))
+                ? PortalSession.verified(attempt, response.body()) : PortalSession.unavailable();
+    }
+
+    private ProfileAttempt login(Account attempt, String profile) {
+        if (isBlank(attempt.getUsername()) || isBlank(attempt.getPassword())) {
+            return new ProfileAttempt(profile, Refusal.LOGIN_REQUIRED);
+        }
+        Map<String, String> params = new HashMap<>(Map.of(
+                "type", "stb", PARAM_ACTION, "do_auth", "login", attempt.getUsername().trim(),
+                "password", attempt.getPassword(), PARAM_JS_HTTP_REQUEST, System.currentTimeMillis() + "-xml"));
+        if (isNotBlank(attempt.getDeviceId1())) params.put("device_id", attempt.getDeviceId1());
+        if (isNotBlank(attempt.getDeviceId2())) params.put("device_id2", attempt.getDeviceId2());
+
+        HttpUtil.HttpResult result = StalkerPortalCompatibility.request(attempt, params);
+        Refusal refusal = StalkerPortalCompatibility.refusal(result.body());
+        if (refusal != Refusal.NONE && refusal != Refusal.LOGIN_REQUIRED) return new ProfileAttempt(profile, refusal);
+        JSONObject response = StalkerPortalCompatibility.object(result.body());
+        if (result.statusCode() != HttpUtil.STATUS_OK || response == null || !Boolean.TRUE.equals(response.opt("js"))) {
+            return new ProfileAttempt(profile, Refusal.LOGIN_REJECTED);
+        }
+
+        HttpUtil.HttpResult refreshed = StalkerPortalCompatibility.request(attempt, getProfileParams(attempt));
+        refusal = StalkerPortalCompatibility.refusal(refreshed.body());
+        if (refusal == Refusal.LOGIN_REQUIRED || (refusal == Refusal.NONE && refreshed.statusCode() != HttpUtil.STATUS_OK)) {
+            refusal = Refusal.LOGIN_REJECTED;
+        }
+        return new ProfileAttempt(refreshed.body(), refusal);
+    }
+
+    private AccountInfo publishConnection(Account account, PortalSession session, boolean persist) {
+        ReloadRequestScope.checkCurrent();
+        Account connected = session.account();
+        String previousEndpoint = account.getServerPortalUrl();
+        if (connected != null) {
+            account.setServerPortalUrl(connected.getServerPortalUrl());
+            if (persist && session.verified() && !account.getServerPortalUrl().equals(previousEndpoint)) {
+                com.uiptv.db.AccountDb.get().saveServerPortalUrl(account);
+            }
+        }
+        account.setToken(connected == null ? null : connected.getToken());
+        account.setTokenlessStalkerSession(connected != null && connected.isTokenlessStalkerSession());
+        if (persist) AccountService.getInstance().syncSessionToken(account);
+
+        if (session.refusal() != Refusal.NONE) {
+            account.setStalkerConnectionFailure(session.refusal().message());
+            AppLog.addWarningLog(HandshakeService.class, session.refusal().message());
+        } else if (connected == null) {
+            AppLog.addWarningLog(HandshakeService.class, "Unable to establish a Stalker session");
+        }
+
+        if (isBlank(session.profile())) return null;
+        AccountInfo info = persist ? resolveAccountInfo(account) : createTransientAccountInfo(account);
+        boolean updated = applyProfileDetails(info, session.profile());
+        if (connected != null) {
+            updated = applyAccountInfoDetails(info, fetch(getAccountParams(), account)) || updated;
+        }
+        if (updated && persist) persistAccountInfo(info);
+        return updated ? info : null;
+    }
+
+    private record ProfileAttempt(String body, Refusal refusal) { }
+
+    private record PortalSession(Account account, String profile, boolean verified, Refusal refusal) {
+        static PortalSession verified(Account account, String profile) {
+            return new PortalSession(account, profile, true, Refusal.NONE);
+        }
+
+        static PortalSession unavailable() {
+            return rejected(Refusal.NONE);
+        }
+
+        static PortalSession rejected(Refusal refusal) {
+            return new PortalSession(null, "", false, refusal);
         }
     }
 
     public String parseJasonToken(String json) {
-        if (isBlank(json) || new JSONObject(json).getJSONObject("js") == null
-                || isBlank(new JSONObject(json).getJSONObject("js").getString(PARAM_TOKEN))) {
-            com.uiptv.util.AppLog.addErrorLog(HandshakeService.class, "Error while establishing connection to server");
-            return StringUtils.EMPTY;
-        }
-        return new JSONObject(json).getJSONObject("js").getString(PARAM_TOKEN);
+        JSONObject root = StalkerPortalCompatibility.object(json);
+        if (root == null) return StringUtils.EMPTY;
+        JSONObject js = root.optJSONObject("js");
+        return (js == null ? root : js).optString(PARAM_TOKEN, "");
     }
 
     private boolean applyProfileDetails(AccountInfo info, String json) {

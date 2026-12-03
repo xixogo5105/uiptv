@@ -27,7 +27,7 @@ import static com.uiptv.util.StringUtils.isNotBlank;
 public class AccountService {
     private final AtomicLong changeRevision = new AtomicLong(1);
     private final Set<AccountChangeListener> changeListeners = new CopyOnWriteArraySet<>();
-    private final Map<String, String> sessionTokenByAccountKey = new ConcurrentHashMap<>();
+    private final Map<String, CachedStalkerSession> sessionsByAccountKey = new ConcurrentHashMap<>();
 
     private AccountService() {
     }
@@ -46,7 +46,7 @@ public class AccountService {
         Account previous = findSavedAccount(account);
         preserveResolvedServerPortalUrl(account, previous);
         if (sessionConfigurationChanged(previous, account)) {
-            sessionTokenByAccountKey.remove(getSessionAccountKey(account));
+            sessionsByAccountKey.remove(getSessionAccountKey(account));
         }
         AccountDb.get().save(account);
         Account persisted = AccountDb.get().getAccountByName(account.getAccountName());
@@ -130,13 +130,13 @@ public class AccountService {
     }
 
     public void deleteAll() {
-        sessionTokenByAccountKey.clear();
+        sessionsByAccountKey.clear();
         AccountDb.get().getAccounts().forEach(account -> deleteAccountData(account.getDbId(), account));
         touchChange();
     }
 
     public void refreshFromDatabase() {
-        sessionTokenByAccountKey.clear();
+        sessionsByAccountKey.clear();
         touchChange();
     }
 
@@ -203,23 +203,10 @@ public class AccountService {
         return ServerUtils.objectToJson(new AccountResolver().resolveAccounts());
     }
 
-    /**
-     * Resolve and persist serverPortalUrl once, so subsequent calls can reuse it.
-     * Returns the current/resolved endpoint (possibly blank if resolution failed).
-     */
-    public String ensureServerPortalUrl(Account account) {
-        if (account == null) {
-            return "";
-        }
-        if (isNotBlank(account.getServerPortalUrl())) {
-            return account.getServerPortalUrl();
-        }
-        String resolved = PingStalkerPortal.ping(account);
-        if (isNotBlank(resolved)) {
-            account.setServerPortalUrl(resolved);
-            AccountDb.get().saveServerPortalUrl(account);
-        }
-        return account.getServerPortalUrl();
+    String resolveServerPortalUrl(Account account) {
+        if (account == null) return "";
+        if (isNotBlank(account.getServerPortalUrl())) return account.getServerPortalUrl();
+        return isBlank(account.getUrl()) ? "" : PingStalkerPortal.ping(account);
     }
 
     public void syncSessionToken(Account account) {
@@ -230,10 +217,12 @@ public class AccountService {
         if (isBlank(key)) {
             return;
         }
-        if (isNotBlank(account.getToken())) {
-            sessionTokenByAccountKey.put(key, account.getToken());
+        if (account.isTokenlessStalkerSession()) {
+            sessionsByAccountKey.put(key, new CachedStalkerSession(null, account.getServerPortalUrl()));
+        } else if (isNotBlank(account.getToken())) {
+            sessionsByAccountKey.put(key, new CachedStalkerSession(account.getToken(), null));
         } else {
-            sessionTokenByAccountKey.remove(key);
+            sessionsByAccountKey.remove(key);
         }
     }
 
@@ -245,11 +234,17 @@ public class AccountService {
         if (isBlank(key)) {
             return;
         }
-        String cachedToken = sessionTokenByAccountKey.get(key);
-        if (isNotBlank(cachedToken)) {
-            account.setToken(cachedToken);
+        CachedStalkerSession session = sessionsByAccountKey.get(key);
+        if (session == null) return;
+        if (isNotBlank(session.token())) {
+            account.setToken(session.token());
+        } else if (isNotBlank(session.tokenlessEndpoint())
+                && session.tokenlessEndpoint().equals(account.getServerPortalUrl())) {
+            account.setTokenlessStalkerSession(true);
         }
     }
+
+    private record CachedStalkerSession(String token, String tokenlessEndpoint) { }
 
     private String getSessionAccountKey(Account account) {
         if (account == null) {
@@ -267,7 +262,7 @@ public class AccountService {
     private void deleteAccountData(String accountId, Account account) {
         if (account != null) {
             BookmarkService.getInstance().removeByAccountName(account.getAccountName());
-            sessionTokenByAccountKey.remove(getSessionAccountKey(account));
+            sessionsByAccountKey.remove(getSessionAccountKey(account));
             AccountInfoService.getInstance().deleteByAccountId(account.getDbId());
             PublishedM3uSelectionDb.get().deleteByAccountId(account.getDbId());
             PublishedM3uCategorySelectionDb.get().deleteByAccountId(account.getDbId());

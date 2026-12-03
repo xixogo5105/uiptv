@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static com.uiptv.model.Account.AccountAction.itv;
+import static com.uiptv.util.StringUtils.isBlank;
 import static com.uiptv.util.StringUtils.isNotBlank;
 
 public class CacheServiceImpl implements CacheService {
@@ -60,7 +61,7 @@ public class CacheServiceImpl implements CacheService {
             publishReloadOutcome(account, reloadAccount);
         }
         // User-triggered catalogue replacement has committed and released its connections.
-        com.uiptv.db.SQLConnection.vacuum();
+        if (reloadAccount.getType() != AccountType.STALKER_PORTAL) com.uiptv.db.SQLConnection.vacuum();
     }
 
     /**
@@ -76,8 +77,12 @@ public class CacheServiceImpl implements CacheService {
             target.setServerPortalUrl(resolvedPortalUrl);
         }
         String resolvedToken = reloadAccount.getToken();
-        if (isNotBlank(resolvedToken) && !resolvedToken.equals(target.getToken())) {
+        if (reloadAccount.isTokenlessStalkerSession()) {
+            target.setToken(null);
+            target.setTokenlessStalkerSession(true);
+        } else if (isNotBlank(resolvedToken)) {
             target.setToken(resolvedToken);
+            target.setTokenlessStalkerSession(false);
         }
         String resolvedMac = reloadAccount.getMacAddress();
         if (isNotBlank(resolvedMac) && !resolvedMac.equals(target.getMacAddress())) {
@@ -91,29 +96,19 @@ public class CacheServiceImpl implements CacheService {
             return false;
         }
 
-        String originalMac = account.getMacAddress();
         Account verificationAccount = AccountCopyUtil.copyForMac(account, macAddress);
-        if (verificationAccount == null) {
-            return false;
-        }
         try {
             HandshakeService.getInstance().connect(verificationAccount);
+            if (verificationAccount.isNotConnected()) return false;
 
-            if (verificationAccount.isNotConnected()) {
-                return false;
-            }
-
-            account.setMacAddress(macAddress);
-            account.setToken(verificationAccount.getToken());
-            if (account.getServerPortalUrl() == null || account.getServerPortalUrl().isBlank()) {
+            String jsonCategories = FetchAPI.fetch(getCategoryParams(account.getAction()), verificationAccount);
+            boolean verified = !CategoryService.getInstance().parseCategories(jsonCategories, false).isEmpty();
+            if (verified && isBlank(account.getServerPortalUrl())) {
                 account.setServerPortalUrl(verificationAccount.getServerPortalUrl());
             }
-            String jsonCategories = FetchAPI.fetch(getCategoryParams(account.getAction()), account);
-            return !CategoryService.getInstance().parseCategories(jsonCategories, false).isEmpty();
+            return verified;
         } catch (Exception _) {
             return false;
-        } finally {
-            account.setMacAddress(originalMac);
         }
     }
 

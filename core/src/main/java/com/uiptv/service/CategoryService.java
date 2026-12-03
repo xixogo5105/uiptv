@@ -288,17 +288,32 @@ public class CategoryService {
     }
 
     public List<Category> parseCategories(String json, boolean censor) {
+        return parseCategories(json, censor, false);
+    }
+
+    public List<Category> parseCompleteStalkerCategories(String json) {
+        return parseCategories(json, false, true);
+    }
+
+    private List<Category> parseCategories(String json, boolean censor, boolean requireComplete) {
         List<Category> categoryList = new ArrayList<>();
         try {
-            JSONArray list = new JSONObject(json).getJSONArray("js");
+            JSONObject root = new JSONObject(json);
+            JSONObject envelope = root.optJSONObject("js");
+            if (requireComplete && (!root.isNull("error") || (envelope != null && !envelope.isNull("error")))) {
+                return List.of();
+            }
+            JSONArray list = envelope == null ? root.getJSONArray("js") : envelope.getJSONArray("data");
             for (int i = 0; i < list.length(); i++) {
                 JSONObject jsonCategory = list.getJSONObject(i);
-                Category category = new Category(jsonCategory.getString("id"), jsonCategory.getString("title"), jsonCategory.getString("alias"), nullSafeBoolean(jsonCategory, "active_sub"), nullSafeInteger(jsonCategory, "censored"));
+                if (jsonCategory.isNull("id")) throw new org.json.JSONException("Missing Stalker category id");
+                Category category = new Category(String.valueOf(jsonCategory.get("id")), jsonCategory.getString("title"), jsonCategory.optString("alias"), nullSafeBoolean(jsonCategory, "active_sub"), nullSafeInteger(jsonCategory, "censored"));
                 category.setExtraJson(jsonCategory.toString());
                 categoryList.add(category);
             }
         } catch (Exception e) {
             AppLog.addErrorLog(CategoryService.class, "Error while processing response data" + e.getMessage());
+            if (requireComplete) return List.of();
         }
         return maybeFilterCategories(categoryList, censor);
     }

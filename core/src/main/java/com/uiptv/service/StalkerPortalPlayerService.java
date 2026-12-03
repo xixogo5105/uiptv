@@ -80,10 +80,7 @@ public class StalkerPortalPlayerService implements AccountPlayerService {
         if (account == null || account.getType() != STALKER_PORTAL) {
             return;
         }
-        if (isBlank(account.getServerPortalUrl())) {
-            AccountService.getInstance().ensureServerPortalUrl(account);
-        }
-        if (account.isNotConnected()) {
+        if (isBlank(account.getServerPortalUrl()) || account.isNotConnected()) {
             HandshakeService.getInstance().connect(account);
         }
     }

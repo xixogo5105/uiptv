@@ -588,6 +588,199 @@ class AndroidUiptvDatabaseCompatibilityTest {
     }
 
     @Test
+    fun stalkerReloaderDiscoversSiblingPortalWithoutHandshakeToken() = runBlocking {
+        TestHttpServer(emptyMap()) { request ->
+            if (!request.startsWith("GET /tenant/portal.php?")) "<html>Not a portal</html>"
+            else when {
+                "action=get_genres" in request -> """{"js":{"data":[{"id":"1","title":"News"}]}}"""
+                "action=get_all_channels" in request -> stalkerPage("fresh")
+                "action=get_categories" in request -> """{"js":[]}"""
+                else -> "<html>Not a portal</html>"
+            }
+        }.use { server ->
+            val repository = AndroidSQLiteAccountRepository(helper)
+            val account = repository.saveAccount(portalAccount(server, "/tenant/c/"))
+            val accountId = requireNotNull(account.id)
+
+            val result = AndroidStalkerCacheReloader(helper).refreshAccount(accountId)
+
+            assertEquals(CacheRefreshJobStatus.SUCCEEDED, result.status)
+            assertEquals("http://127.0.0.1:${server.port}/tenant/portal.php",
+                repository.listAccounts().first { it.id == accountId }.serverPortalUrl)
+            assertEquals(2, helper.writableDatabase.countRows(
+                "Channel", "channelId = 'fresh' AND logo = '' AND cmd_1 = '' AND cmd_2 = ''"
+            ))
+            assertFalse(server.requests.any { it.startsWith("GET /tenant/portal.php?") && "action=handshake" in it })
+        }
+    }
+
+    @Test
+    fun stalkerReloaderCompletesExplicitPagesAndUsesOneHandshake() = runBlocking {
+        TestHttpServer(stalkerFixture()) { request ->
+            if ("action=get_all_channels" !in request) null
+            else {
+                val page = Regex("[?&]p=(\\d+)").find(request)?.groupValues?.get(1)?.toInt() ?: 1
+                stalkerPage("channel-$page", page)
+            }
+        }.use { server ->
+            val account = AndroidSQLiteAccountRepository(helper).saveAccount(portalAccount(server))
+
+            val result = AndroidStalkerCacheReloader(helper).refreshAccount(requireNotNull(account.id))
+
+            assertEquals(CacheRefreshJobStatus.SUCCEEDED, result.status)
+            assertEquals(6, helper.writableDatabase.countRows("Channel", "channelId LIKE 'channel-%'"))
+            assertEquals(1, server.requests.count { "action=handshake" in it })
+            assertEquals(3, server.requests.count { "action=get_all_channels" in it })
+        }
+    }
+
+    @Test
+    fun stalkerReloaderKeepsCachedChannelsAfterIncompletePagesOrSqliteFailure() = runBlocking {
+        val phase = java.util.concurrent.atomic.AtomicInteger()
+        TestHttpServer(stalkerFixture()) { request ->
+            if ("action=get_all_channels" !in request) null
+            else when (phase.get()) {
+                1 -> {
+                    val page = Regex("[?&]p=(\\d+)").find(request)?.groupValues?.get(1)?.toInt() ?: 1
+                    stalkerPage("partial", page)
+                }
+                2 -> stalkerPage("rejected")
+                else -> stalkerPage("old")
+            }
+        }.use { server ->
+            val account = AndroidSQLiteAccountRepository(helper).saveAccount(portalAccount(server))
+            val id = requireNotNull(account.id)
+            val reloader = AndroidStalkerCacheReloader(helper)
+            assertEquals(CacheRefreshJobStatus.SUCCEEDED, reloader.refreshAccount(id).status)
+            val db = helper.writableDatabase
+
+            phase.set(1)
+            assertEquals(CacheRefreshJobStatus.FAILED, reloader.refreshAccount(id).status)
+            assertEquals(2, db.countRows("Channel", "channelId = 'old'"))
+            assertEquals(0, db.countRows("Channel", "channelId = 'partial'"))
+
+            db.execSQL("""
+                CREATE TRIGGER reject_stalker_test_insert BEFORE INSERT ON Channel
+                WHEN NEW.channelId = 'rejected'
+                BEGIN SELECT RAISE(ABORT, 'fixture failure'); END
+            """.trimIndent())
+            phase.set(2)
+            assertEquals(CacheRefreshJobStatus.FAILED, reloader.refreshAccount(id).status)
+            assertEquals(2, db.countRows("Channel", "channelId = 'old'"))
+            assertEquals(0, db.countRows("Channel", "channelId = 'rejected'"))
+            assertEquals(1, db.countRows("VodCategory", "accountId = '$id'"))
+            assertEquals(1, db.countRows("SeriesCategory", "accountId = '$id'"))
+        }
+    }
+
+    @Test
+    fun stalkerReloaderAuthenticatesOnlyOnExplicitLoginRequest() = runBlocking {
+        val authenticated = java.util.concurrent.atomic.AtomicBoolean()
+        TestHttpServer(stalkerFixture()) { request ->
+            when {
+                "action=get_profile" in request && !authenticated.get() -> """{"js":{"status":2}}"""
+                "action=do_auth" in request -> {
+                    authenticated.set("login=fixture-user" in request && "password=fixture-pass" in request)
+                    """{"js":${authenticated.get()}}"""
+                }
+                "action=get_all_channels" in request -> stalkerPage("fresh")
+                else -> null
+            }
+        }.use { server ->
+            val account = AndroidSQLiteAccountRepository(helper).saveAccount(
+                portalAccount(server).copy(username = "fixture-user", password = "fixture-pass")
+            )
+
+            val result = AndroidStalkerCacheReloader(helper).refreshAccount(requireNotNull(account.id))
+
+            assertEquals(CacheRefreshJobStatus.SUCCEEDED, result.status)
+            assertTrue(authenticated.get())
+            assertEquals(1, server.requests.count { "action=handshake" in it })
+            assertEquals(1, server.requests.count { "action=do_auth" in it })
+        }
+    }
+
+    @Test
+    fun stalkerReloaderKeepsExistingSeriesWhenOnlyVodRefreshSucceeds() = runBlocking {
+        val secondRefresh = java.util.concurrent.atomic.AtomicBoolean()
+        TestHttpServer(stalkerFixture()) { request ->
+            when {
+                "action=get_all_channels" in request -> stalkerPage(if (secondRefresh.get()) "new-live" else "old-live")
+                secondRefresh.get() && "type=series" in request -> """{"js":{"error":"Unavailable"}}"""
+                secondRefresh.get() && "type=vod" in request -> """{"js":[{"id":"20","title":"New VOD"}]}"""
+                else -> null
+            }
+        }.use { server ->
+            val account = AndroidSQLiteAccountRepository(helper).saveAccount(portalAccount(server))
+            val id = requireNotNull(account.id)
+            val reloader = AndroidStalkerCacheReloader(helper)
+            assertEquals(CacheRefreshJobStatus.SUCCEEDED, reloader.refreshAccount(id).status)
+
+            secondRefresh.set(true)
+            assertEquals(CacheRefreshJobStatus.SUCCEEDED, reloader.refreshAccount(id).status)
+
+            val db = helper.writableDatabase
+            assertEquals(2, db.countRows("Channel", "channelId = 'new-live'"))
+            assertEquals(1, db.countRows("VodCategory", "accountId = '$id' AND categoryId = '20'"))
+            assertEquals(1, db.countRows("SeriesCategory", "accountId = '$id' AND categoryId = '10'"))
+        }
+    }
+
+    @Test
+    fun playbackCoordinatorFallsBackToSiblingPortalPhpBeforeFirstRefresh() = runBlocking {
+        TestHttpServer(emptyMap()) { request ->
+            if (!request.startsWith("GET /tenant/portal.php?")) "<html>Not a portal</html>"
+            else when {
+                "action=get_genres" in request -> """{"js":[{"id":"1","title":"News"}]}"""
+                "action=create_link" in request -> """{"js":{"cmd":"ffmpeg http://stream.test/episode?stream=7"}}"""
+                else -> """{"js":[]}"""
+            }
+        }.use { server ->
+            val account = AndroidSQLiteAccountRepository(helper).saveAccount(portalAccount(server, "/tenant/c/"))
+            val started = mutableListOf<Intent>()
+            val coordinator = AndroidPlaybackCoordinator(
+                context = context,
+                preferences = AndroidDataStorePreferencesRepository(context),
+                databaseHelper = helper,
+                activityStarter = { started += it }
+            )
+            val result = coordinator.playWatchingNowEpisode(
+                MobileWatchingNowEpisode(
+                    rowId = 7, parentRowId = 6, accountId = requireNotNull(account.id),
+                    accountName = account.accountName, seriesId = "show-1", seriesTitle = "Portal Show",
+                    categoryProviderId = "series-cat", categoryRowId = 5, episodeId = "episode-7",
+                    title = "Episode 7", season = "1", episodeNumber = "7",
+                    command = "eyJzZXJpZXNfaWQiOjEsInNlYXNvbl9udW0iOjEsInR5cGUiOiJzZXJpZXMifQ=="
+                ),
+                AndroidPlayerPreference.EMBEDDED_PLAYER,
+                remember = false
+            )
+
+            assertTrue(result.launched)
+            assertEquals("http://stream.test/episode?stream=7", started.single().getStringExtra(NativePlayerActivity.EXTRA_URL))
+        }
+    }
+
+    private fun portalAccount(server: TestHttpServer, path: String = "/portal.php") = MobileAccount(
+        accountName = "Stalker fixture",
+        type = MobileAccountType.STALKER_PORTAL,
+        url = "http://127.0.0.1:${server.port}$path",
+        macAddress = "00:1A:79:00:00:01"
+    )
+
+    private fun stalkerFixture() = mapOf(
+        "handshake" to """{"js":{"token":"fixture"}}""",
+        "get_profile" to """{"js":{}}""",
+        "get_genres" to """{"js":[{"id":"1","title":"News"}]}""",
+        "get_categories" to """{"js":[{"id":"10","title":"Media"}]}"""
+    )
+
+    private fun stalkerPage(channelId: String, page: Int? = null): String {
+        val metadata = if (page == null) "" else ""","cur_page":$page,"total_items":3,"max_page_items":1"""
+        return """{"js":{"data":[{"id":"$channelId","name":"Fixture channel","tv_genre_id":1,"cmd":"http://stream.test/live","logo":null,"cmd_1":null}]$metadata}}"""
+    }
+
+    @Test
     fun stalkerReloaderDefersLiveChannelsWhenGetAllChannelsIsEmpty() = runBlocking {
         TestHttpServer(
             mapOf(
@@ -602,7 +795,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
                 "get_categories" to """{"js":[]}""",
                 "get_ordered_list" to """
                     {"js":{"data":[
-                      {"id":"100","name":"Deferred News HD","number":"1","cmd":"ffmpeg http://stream.test/deferred-news","cmd_1":"","cmd_2":"","cmd_3":"","logo":"https://logo.test/news.png","censored":0,"status":1,"hd":1,"tv_genre_id":"1"}
+                      {"id":"100","name":"Deferred News HD","number":1,"cmd":"ffmpeg http://stream.test/deferred-news","cmd_1":null,"logo":null,"censored":0,"status":1,"hd":1,"tv_genre_id":"1"}
                     ]}}
                 """.trimIndent()
             )
@@ -631,7 +824,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
             val snapshot = AndroidSQLiteBrowseRepository(helper).loadBrowse(accountId, BrowseMode.LIVE, newsCategoryRowId, "")
 
             assertEquals("Deferred News HD", snapshot.items.single().name)
-            assertEquals(1, db.countRows("Channel", "categoryId = '$newsCategoryRowId'"))
+            assertEquals(1, db.countRows("Channel", "categoryId = '$newsCategoryRowId' AND logo = '' AND cmd_1 = ''"))
             assertTrue(server.requests.any { it.contains("action=get_ordered_list") && it.contains("genre=1") })
         }
     }
@@ -1731,7 +1924,10 @@ class AndroidUiptvDatabaseCompatibilityTest {
             command = command
         )
 
-    internal class TestHttpServer(private val bodiesByAction: Map<String, String>) : AutoCloseable {
+    internal class TestHttpServer(
+        private val bodiesByAction: Map<String, String>,
+        private val responseForRequest: ((String) -> String?)? = null
+    ) : AutoCloseable {
         private val socket = ServerSocket(0)
         val port: Int = socket.localPort
         val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -1750,7 +1946,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
                 // Drain headers.
             }
             val action = Regex("[?&]action=([^&\\s]+)").find(requestLine)?.groupValues?.getOrNull(1)
-            val body = action?.let { bodiesByAction[it] } ?: "[]"
+            val body = responseForRequest?.invoke(requestLine) ?: action?.let { bodiesByAction[it] } ?: "[]"
             val bytes = body.toByteArray(Charsets.UTF_8)
             client.getOutputStream().use { output ->
                 output.write("HTTP/1.1 200 OK\r\n".toByteArray())

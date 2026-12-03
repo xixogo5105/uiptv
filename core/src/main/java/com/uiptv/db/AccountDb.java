@@ -112,14 +112,23 @@ public class AccountDb extends BaseDb {
         // delegated to save(), a full 20-column upsert resolved by accountName. That made a cache
         // reload persist every field from its in-memory account object, silently reverting any
         // concurrent edit (account dialog, web API, sync) made after that object was materialised.
-        String sql = "UPDATE " + validatedTableName(DatabaseUtils.DbTable.ACCOUNT_TABLE)
-                + " SET serverPortalUrl=? WHERE id = ?";
-        try (Connection conn = connect(); PreparedStatement statement = conn.prepareStatement(sql)) {
-            statement.setString(1, account.getServerPortalUrl() == null ? "" : account.getServerPortalUrl());
-            statement.setString(2, account.getDbId());
-            statement.executeUpdate();
+        try (Connection conn = connect()) {
+            saveServerPortalUrl(conn, account, false);
         } catch (SQLException e) {
             throw new DatabaseAccessException("Unable to update serverPortalUrl", e);
+        }
+    }
+
+    void saveServerPortalUrl(Connection connection, Account account, boolean onlyWhenUnset) throws SQLException {
+        String sql = "UPDATE " + validatedTableName(DatabaseUtils.DbTable.ACCOUNT_TABLE)
+                + " SET serverPortalUrl=? WHERE id=?"
+                + (onlyWhenUnset ? " AND trim(coalesce(serverPortalUrl, ''))=''"
+                    + " AND rtrim(coalesce(url, ''), '/')=rtrim(coalesce(?, ''), '/')" : "");
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, account.getServerPortalUrl() == null ? "" : account.getServerPortalUrl());
+            statement.setString(2, account.getDbId());
+            if (onlyWhenUnset) statement.setString(3, account.getUrl());
+            statement.executeUpdate();
         }
     }
 }

@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CacheServiceImplTest extends DbBackedTest {
@@ -241,11 +242,12 @@ class CacheServiceImplTest extends DbBackedTest {
              MockedStatic<FetchAPI> fetchMock = mockStatic(FetchAPI.class)) {
             mockSuccessfulHandshake(handshakeMock);
             stubStalkerFetch(fetchMock, account, false, orderedListCalls);
-            fetchMock.when(() -> FetchAPI.fetch(anyMap(), forAccount(account)))
+            fetchMock.when(() -> FetchAPI.fetchWithDiagnostics(anyMap(), forAccount(account), any()))
                     .thenAnswer(invocation -> {
                         observedActions.add(account.getAction());
                         observedTokens.add(account.getToken() == null ? "" : account.getToken());
-                        return mockStalkerApiResponse(invocation.getArgument(0), false, orderedListCalls);
+                        return FetchAPI.FetchResult.success(
+                                mockStalkerApiResponse(invocation.getArgument(0), false, orderedListCalls), 200);
                     });
 
             new CacheServiceImpl().reloadCache(account, logs::add);
@@ -549,11 +551,12 @@ class CacheServiceImplTest extends DbBackedTest {
             when(categoryService.parseCategories(anyString(), eq(false)))
                     .thenReturn(List.of(new Category("10", "News", "news", false, 0)));
 
-            fetchMock.when(() -> FetchAPI.fetch(anyMap(), eq(account))).thenReturn("{\"js\":[]}");
+            fetchMock.when(() -> FetchAPI.fetch(anyMap(), argThat(candidate -> "00:11:22:33:44:99".equals(candidate.getMacAddress())))).thenReturn("{\"js\":[]}");
 
             boolean verified = cacheService.verifyMacAddress(account, "00:11:22:33:44:99");
             assertTrue(verified);
-            assertEquals(originalMac, account.getMacAddress(), "MAC must be restored after verification");
+            assertEquals(originalMac, account.getMacAddress(), "MAC must be preserved during verification");
+            assertNull(account.getToken(), "MAC verification must not publish another device's token");
         }
     }
 
@@ -598,7 +601,7 @@ class CacheServiceImplTest extends DbBackedTest {
             categoryMock.when(CategoryService::getInstance).thenReturn(categoryService);
             when(categoryService.parseCategories(anyString(), eq(false))).thenReturn(List.of());
 
-            fetchMock.when(() -> FetchAPI.fetch(anyMap(), eq(account))).thenReturn("{\"js\":[]}");
+            fetchMock.when(() -> FetchAPI.fetch(anyMap(), argThat(candidate -> "00:11:22:33:44:ab".equals(candidate.getMacAddress())))).thenReturn("{\"js\":[]}");
             assertFalse(cacheService.verifyMacAddress(account, "00:11:22:33:44:ab"));
         }
     }
@@ -626,7 +629,7 @@ class CacheServiceImplTest extends DbBackedTest {
             CategoryService categoryService = mock(CategoryService.class);
             categoryMock.when(CategoryService::getInstance).thenReturn(categoryService);
 
-            fetchMock.when(() -> FetchAPI.fetch(anyMap(), eq(account)))
+            fetchMock.when(() -> FetchAPI.fetch(anyMap(), argThat(candidate -> "00:11:22:33:44:ac".equals(candidate.getMacAddress()))))
                     .thenAnswer(invocation -> {
                         @SuppressWarnings("unchecked")
                         Map<String, String> params = invocation.getArgument(0);

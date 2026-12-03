@@ -7,7 +7,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
-import java.util.UUID
 import kotlin.math.ceil
 
 internal enum class AndroidCatalogMode(val accountAction: String) {
@@ -211,36 +210,13 @@ internal class AndroidVodSeriesCatalogClient {
         return connection.readCacheBody("Xtreme request")
     }
 
-    private fun connectStalker(account: MobileAccount): StalkerSession {
-        val portalUrl = normalizePortalUrl(account.serverPortalUrl.ifBlank { account.url })
-        val handshake = readPortal(
-            portalUrl = portalUrl,
-            account = account,
-            token = "",
-            params = mapOf("type" to "stb", "action" to "handshake", "token" to "")
-        )
-        val handshakeJson = JSONObject(handshake)
-        val token = handshakeJson.optJSONObject("js")?.cleanString("token")
-            ?: handshakeJson.cleanString("token")
-        require(token.isNotBlank()) { "Unable to retrieve Stalker token." }
-        runCatching {
-            readPortal(
-                portalUrl = portalUrl,
-                account = account,
-                token = token,
-                params = getProfileParams(account)
-            )
-        }
-        return StalkerSession(portalUrl, token)
-    }
-
     private fun fetchStalkerCategoriesWithFallback(
         account: MobileAccount,
         mode: AndroidCatalogMode
     ): List<AndroidPortalCategory> {
         for (candidate in account.stalkerCandidateAccounts()) {
             val categories = runCatching {
-                val session = connectStalker(candidate)
+                val session = AndroidStalkerPortalClient.connect(candidate, media = true)
                 fetchStalkerCategories(candidate, session, mode)
             }.getOrDefault(emptyList())
             if (categories.isNotEmpty()) {
@@ -259,7 +235,7 @@ internal class AndroidVodSeriesCatalogClient {
     ): List<AndroidPortalChannel> {
         for (candidate in account.stalkerCandidateAccounts()) {
             val channels = runCatching {
-                val session = connectStalker(candidate)
+                val session = AndroidStalkerPortalClient.connect(candidate, media = true)
                 fetchStalkerOrderedList(candidate, session, mode, categoryId, movieId, seasonId)
             }.getOrDefault(emptyList())
             if (channels.isNotEmpty()) {
@@ -269,23 +245,26 @@ internal class AndroidVodSeriesCatalogClient {
         return emptyList()
     }
 
-    private fun fetchStalkerCategories(
+    internal fun fetchStalkerCategories(
         account: MobileAccount,
-        session: StalkerSession,
-        mode: AndroidCatalogMode
+        session: AndroidStalkerSession,
+        mode: AndroidCatalogMode,
+        requireComplete: Boolean = false
     ): List<AndroidPortalCategory> {
-        val body = readPortal(
-            portalUrl = session.portalUrl,
-            account = account,
-            token = session.token,
-            params = mapOf("type" to mode.accountAction, "action" to "get_categories")
+        val body = AndroidStalkerPortalClient.read(
+            account, session, mapOf("type" to mode.accountAction, "action" to "get_categories")
         )
-        val list = JSONObject(body).optJSONArray("js") ?: JSONArray()
+        val list = AndroidStalkerPortalClient.catalogueRows(JSONObject(body)) ?: return emptyList()
         return buildList {
             for (index in 0 until list.length()) {
-                val item = list.optJSONObject(index) ?: continue
+                val item = list.optJSONObject(index)
+                if (item == null) {
+                    if (requireComplete) return emptyList()
+                    continue
+                }
                 val id = item.cleanString("id")
                 val title = item.cleanString("title").ifBlank { item.cleanString("alias") }
+                if (requireComplete && (id.isBlank() || title.isBlank())) return emptyList()
                 if (id.isNotBlank() && title.isNotBlank() && !title.equals("All", ignoreCase = true)) {
                     add(
                         AndroidPortalCategory(
@@ -304,7 +283,7 @@ internal class AndroidVodSeriesCatalogClient {
 
     private fun fetchStalkerOrderedList(
         account: MobileAccount,
-        session: StalkerSession,
+        session: AndroidStalkerSession,
         mode: AndroidCatalogMode,
         categoryId: String,
         movieId: String = "",
@@ -331,7 +310,7 @@ internal class AndroidVodSeriesCatalogClient {
 
     private fun fetchStalkerPage(
         account: MobileAccount,
-        session: StalkerSession,
+        session: AndroidStalkerSession,
         mode: AndroidCatalogMode,
         categoryId: String,
         movieId: String,
@@ -356,7 +335,7 @@ internal class AndroidVodSeriesCatalogClient {
             params["season_id"] = seasonId.ifBlank { "0" }
             params["episode_id"] = "0"
         }
-        val body = readPortal(session.portalUrl, account, session.token, params)
+        val body = AndroidStalkerPortalClient.read(account, session, params)
         val root = JSONObject(body)
         val js = root.optJSONObject("js") ?: root
         val data = js.optJSONArray("data") ?: JSONArray()
@@ -433,38 +412,6 @@ internal class AndroidVodSeriesCatalogClient {
             }
         }
 
-    private fun readPortal(
-        portalUrl: String,
-        account: MobileAccount,
-        token: String,
-        params: Map<String, String>
-    ): String {
-        val payload = (params + ("JsHttpRequest" to "${System.currentTimeMillis()}-xml")).toQueryString()
-        val method = account.httpMethod.ifBlank { "GET" }.trim().uppercase()
-        val isPost = method == "POST"
-        val requestUrl = if (isPost) portalUrl else "$portalUrl?$payload"
-        val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 60_000
-            requestMethod = method
-            setRequestProperty("User-Agent", "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG250 stbapp ver: 2 rev: 250 Safari/533.3")
-            setRequestProperty("X-User-Agent", "Model: MAG250; Link: WiFi")
-            setRequestProperty("Referer", account.url.ifBlank { portalUrl })
-            setRequestProperty("Accept", "*/*")
-            setRequestProperty("Pragma", "no-cache")
-            setRequestProperty("Cookie", "mac=${account.macAddress}; stb_lang=en; timezone=${account.timezone.ifBlank { "Europe/London" }};")
-            if (token.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer $token")
-            }
-            if (isPost) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-            }
-        }
-        return connection.readCacheBody("Stalker request")
-    }
-
     private fun resolveStalkerPageCount(root: JSONObject, js: JSONObject): Int {
         val pagination = root.optJSONObject("pagination") ?: js
         val totalItems = pagination.optInt("total_items", 0)
@@ -474,34 +421,6 @@ internal class AndroidVodSeriesCatalogClient {
         } else {
             1
         }
-    }
-
-    private fun getProfileParams(account: MobileAccount): Map<String, String> {
-        val serial = account.serialNumber.ifBlank { randomId().take(32).uppercase() }
-        val device1 = account.deviceId1.ifBlank { randomId() }
-        val device2 = account.deviceId2.ifBlank { device1 }
-        val signature = account.signature.ifBlank { randomId() }
-        return mapOf(
-            "type" to "stb",
-            "action" to "get_profile",
-            "hd" to "1",
-            "ver" to "ImageDescription: 0.2.18-r23-250; ImageDate: Wed Aug 29 10:49:53 EEST 2018; PORTAL version: 5.6.9; API Version: JS API version: 343; STB API version: 146; Player Engine version: 0x58c",
-            "num_banks" to "2",
-            "sn" to serial,
-            "stb_type" to "MAG250",
-            "client_type" to "STB",
-            "image_version" to "218",
-            "video_out" to "hdmi",
-            "device_id" to device1,
-            "device_id2" to device2,
-            "signature" to signature,
-            "auth_second_step" to "1",
-            "hw_version" to "1.7-BD-00",
-            "not_valid_token" to "0",
-            "metrics" to "{\"mac\":\"${account.macAddress}\",\"sn\":\"$serial\",\"type\":\"STB\",\"model\":\"MAG250\",\"uid\":\"\",\"random\":\"${randomId()}\"}",
-            "hw_version_2" to randomId(),
-            "api_signature" to "262"
-        )
     }
 
     private fun xtremeStreamUrl(
@@ -531,18 +450,6 @@ internal class AndroidVodSeriesCatalogClient {
         return trimmed.trimEnd('/') + "/"
     }
 
-    private fun normalizePortalUrl(source: String): String {
-        var candidate = source.trim()
-        if (!candidate.contains("://")) {
-            candidate = "http://$candidate"
-        }
-        return if (candidate.lowercase().endsWith("portal.php") || candidate.lowercase().endsWith("load.php")) {
-            candidate
-        } else {
-            "${candidate.trimEnd('/')}/portal.php"
-        }
-    }
-
     private fun MobileAccount.stalkerCandidateAccounts(): List<MobileAccount> =
         stalkerMacCandidates().map { withStalkerMac(it) }
 
@@ -554,9 +461,6 @@ internal class AndroidVodSeriesCatalogClient {
 
     private fun String.pathSegment(): String =
         url().replace("+", "%20")
-
-    private fun randomId(): String =
-        UUID.randomUUID().toString().replace("-", "")
 
     private fun JSONObject.cleanString(key: String): String {
         if (!has(key) || isNull(key)) {
@@ -579,8 +483,6 @@ internal class AndroidVodSeriesCatalogClient {
         }
         return ""
     }
-
-    private data class StalkerSession(val portalUrl: String, val token: String)
 
     private data class StalkerPage(val channels: List<AndroidPortalChannel>, val pageCount: Int)
 
