@@ -10,7 +10,7 @@ enum class MobileThemeMode(val persistedValue: String) {
 }
 
 enum class MobileThemeAccent(val persistedValue: String, val rgb: Int, val messageKey: String) {
-    BLUE("blue", 0x0D6EFD, "configAccentBlue"),
+    BLUE("blue", 0x0088FF, "configAccentBlue"),
     PURPLE("purple", 0xBF5AF2, "configAccentPurple"),
     PINK("pink", 0xEC4899, "configAccentPink"),
     RED("red", 0xFF3B30, "configAccentRed"),

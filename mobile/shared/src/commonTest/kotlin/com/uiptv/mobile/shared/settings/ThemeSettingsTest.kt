@@ -26,4 +26,10 @@ class ThemeSettingsTest {
         assertEquals(MobileThemeAccent.GRAPHITE, MobileThemeAccent.fromPersisted("GRAPHITE"))
         assertEquals(MobileThemeAccent.BLUE, MobileThemeAccent.fromPersisted("unknown"))
     }
+
+    @Test
+    fun blueAndGreenUseStandardSystemAccentValues() {
+        assertEquals(0x0088FF, MobileThemeAccent.BLUE.rgb)
+        assertEquals(0x34C759, MobileThemeAccent.GREEN.rgb)
+    }
 }

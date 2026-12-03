@@ -2,9 +2,9 @@ package com.uiptv.model;
 
 import java.util.Locale;
 
-/** The desktop theme's accent hue. The blue value preserves the existing UIPTV palette. */
+/** The desktop theme's accent palette. Blue and green use the standard system values. */
 public enum ThemeAccent {
-    BLUE("#0d6efd", "configAccentBlue"),
+    BLUE("#0088ff", "configAccentBlue"),
     PURPLE("#bf5af2", "configAccentPurple"),
     PINK("#ec4899", "configAccentPink"),
     RED("#ff3b30", "configAccentRed"),

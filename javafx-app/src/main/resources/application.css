@@ -1,5 +1,5 @@
 .root {
-    -uiptv-badge-blue: #0d6efd;
+    -uiptv-badge-blue: #0088ff;
     -uiptv-base-font-size: 13;
     -fx-font-family: "Roboto";
     -fx-font-size: 13;
@@ -835,7 +835,7 @@
 }
 
 .drm-badge {
-    -fx-background-color: #0d6efd;
+    -fx-background-color: -uiptv-badge-blue;
     -fx-text-fill: white;
     -fx-font-size: 0.769em;
     -fx-font-weight: bold;

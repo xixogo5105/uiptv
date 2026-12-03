@@ -87,7 +87,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     )
 
     private lateinit var playerPalette: PlayerPalette
-    private var configuredAccentColor: Int = 0xFF0D6EFD.toInt()
+    private var configuredAccentColor: Int = 0xFF000000.toInt() or MobileThemeAccent.BLUE.rgb
     private val lockOverlayIconTint: Int get() = playerPalette.onSurface
     private val M3ControlSurface: Int get() = playerPalette.controlSurface
     private val M3OverlaySurface: Int get() = withAlpha(M3ControlSurface, 184)
@@ -597,7 +597,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 0xFF000000.toInt() or MobileThemeAccent.BLUE.rgb
             }
         }
-    }.getOrDefault(0xFF0D6EFD.toInt())
+    }.getOrDefault(0xFF000000.toInt() or MobileThemeAccent.BLUE.rgb)
 
     private fun loadConfiguredAccentColor() {
         playbackScope.launch {

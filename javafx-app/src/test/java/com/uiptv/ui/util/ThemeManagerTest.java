@@ -261,7 +261,7 @@ class ThemeManagerTest extends DbBackedUiTest {
         });
         String greenCss = decodeStylesheet(runOnFxThread(() -> singleStylesheet(scene)));
 
-        assertTrue(blueCss.contains("#0d6efd"));
+        assertTrue(blueCss.contains(ThemeAccent.BLUE.colorHex()));
         assertTrue(greenCss.contains(ThemeAccent.GREEN.colorHex()));
         assertNotEquals(blueCss, greenCss);
         runOnFxThread(() -> {

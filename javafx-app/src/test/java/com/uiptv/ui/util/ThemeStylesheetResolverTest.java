@@ -63,15 +63,39 @@ class ThemeStylesheetResolverTest {
     }
 
     @Test
-    void blueAccentLeavesTheBuiltInPaletteUntouched() throws Exception {
-        String css = ".root { -uiptv-accent: #0d6efd; } .item { -fx-text-fill: #0b57d0; }";
+    void standardBlueAndGreenBasesAreUsedAcrossBothThemes() throws Exception {
+        assertEquals("#0088ff", ThemeAccent.BLUE.colorHex());
+        assertEquals("#34c759", ThemeAccent.GREEN.colorHex());
+        String[] accentShadeTokens = {
+                "-uiptv-action-hover-bg",
+                "-uiptv-action-pressed-bg",
+                "-uiptv-header-action-hover-bg",
+                "-uiptv-selected-card-bg",
+                "-uiptv-selected-card-border",
+                "-uiptv-selected-card-fg",
+                "-uiptv-selected-card-muted-fg"
+        };
 
-        assertEquals(css, ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.BLUE));
+        for (boolean darkTheme : new boolean[]{false, true}) {
+            String css = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), darkTheme);
+            String blue = ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.BLUE);
+            String green = ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.GREEN);
+
+            assertTrue(blue.contains("-uiptv-badge-blue: #0088ff;"));
+            assertTrue(green.contains("-uiptv-badge-blue: #34c759;"));
+            assertFalse(blue.contains("#0d6efd"));
+            assertFalse(green.contains("#dbeafe"));
+            for (String token : accentShadeTokens) {
+                String originalShade = rootVariableValue(css, token);
+                assertNotEquals(originalShade, rootVariableValue(blue, token), token + " should follow standard blue");
+                assertNotEquals(originalShade, rootVariableValue(green, token), token + " should follow standard green");
+            }
+        }
     }
 
     @Test
     void selectedAccentRecoloursBlueShadesAndPreservesSemanticRed() {
-        String css = ".root { -uiptv-accent: #0d6efd; } .selected { -fx-background-color: #dbeafe; }"
+        String css = ".root { -uiptv-accent: #0088ff; } .selected { -fx-background-color: #dbeafe; }"
                 + " .error { -fx-text-fill: #dc2626; }";
 
         String recoloured = ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.GREEN);
@@ -84,7 +108,7 @@ class ThemeStylesheetResolverTest {
     @Test
     void graphiteRemovesTheBlueTintFromTheAccentPalette() {
         String recoloured = ThemeStylesheetResolver.applyAccentHue(
-                ".root { -uiptv-accent: #0d6efd; }", ThemeAccent.GRAPHITE);
+                ".root { -uiptv-accent: #0088ff; }", ThemeAccent.GRAPHITE);
 
         assertTrue(recoloured.contains(ThemeAccent.GRAPHITE.colorHex()));
     }
@@ -92,7 +116,7 @@ class ThemeStylesheetResolverTest {
     @Test
     void pinkAccentIsClearlyDistinctFromRed() {
         String recoloured = ThemeStylesheetResolver.applyAccentHue(
-                ".root { -uiptv-accent: #0d6efd; }", ThemeAccent.PINK);
+                ".root { -uiptv-accent: #0088ff; }", ThemeAccent.PINK);
 
         assertEquals("#ec4899", ThemeAccent.PINK.colorHex());
         assertTrue(recoloured.contains("-uiptv-accent: #ec4899"));
@@ -155,6 +179,16 @@ class ThemeStylesheetResolverTest {
         String prefix = "data:text/css;base64,";
         String payload = dataUrl.substring(prefix.length());
         return new String(Base64.getDecoder().decode(payload), StandardCharsets.UTF_8);
+    }
+
+    private static String rootVariableValue(String css, String variable) {
+        String declaration = variable + ": ";
+        int start = css.indexOf(declaration);
+        assertTrue(start >= 0, "Missing root variable " + variable);
+        int valueStart = start + declaration.length();
+        int end = css.indexOf(';', valueStart);
+        assertTrue(end >= 0, "Missing value terminator for " + variable);
+        return css.substring(valueStart, end).trim();
     }
 
     private static void assertProfileJsonTextAreaFocusOverride(String css) {

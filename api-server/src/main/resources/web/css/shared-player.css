@@ -104,7 +104,7 @@
     flex-direction: column;
     gap: 4px;
     background: rgba(0, 0, 0, 0.92);
-    border: 1px solid rgba(47, 111, 221, 0.55);
+    border: 1px solid rgba(0, 136, 255, 0.55);
     color: #f2f5fb;
     z-index: 2000;
 }
@@ -120,8 +120,8 @@
 }
 
 .uiptv-menu-item.active {
-    background: rgba(13, 110, 253, 0.2);
-    border-color: rgba(13, 110, 253, 0.4);
+    background: rgba(0, 136, 255, 0.2);
+    border-color: rgba(0, 136, 255, 0.4);
 }
 
 .uiptv-menu-item.muted {
@@ -129,7 +129,7 @@
 }
 
 .uiptv-menu-item:hover:not(:disabled) {
-    background: rgba(13, 110, 253, 0.28);
+    background: rgba(0, 136, 255, 0.28);
 }
 
 .uiptv-menu-item:disabled {
@@ -139,7 +139,7 @@
 
 [data-theme="light"] .uiptv-menu {
     background: rgba(255, 255, 255, 0.96);
-    border-color: rgba(13, 110, 253, 0.3);
+    border-color: rgba(0, 136, 255, 0.3);
     color: #212529;
 }
 
@@ -148,7 +148,7 @@
 }
 
 [data-theme="light"] .uiptv-menu-item:hover:not(:disabled) {
-    background: rgba(13, 110, 253, 0.12);
+    background: rgba(0, 136, 255, 0.12);
 }
 
 .uiptv-player-header[data-variant="compact"] .uiptv-player-controls {
