@@ -9,9 +9,9 @@ public class PlayingCardIndicator extends StackPane {
     public PlayingCardIndicator() {
         getStyleClass().add("playing-card-indicator");
         setAlignment(Pos.CENTER);
-        setMinSize(14, 14);
-        setPrefSize(14, 14);
-        setMaxSize(14, 14);
+        setMinSize(24, 24);
+        setPrefSize(24, 24);
+        setMaxSize(24, 24);
         setMouseTransparent(true);
         setManaged(false);
         setVisible(false);
@@ -21,6 +21,8 @@ public class PlayingCardIndicator extends StackPane {
         recordingIcon.setContent("M7 1.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11 "
                 + "M7 5.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3");
         recordingIcon.setFillRule(FillRule.EVEN_ODD);
+        recordingIcon.setScaleX(24.0 / 14.0);
+        recordingIcon.setScaleY(24.0 / 14.0);
         getChildren().add(recordingIcon);
 
     }
