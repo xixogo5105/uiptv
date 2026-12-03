@@ -16,6 +16,7 @@ import com.uiptv.ui.util.ImageCacheManager;
 import com.uiptv.ui.util.UiI18n;
 import com.uiptv.ui.util.UiServerUrlUtil;
 import com.uiptv.util.I18n;
+import com.uiptv.util.ExternalPlayerCommand;
 import com.uiptv.util.LanAccessSettings;
 import com.uiptv.util.ServerUrlUtil;
 import com.uiptv.widget.*;
@@ -117,6 +118,8 @@ public class ConfigurationUI extends VBox {
     private final SwitchToggle filterPasswordProtectionSwitch = new SwitchToggle();
     private final SwitchToggle wideViewSwitch = new SwitchToggle();
     private final SwitchToggle resolveChainAndDeepRedirectsSwitch = new SwitchToggle();
+    private final SwitchToggle mpvJsonIpcSwitch = new SwitchToggle();
+    private Node mpvJsonIpcRow;
     private final VBox settingsCardPane = new VBox(24);
     private final VBox settingsNavigation = new VBox(2);
     private final ScrollPane settingsScroll = new ScrollPane(settingsCardPane);
@@ -316,6 +319,7 @@ public class ConfigurationUI extends VBox {
         addTmdbMetadataHelpClickHandler();
         configureHelpLinks();
         defaultEmbedPlayer.setSelected(true);
+        mpvJsonIpcSwitch.setSelected(true);
         configureThemeModeSelector();
         configureThemeAccentSelector();
         applyConfigurationToForm(configuration);
@@ -339,6 +343,9 @@ public class ConfigurationUI extends VBox {
         playerPath1.setMaxWidth(Double.MAX_VALUE);
         playerPath2.setMaxWidth(Double.MAX_VALUE);
         playerPath3.setMaxWidth(Double.MAX_VALUE);
+        playerPath1.textProperty().addListener((_, _, _) -> updateMpvJsonIpcVisibility());
+        playerPath2.textProperty().addListener((_, _, _) -> updateMpvJsonIpcVisibility());
+        playerPath3.textProperty().addListener((_, _, _) -> updateMpvJsonIpcVisibility());
         filterCategoriesWithTextContains.setMinWidth(0);
         filterChannelWithTextContains.setMinWidth(0);
         filterCategoriesWithTextContains.setMaxWidth(Double.MAX_VALUE);
@@ -382,7 +389,9 @@ public class ConfigurationUI extends VBox {
         FlowPane tmdbLinksRow = createWrappingRow(10, 4, tmdbApiGuideLink, tmdbApiKeyPageLink);
         VBox tmdbConfigSection = new VBox(6, tmdbTokenLabel, tmdbReadAccessToken, tmdbLinksRow);
         tmdbConfigSection.getStyleClass().add(STYLE_CLASS_OUTLINE_PANE);
-        VBox playersGroup = new VBox(12, createPlayerChoicesPanel(), wideViewRow, resolveChainRow);
+        mpvJsonIpcRow = createSettingSwitchHelpRow("configMpvJsonIpc", mpvJsonIpcSwitch, null);
+        updateMpvJsonIpcVisibility();
+        VBox playersGroup = new VBox(12, createPlayerChoicesPanel(), mpvJsonIpcRow, wideViewRow, resolveChainRow);
         resolveChainAndDeepRedirectsHelpLink.getStyleClass().add(STYLE_CLASS_NO_DIM_DISABLED);
         wideViewHelpLink.getStyleClass().add(STYLE_CLASS_NO_DIM_DISABLED);
 
@@ -811,7 +820,8 @@ public class ConfigurationUI extends VBox {
         label.setTextOverrun(OverrunStyle.ELLIPSIS);
         label.setAlignment(Pos.CENTER_LEFT);
 
-        HBox labelBox = new HBox(4, label, helpLink);
+        HBox labelBox = new HBox(4, label);
+        if (helpLink != null) labelBox.getChildren().add(helpLink);
         labelBox.setAlignment(Pos.CENTER_LEFT);
         labelBox.setMinWidth(0);
         labelBox.setMaxWidth(Double.MAX_VALUE);
@@ -1903,6 +1913,8 @@ public class ConfigurationUI extends VBox {
             playerPath1.setText(configuration.getPlayerPath1());
             playerPath2.setText(configuration.getPlayerPath2());
             playerPath3.setText(configuration.getPlayerPath3());
+            mpvJsonIpcSwitch.setSelected(configuration.isMpvJsonIpcEnabled());
+            updateMpvJsonIpcVisibility();
             persistedFilterCategoriesValue = configuration.getFilterCategoriesList() == null ? "" : configuration.getFilterCategoriesList();
             persistedFilterChannelsValue = configuration.getFilterChannelsList() == null ? "" : configuration.getFilterChannelsList();
             persistedPauseFilteringValue = configuration.isPauseFiltering();
@@ -2100,6 +2112,7 @@ public class ConfigurationUI extends VBox {
                 sanitizeCacheExpiryDaysText(),
                 enableThumbnailsCheckBox.isSelected()
         );
+        configuration.setMpvJsonIpcEnabled(mpvJsonIpcSwitch.isSelected());
         configuration.setDbId(dbId);
         configuration.setWideView(wideViewCheckBox.isSelected());
         configuration.setLanguageLocale(getSelectedLanguageTag());
@@ -2310,6 +2323,15 @@ public class ConfigurationUI extends VBox {
                 && MediaPlayerFactory.getPlayerType() == VideoPlayerInterface.PlayerType.VLC;
         vlcOptionsLink.setVisible(visible);
         vlcOptionsLink.setManaged(visible);
+    }
+
+    private void updateMpvJsonIpcVisibility() {
+        if (mpvJsonIpcRow == null) return;
+        boolean mpvConfigured = ExternalPlayerCommand.isMpv(playerPath1.getText())
+                || ExternalPlayerCommand.isMpv(playerPath2.getText())
+                || ExternalPlayerCommand.isMpv(playerPath3.getText());
+        mpvJsonIpcRow.setVisible(mpvConfigured);
+        mpvJsonIpcRow.setManaged(mpvConfigured);
     }
 
     private void updateWideViewVisibility() {

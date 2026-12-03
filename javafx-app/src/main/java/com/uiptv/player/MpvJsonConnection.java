@@ -221,7 +221,7 @@ final class MpvJsonConnection implements AutoCloseable {
             }
             IntByReference serverPid = new IntByReference();
             if (!KERNEL.GetNamedPipeServerProcessId(pipe, serverPid)
-                    || Integer.toUnsignedLong(serverPid.getValue()) != processId
+                    || (processId != 0 && Integer.toUnsignedLong(serverPid.getValue()) != processId)
                     || !KERNEL.SetNamedPipeHandleState(pipe, new IntByReference(PIPE_NOWAIT), null, null)) {
                 KERNEL.CloseHandle(pipe);
                 throw new IOException("Cannot establish a nonblocking connection to the MPV process");

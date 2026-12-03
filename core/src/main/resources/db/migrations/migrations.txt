@@ -104,3 +104,4 @@
 0224_add_account_catalog_cache_setting.sql
 0225_add_configuration_theme_accent.sql
 0226_add_account_info_recorded_dates.sql
+0227_add_configuration_mpv_json_ipc.sql

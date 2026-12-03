@@ -97,6 +97,7 @@ class BaselineSchemaCompatibilityTest extends DbBackedTest {
         configuration.setTmdbReadAccessToken("tmdb-token");
         configuration.setUiZoomPercent("125");
         configuration.setAutoRunServerOnStartup(true);
+        configuration.setMpvJsonIpcEnabled(false);
         configurationService.save(configuration);
         return configurationService.read();
     }
@@ -107,6 +108,7 @@ class BaselineSchemaCompatibilityTest extends DbBackedTest {
         assertEquals("125", savedConfiguration.getUiZoomPercent());
         assertTrue(savedConfiguration.isWideView());
         assertTrue(savedConfiguration.isAutoRunServerOnStartup());
+        assertFalse(savedConfiguration.isMpvJsonIpcEnabled());
     }
 
     private Account saveAndReadAccount(AccountService accountService) {

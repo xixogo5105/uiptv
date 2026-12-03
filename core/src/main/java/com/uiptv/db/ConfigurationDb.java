@@ -220,6 +220,7 @@ public class ConfigurationDb extends BaseDb {
         c.setGlobalEpgRefreshIntervalHours(nullSafeString(resultSet,"globalEpgRefreshIntervalHours"));
         c.setGlobalEpgSource(nullSafeString(resultSet, "globalEpgSource"));
         c.setDbId(nullSafeString(resultSet, "id"));
+        c.setMpvJsonIpcEnabled(missingOrTrue(resultSet, "mpvJsonIpcEnabled"));
         return c;
     }
 
@@ -240,7 +241,7 @@ public class ConfigurationDb extends BaseDb {
     private void update(Configuration current, Configuration configuration) {
         try (Connection conn = connect(); PreparedStatement statement = conn.prepareStatement(updateTableSql(CONFIGURATION_TABLE))) {
             setParameters(statement, configuration);
-            statement.setString(45, current.getDbId());
+            statement.setString(46, current.getDbId());
             statement.execute();
         } catch (SQLException e) {
             throw new DatabaseAccessException("Unable to execute update query", e);
@@ -301,6 +302,7 @@ public class ConfigurationDb extends BaseDb {
         statement.setString(42, String.valueOf(configuration.normalizedEpgSchedulerIntervalMinutes()));
         statement.setString(43, String.valueOf(configuration.normalizedGlobalEpgRefreshIntervalHours()));
         statement.setString(44, configuration.resolveThemeAccent().persistedValue());
+        setBoolean(statement, 45, configuration.isMpvJsonIpcEnabled());
      }
 
     private void setBoolean(PreparedStatement statement, int index, boolean value) throws SQLException {

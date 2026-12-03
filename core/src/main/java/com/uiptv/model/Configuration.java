@@ -34,6 +34,7 @@ import lombok.NoArgsConstructor;
     private boolean autoRunServerOnStartup;
     private boolean httpsServerEnabled;
     private boolean enableThumbnails = true;
+    private boolean mpvJsonIpcEnabled = true;
     private boolean enableVlcHttpUserAgent = true;
     private boolean enableVlcHttpForwardCookies = true;
     private boolean resolveChainAndDeepRedirects = false;

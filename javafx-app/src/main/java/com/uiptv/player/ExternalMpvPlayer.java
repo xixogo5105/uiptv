@@ -13,7 +13,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -132,19 +131,27 @@ public final class ExternalMpvPlayer {
         if (stopping) return;
         stopping = true;
         suspendRecovery();
-        Session active = session;
-        if (active != null) active.process.destroyForcibly();
-        worker.submit(this::closeSession);
+        worker.submit(() -> closeSession(false));
         worker.shutdown();
+    }
+
+    public synchronized void detach() {
+        suspendRecovery();
+        Session active = session;
+        if (active != null) {
+            active.disconnect();
+            session = null;
+        }
     }
 
     private void run(String configuredCommand, String url, boolean live, RefreshUrl refresh,
                      Controls controls, Consumer<Status> onStatus, Runnable onUnavailable, Runnable onExhausted) {
         try {
             List<String> command = executableCommand(configuredCommand, url);
-            if (session == null || !session.process.isAlive() || !session.command.equals(command)) {
+            if (session == null || !session.isAlive() || !session.command.equals(command)) {
                 closeSession();
-                session = Session.start(command);
+                session = Session.connectExisting(command);
+                if (session == null) session = Session.start(command);
             }
             if (stopping) {
                 closeSession();
@@ -160,7 +167,7 @@ public final class ExternalMpvPlayer {
                 onUnavailable.run();
             }
         } finally {
-            if (session != null && !session.process.isAlive()) closeSession();
+            if (session != null && !session.isAlive()) closeSession();
             onStatus.accept(new Status(Phase.STOPPED, 0));
         }
     }
@@ -175,7 +182,7 @@ public final class ExternalMpvPlayer {
         while (shouldContinueRecovery(attempt, controls.isRepeating())) {
             if (Thread.interrupted()) throw new InterruptedException();
             try {
-                if (session == null || !session.process.isAlive()) {
+                if (session == null || !session.isAlive()) {
                     boolean intentionallyStopped = session != null && session.wasStoppedIntentionally();
                     closeSession();
                     if (intentionallyStopped) return;
@@ -188,7 +195,7 @@ public final class ExternalMpvPlayer {
                         onStatus.accept(retry);
                         session.showStatus(retry.text());
                         long deadline = System.nanoTime() + Duration.ofSeconds(recoveryDelaySeconds(attempt)).toNanos();
-                        while (System.nanoTime() < deadline && session.process.isAlive()) {
+                        while (System.nanoTime() < deadline && session.isAlive()) {
                             if (controls.refresh.getAndSet(false)) {
                                 manual = true;
                                 attempt = 0;
@@ -197,7 +204,7 @@ public final class ExternalMpvPlayer {
                             Thread.sleep(100);
                         }
                     }
-                    if (!session.process.isAlive()) {
+                    if (!session.isAlive()) {
                         boolean intentionallyStopped = session.wasStoppedIntentionally();
                         closeSession();
                         if (intentionallyStopped) return;
@@ -243,8 +250,12 @@ public final class ExternalMpvPlayer {
     }
 
     private void closeSession() {
+        closeSession(true);
+    }
+
+    private void closeSession(boolean terminateProcess) {
         if (session != null) {
-            session.close();
+            session.close(terminateProcess);
             session = null;
         }
     }
@@ -272,9 +283,13 @@ public final class ExternalMpvPlayer {
 
         static Session start(List<String> command) throws IOException {
             boolean windows = SystemUtils.IS_OS_WINDOWS;
-            Path directory = windows ? null : Files.createTempDirectory(Path.of("/tmp"), "uiptv-mpv-",
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            String endpoint = windows ? "\\\\.\\pipe\\uiptv-mpv-" + UUID.randomUUID() : directory.resolve("ipc").toString();
+            Path directory = windows ? null : endpointDirectory();
+            String endpoint = endpoint(directory, windows);
+            if (!windows) {
+                Files.createDirectories(directory);
+                Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
+            }
+            if (!windows) Files.deleteIfExists(Path.of(endpoint));
             List<String> launch = new ArrayList<>(command);
             launch.addAll(List.of("--input-ipc-server=" + endpoint, "--idle=yes", "--force-window=yes", "--terminal=no"));
             try {
@@ -290,14 +305,50 @@ public final class ExternalMpvPlayer {
             }
         }
 
+        static Session connectExisting(List<String> command) throws InterruptedException {
+            boolean windows = SystemUtils.IS_OS_WINDOWS;
+            Path directory = windows ? null : endpointDirectory();
+            String endpoint = endpoint(directory, windows);
+            try {
+                MpvJsonConnection connection = MpvJsonConnection.connect(endpoint, windows, 0);
+                JSONObject version = connection.command("get_property", "mpv-version");
+                if (!SUCCESS.equals(version.optString("error"))) {
+                    connection.close();
+                    return null;
+                }
+                Session session = new Session(command, null, null, endpoint);
+                session.connection = connection;
+                return session;
+            } catch (IOException _) {
+                return null;
+            }
+        }
+
+        private static Path endpointDirectory() {
+            String user = System.getProperty("user.name", "default");
+            String suffix = Integer.toUnsignedString(user.hashCode(), 36);
+            return Path.of(System.getProperty("java.io.tmpdir", "/tmp"), "uiptv-mpv-" + suffix);
+        }
+
+        private static String endpoint(Path directory, boolean windows) {
+            if (!windows) return directory.resolve("ipc").toString();
+            String user = System.getProperty("user.name", "default");
+            return "\\\\.\\pipe\\uiptv-mpv-" + Integer.toUnsignedString(user.hashCode(), 36);
+        }
+
+        private boolean isAlive() {
+            return process == null || process.isAlive();
+        }
+
         private void connect() throws IOException, InterruptedException {
             if (connection != null && connection.isClosed()) {
                 disconnect();
             }
             long deadline = System.nanoTime() + CONNECT_TIMEOUT;
-            while (connection == null && process.isAlive() && System.nanoTime() < deadline) {
+            while (connection == null && isAlive() && System.nanoTime() < deadline) {
                 try {
-                    connection = MpvJsonConnection.connect(endpoint, SystemUtils.IS_OS_WINDOWS, process.pid());
+                    connection = MpvJsonConnection.connect(endpoint, SystemUtils.IS_OS_WINDOWS,
+                            process == null ? 0 : process.pid());
                 } catch (IOException _) {
                     Thread.sleep(75);
                 }
@@ -316,7 +367,7 @@ public final class ExternalMpvPlayer {
             loadedMedia = true;
             requireSuccess(connection.command("set_property", "pause", false));
             PlaybackMonitor monitor = new PlaybackMonitor(resume, live, recovering, controls, onStatus);
-            while (process.isAlive()) {
+            while (isAlive()) {
                 Thread.sleep(350);
                 if (controls.refresh.getAndSet(false)) return MonitorResult.REFRESH;
                 Object[] command;
@@ -334,7 +385,7 @@ public final class ExternalMpvPlayer {
         }
 
         private boolean wasStoppedIntentionally() {
-            boolean cleanExit = !process.isAlive() && process.exitValue() == 0;
+            boolean cleanExit = process != null && !process.isAlive() && process.exitValue() == 0;
             if (connection == null) return cleanExit;
             try {
                 connection.drainAvailable();
@@ -451,10 +502,9 @@ public final class ExternalMpvPlayer {
             guideOverlay = new MpvGuideOverlay();
         }
 
-        private void close() {
+        private void close(boolean terminateProcess) {
             disconnect();
-            process.destroyForcibly();
-            deleteSocket(socketDirectory);
+            if (terminateProcess && process != null) process.destroyForcibly();
         }
 
         private static void deleteSocket(Path directory) {

@@ -369,6 +369,13 @@ public final class PlaybackUIService {
     private static void playExternalMpv(String playerPath, String url, Account account, Channel channel,
                                         PlayerChannelNavigation.Queue queue, ExternalMpvPlayer.RefreshUrl refresh,
                                         long sequence) {
+        Configuration configuration = ConfigurationService.getInstance().read();
+        if (configuration != null && !configuration.isMpvJsonIpcEnabled()) {
+            EXTERNAL_MPV.detach();
+            MPV_PANEL.shutdown();
+            com.uiptv.util.Platform.executeCommand(playerPath, url);
+            return;
+        }
         boolean live = account != null && !Account.NOT_LIVE_TV_CHANNELS.contains(account.getAction());
         var selection = MPV_PANEL.begin(account, channel, live, queue);
         var controls = EXTERNAL_MPV.play(playerPath, url, live, refresh,
