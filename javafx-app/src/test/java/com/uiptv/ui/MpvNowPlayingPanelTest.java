@@ -172,6 +172,7 @@ class MpvNowPlayingPanelTest {
             var queue = new PlayerChannelNavigation.Queue(
                     List.of(previous::incrementAndGet, () -> {}, next::incrementAndGet),
                     List.of("Previous", "Current", "Next"), 1);
+            PlayerChannelNavigation.setQueue(queue);
             var selection = panel.begin(null, null, false, queue);
             var controls = spy(new ExternalMpvPlayer.Controls());
             panel.connect(selection, controls);
@@ -188,8 +189,12 @@ class MpvNowPlayingPanelTest {
 
             assertTrue(rewindButton.isManaged());
             assertTrue(fastForwardButton.isManaged());
-            previousButton.fire();
             nextButton.fire();
+            assertEquals(1, setup.next().get());
+            PlayerChannelNavigation.setQueue(new PlayerChannelNavigation.Queue(
+                    List.of(setup.previous()::incrementAndGet, () -> {}, setup.next()::incrementAndGet),
+                    List.of("Previous", "Current", "Next"), 1));
+            previousButton.fire();
             rewindButton.fire();
             fastForwardButton.fire();
             assertEquals(1, setup.previous().get());
@@ -209,6 +214,53 @@ class MpvNowPlayingPanelTest {
             verify(setup.controls()).setRepeating(false);
             verify(setup.controls(), never()).refresh();
             setup.panel().shutdown();
+            PlayerChannelNavigation.clear();
+            return null;
+        });
+    }
+
+    @Test
+    void navigationRemainsAvailableDuringStartupAndAfterFailureAndUsesTheLatestQueuePosition() throws Exception {
+        record Setup(MpvNowPlayingPanel panel, HBox strip, List<AtomicInteger> actions,
+                     MpvNowPlayingPanel.Selection selection) {}
+        Setup setup = runOnFxThread(() -> {
+            var panel = new MpvNowPlayingPanel();
+            var strip = (HBox) panel.createControls();
+            new Scene(new VBox(strip));
+            List<AtomicInteger> actions = List.of(new AtomicInteger(), new AtomicInteger(), new AtomicInteger(),
+                    new AtomicInteger(), new AtomicInteger());
+            var queue = new PlayerChannelNavigation.Queue(
+                    actions.stream().<Runnable>map(counter -> counter::incrementAndGet).toList(),
+                    List.of("One", "Two", "Three", "Four", "Five"), 2);
+            PlayerChannelNavigation.setQueue(queue);
+            var selection = panel.begin(null, null, false, queue);
+            panel.connect(selection, new ExternalMpvPlayer.Controls());
+            return new Setup(panel, strip, actions, selection);
+        });
+
+        runOnFxThread(() -> {
+            ButtonBase previous = button(setup.strip(), I18n.tr("playerPreviousItem"));
+            ButtonBase next = button(setup.strip(), I18n.tr("playerNextItem"));
+            assertFalse(previous.isDisabled());
+            assertFalse(next.isDisabled());
+
+            next.fire();
+            next.fire();
+            assertEquals(1, setup.actions().get(3).get());
+            assertEquals(1, setup.actions().get(4).get());
+            assertTrue(next.isDisabled());
+            previous.fire();
+            assertEquals(2, setup.actions().get(3).get());
+            assertFalse(previous.isDisabled());
+
+            setup.panel().status(setup.selection(), new ExternalMpvPlayer.Status(ExternalMpvPlayer.Phase.STOPPED, 0));
+            assertTrue(setup.strip().isVisible());
+            assertTrue(setup.strip().isManaged());
+            assertFalse(previous.isDisabled());
+            previous.fire();
+            assertEquals(1, setup.actions().get(2).get());
+            setup.panel().shutdown();
+            PlayerChannelNavigation.clear();
             return null;
         });
     }

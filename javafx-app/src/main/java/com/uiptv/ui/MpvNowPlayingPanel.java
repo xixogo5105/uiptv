@@ -96,7 +96,6 @@ final class MpvNowPlayingPanel {
             if (selection != current) return;
             selection.status = status;
             if (status.phase() == Phase.STOPPED) {
-                current = null;
                 cancelGuide();
             } else if (selection.live && !selection.showedGuide && status.phase() == Phase.PLAYING) {
                 selection.showedGuide = true;
@@ -218,12 +217,10 @@ final class MpvNowPlayingPanel {
     }
 
     private void move(int offset) {
-        Selection selection = current;
-        if (selection == null || selection.queue == null) return;
-        int index = selection.queue.currentIndex() + offset;
-        if (index >= 0 && index < selection.queue.actions().size()) {
-            selection.queue.actions().get(index).run();
-        }
+        if (current == null) return;
+        if (offset < 0) PlayerChannelNavigation.previous();
+        else PlayerChannelNavigation.next();
+        render();
     }
 
     private void render() {
@@ -237,6 +234,8 @@ final class MpvNowPlayingPanel {
 
         boolean live = selection.live;
         boolean connected = selection.controls != null;
+        PlayerChannelNavigation.Queue queue = PlayerChannelNavigation.getQueue();
+        if (queue == null) queue = selection.queue;
         boolean transportReady = connected && switch (selection.status.phase()) {
             case PLAYING, PAUSED, BUFFERING -> true;
             default -> false;
@@ -248,8 +247,8 @@ final class MpvNowPlayingPanel {
 
         configureIcon(strip.previous, PREVIOUS_ICON, I18n.tr("playerPreviousItem"));
         configureIcon(strip.next, NEXT_ICON, I18n.tr("playerNextItem"));
-        strip.previous.setDisable(!transportReady || selection.queue == null || !selection.queue.canGoPrevious());
-        strip.next.setDisable(!transportReady || selection.queue == null || !selection.queue.canGoNext());
+        strip.previous.setDisable(queue == null || !queue.canGoPrevious());
+        strip.next.setDisable(queue == null || !queue.canGoNext());
         visible(strip.rewind, !live);
         visible(strip.fastForward, !live);
         visible(strip.repeat, true);
