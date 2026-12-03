@@ -50,12 +50,12 @@ public class PlayerOptionCard extends HBox {
         titleRow.setAlignment(Pos.CENTER_LEFT);
         titleRow.setMinWidth(0);
         titleRow.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(titleLabel, Priority.ALWAYS);
+        if (titleAccessory == null) {
+            HBox.setHgrow(titleLabel, Priority.ALWAYS);
+        }
         titleRow.getChildren().add(titleLabel);
         if (titleAccessory != null) {
-            Region spacer = new Region();
-            HBox.setHgrow(spacer, Priority.ALWAYS);
-            titleRow.getChildren().addAll(spacer, titleAccessory);
+            titleRow.getChildren().add(titleAccessory);
         }
 
         VBox headerBody = new VBox(5);
