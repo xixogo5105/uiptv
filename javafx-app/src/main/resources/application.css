@@ -3824,34 +3824,19 @@
 }
 
 .uiptv-dialog-glyph {
+    -fx-background-color: -uiptv-surface-muted;
     -fx-background-radius: 999;
+    -fx-border-color: derive(-uiptv-accent, 20%);
     -fx-border-radius: 999;
     -fx-border-width: 1;
 }
 
-.uiptv-dialog-glyph-text {
-    -fx-font-size: 1.42em;
-    -fx-font-weight: bold;
+.uiptv-dialog-glyph-background {
+    -fx-fill: -uiptv-accent;
 }
 
-.uiptv-dialog-glyph.uiptv-confirm-dialog {
-    -fx-background-color: #dbeafe;
-    -fx-border-color: #93c5fd;
-}
-
-.uiptv-dialog-glyph.uiptv-confirm-dialog .uiptv-dialog-glyph-text {
-    -fx-text-fill: #0b57d0;
-}
-
-.uiptv-dialog-glyph.uiptv-error-dialog,
-.uiptv-dialog-glyph.uiptv-warning-dialog {
-    -fx-background-color: #fee2e2;
-    -fx-border-color: #fca5a5;
-}
-
-.uiptv-dialog-glyph.uiptv-error-dialog .uiptv-dialog-glyph-text,
-.uiptv-dialog-glyph.uiptv-warning-dialog .uiptv-dialog-glyph-text {
-    -fx-text-fill: #b91c1c;
+.uiptv-dialog-glyph-mark {
+    -fx-fill: ladder(-uiptv-accent, #ffffff 49%, #111318 50%);
 }
 
 .uiptv-help-dialog {

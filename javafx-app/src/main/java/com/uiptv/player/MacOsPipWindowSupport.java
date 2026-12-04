@@ -4,8 +4,10 @@ import com.sun.jna.NativeLibrary;
 import com.sun.jna.NativeLong;
 import com.sun.jna.Pointer;
 import com.uiptv.util.I18n;
+import com.uiptv.widget.ThemedDialogSupport;
 import javafx.application.Platform;
 import javafx.scene.control.Alert;
+import javafx.stage.Window;
 import javafx.stage.Stage;
 
 import java.util.logging.Level;
@@ -104,6 +106,8 @@ final class MacOsPipWindowSupport {
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle(I18n.tr("commonInfo"));
         alert.setContentText(I18n.tr("pipNativeAccessMessage"));
+        Window ownerWindow = ThemedDialogSupport.activeOwnerWindow();
+        ThemedDialogSupport.prepare(alert, ownerWindow, "uiptv-alert-dialog");
         alert.show();
     }
 

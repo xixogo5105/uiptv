@@ -17,6 +17,7 @@ import javafx.scene.effect.ColorAdjust;
 import javafx.scene.effect.Effect;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.shape.SVGPath;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -112,6 +113,7 @@ public final class ThemedDialogSupport {
             case CONFIRMATION -> "uiptv-confirm-dialog";
             case ERROR -> "uiptv-error-dialog";
             case WARNING -> "uiptv-warning-dialog";
+            case INFORMATION -> "uiptv-info-dialog";
             default -> null;
         };
     }
@@ -120,15 +122,30 @@ public final class ThemedDialogSupport {
         return switch (alertType) {
             case CONFIRMATION -> I18n.tr("commonConfirm");
             case ERROR -> I18n.tr("commonError");
+            case INFORMATION -> I18n.tr("commonInfo");
             case WARNING -> I18n.tr("commonInfo");
             default -> "";
         };
     }
 
     private static StackPane createAlertGraphic(Alert.AlertType alertType) {
-        Label glyph = new Label(alertType == Alert.AlertType.CONFIRMATION ? "?" : "!");
-        glyph.getStyleClass().add("uiptv-dialog-glyph-text");
-        StackPane shell = new StackPane(glyph);
+        SVGPath backdrop = new SVGPath();
+        backdrop.setContent(alertType == Alert.AlertType.WARNING
+                ? "M22 3 L42 39 H2 Z"
+                : "M22 2 A20 20 0 1 0 22 42 A20 20 0 1 0 22 2 Z");
+        backdrop.getStyleClass().add("uiptv-dialog-glyph-background");
+
+        SVGPath glyph = new SVGPath();
+        glyph.setContent(switch (alertType) {
+            case CONFIRMATION -> "M17 14 C17 9 20.5 6 25 6 C30 6 33 9.5 33 14 C33 18 30.5 20.5 27 23 C24.5 24.8 24 26 24 29 H20 C20 24 21 21.5 24.5 19 C27 17.3 29 16 29 14 C29 11.8 27.5 10 25 10 C22.5 10 21 11.5 21 14 Z M22 33 A2.5 2.5 0 1 0 22 38 A2.5 2.5 0 1 0 22 33 Z";
+            case ERROR -> "M15 17 L19 13 L24 18 L29 13 L33 17 L28 22 L33 27 L29 31 L24 26 L19 31 L15 27 L20 22 Z";
+            case WARNING -> "M20 12 H24 V25 H20 Z M22 28 A2.5 2.5 0 1 0 22 33 A2.5 2.5 0 1 0 22 28 Z";
+            case INFORMATION -> "M20 18 H24 V34 H20 Z M22 9 A2.5 2.5 0 1 0 22 14 A2.5 2.5 0 1 0 22 9 Z";
+            default -> "";
+        });
+        glyph.getStyleClass().add("uiptv-dialog-glyph-mark");
+
+        StackPane shell = new StackPane(backdrop, glyph);
         shell.getStyleClass().addAll("uiptv-dialog-glyph", alertStyleClass(alertType));
         shell.setMinSize(44, 44);
         shell.setPrefSize(44, 44);

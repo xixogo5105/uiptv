@@ -94,6 +94,15 @@ class ThemeStylesheetResolverTest {
     }
 
     @Test
+    void dialogSvgGlyphsUseTheSelectedAccentInBothThemes() throws Exception {
+        for (boolean darkTheme : new boolean[]{false, true}) {
+            String css = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), darkTheme);
+            assertTrue(css.contains(".uiptv-dialog-glyph-background {\n    -fx-fill: -uiptv-accent;"));
+            assertTrue(css.contains(".uiptv-dialog-glyph-mark {\n    -fx-fill: ladder(-uiptv-accent, #ffffff 49%, #111318 50%);"));
+        }
+    }
+
+    @Test
     void selectedAccentRecoloursBlueShadesAndPreservesSemanticRed() {
         String css = ".root { -uiptv-accent: #0088ff; } .selected { -fx-background-color: #dbeafe; }"
                 + " .error { -fx-text-fill: #dc2626; }";
