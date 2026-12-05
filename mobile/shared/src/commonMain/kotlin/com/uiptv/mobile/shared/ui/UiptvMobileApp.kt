@@ -3397,6 +3397,27 @@ private fun RemoteSyncScreen(
         if (settingsPage == "sync") {
         SettingsPanel {
         ConfigurationIntro()
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    MobileMessages.text("mobileDesktopSyncHttpsTitle"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    MobileMessages.text("mobileDesktopSyncHttpsHelp"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
         CompactOutlinedTextField(
             value = host,
             onValueChange = ::updateHost,
