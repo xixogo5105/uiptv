@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -71,13 +72,17 @@ public final class ExternalMpvPlayer {
         return processOwned ? processAlive : ipcResponsive && !shutdownReceived;
     }
 
-    record Guide(String text, boolean pinned, long previewUntil) {
+    record Guide(String text, boolean pinned, long previewUntil, long dismissalId) {
+        Guide(String text, boolean pinned, long previewUntil) {
+            this(text, pinned, previewUntil, 0);
+        }
     }
 
     /** Commands belong to a single selection and are drained only by the IPC worker. */
     public static final class Controls {
         private final AtomicBoolean refresh = new AtomicBoolean();
         private final AtomicBoolean repeating = new AtomicBoolean();
+        private final AtomicLong guideDismissalSequence = new AtomicLong();
         private final AtomicReference<Guide> guide = new AtomicReference<>(new Guide("", false, 0));
         private final ArrayBlockingQueue<Object[]> commands = new ArrayBlockingQueue<>(16);
 
@@ -103,7 +108,12 @@ public final class ExternalMpvPlayer {
 
         public void setGuide(String text, boolean pinned, boolean preview) {
             long until = preview ? System.nanoTime() + Duration.ofSeconds(15).toNanos() : 0;
-            guide.set(new Guide(literalOsdText(text), pinned, until));
+            guide.set(new Guide(literalOsdText(text), pinned, until, guideDismissalSequence.get()));
+        }
+
+        public void dismissGuide() {
+            long dismissalId = guideDismissalSequence.incrementAndGet();
+            guide.updateAndGet(current -> new Guide(current.text(), false, 0, dismissalId));
         }
     }
 

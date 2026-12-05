@@ -8,10 +8,21 @@ import java.io.IOException;
 final class MpvGuideOverlay {
     private static final int GUIDE_ID = 1;
     private String displayed = "";
+    private long lastDismissalId;
+    private boolean suppressHoverUntilExit;
 
     void update(MpvJsonConnection connection, ExternalMpvPlayer.Guide guide) throws IOException, InterruptedException {
-        boolean show = !guide.text().isBlank() && (guide.pinned()
-                || System.nanoTime() < guide.previewUntil() || hoveringTitleArea(connection));
+        if (guide.dismissalId() != lastDismissalId) {
+            lastDismissalId = guide.dismissalId();
+            suppressHoverUntilExit = true;
+        }
+        boolean forced = guide.pinned() || System.nanoTime() < guide.previewUntil();
+        boolean hovering = false;
+        if (!forced) {
+            hovering = hoveringTitleArea(connection);
+            if (!hovering) suppressHoverUntilExit = false;
+        }
+        boolean show = !guide.text().isBlank() && (forced || (hovering && !suppressHoverUntilExit));
         String wanted = show ? guide.text() : "";
         if (wanted.equals(displayed)) return;
         if (wanted.isEmpty()) {

@@ -134,7 +134,8 @@ final class MpvNowPlayingPanel {
         guidePinned = pinned;
         Selection selection = current;
         if (selection == null || selection.controls == null) return;
-        selection.controls.setGuide(selection.guideText, pinned, false);
+        if (pinned) selection.controls.setGuide(selection.guideText, true, false);
+        else selection.controls.dismissGuide();
         if (pinned && selection.guideText.isEmpty()) requestGuide(false, true);
         render();
     }
