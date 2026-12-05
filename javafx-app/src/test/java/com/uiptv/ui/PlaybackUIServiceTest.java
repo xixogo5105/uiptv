@@ -47,6 +47,16 @@ class PlaybackUIServiceTest {
     }
 
     @Test
+    void startupMpvAttachRespectsTheIpcSetting() {
+        Configuration configuration = new Configuration();
+        assertTrue(PlaybackUIService.shouldAttachRunningMpv(configuration));
+
+        configuration.setMpvJsonIpcEnabled(false);
+        assertFalse(PlaybackUIService.shouldAttachRunningMpv(configuration));
+        assertFalse(PlaybackUIService.shouldAttachRunningMpv(null));
+    }
+
+    @Test
     void playbackRequest_defaultsAreApplied() throws Exception {
         PlaybackUIService.PlaybackRequest request = new PlaybackUIService.PlaybackRequest(sampleAccount(), sampleChannel(), null);
 

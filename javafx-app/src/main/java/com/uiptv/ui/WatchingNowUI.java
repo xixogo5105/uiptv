@@ -116,6 +116,7 @@ public class WatchingNowUI extends VBox {
         ColumnConstraints searchColumn = new ColumnConstraints();
         searchColumn.setPercentWidth(50);
         searchRow.getColumnConstraints().setAll(modeColumn, searchColumn);
+        searchRow.getChildren().clear();
         searchRow.addRow(0, modePillBar, searchTextField);
         searchRow.getStyleClass().add("search-row");
         searchRow.setAlignment(Pos.CENTER_LEFT);

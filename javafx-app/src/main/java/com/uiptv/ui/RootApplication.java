@@ -214,6 +214,7 @@ public class RootApplication extends Application {
             UiI18n.applySceneOrientation(scene);
             primaryStage.setScene(scene);
             applyMaximizedBounds(primaryStage);
+            PlaybackUIService.connectToRunningMpvOnStartup(bootConfiguration);
         });
     }
 

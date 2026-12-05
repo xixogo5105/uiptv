@@ -56,13 +56,36 @@ public final class PlaybackUIService {
     private static final MpvNowPlayingPanel MPV_PANEL = new MpvNowPlayingPanel();
     private static final AtomicReference<Future<?>> currentPlaybackResolution = new AtomicReference<>();
     private static final AtomicReference<Node> currentPlaybackSource = new AtomicReference<>();
+    private static final AtomicLong MPV_SELECTION_SEQUENCE = new AtomicLong();
 
     private PlaybackUIService() {
     }
 
     static void shutdownExternalMpv() {
+        MPV_SELECTION_SEQUENCE.incrementAndGet();
         MPV_PANEL.shutdown();
         EXTERNAL_MPV.shutdown();
+    }
+
+    public static void connectToRunningMpvOnStartup(Configuration configuration) {
+        if (!shouldAttachRunningMpv(configuration)) return;
+        long selectionSequence = MPV_SELECTION_SEQUENCE.get();
+        AtomicReference<MpvNowPlayingPanel.Selection> selection = new AtomicReference<>();
+        EXTERNAL_MPV.attachToExistingMpv((controls, initialStatus) -> runLater(() -> {
+            if (selectionSequence != MPV_SELECTION_SEQUENCE.get()) return;
+            MpvNowPlayingPanel.Selection attached = MPV_PANEL.beginAttachedSession();
+            selection.set(attached);
+            MPV_PANEL.connect(attached, controls);
+            MPV_PANEL.status(attached, initialStatus);
+        }), status -> {
+            if (selectionSequence != MPV_SELECTION_SEQUENCE.get()) return;
+            MpvNowPlayingPanel.Selection attached = selection.get();
+            if (attached != null) MPV_PANEL.status(attached, status);
+        });
+    }
+
+    static boolean shouldAttachRunningMpv(Configuration configuration) {
+        return configuration != null && configuration.isMpvJsonIpcEnabled();
     }
 
     public static Node createExternalMpvControls() {
@@ -369,6 +392,7 @@ public final class PlaybackUIService {
     private static void playExternalMpv(String playerPath, String url, Account account, Channel channel,
                                         PlayerChannelNavigation.Queue queue, ExternalMpvPlayer.RefreshUrl refresh,
                                         long sequence) {
+        MPV_SELECTION_SEQUENCE.incrementAndGet();
         Configuration configuration = ConfigurationService.getInstance().read();
         if (configuration != null && !configuration.isMpvJsonIpcEnabled()) {
             EXTERNAL_MPV.detach();

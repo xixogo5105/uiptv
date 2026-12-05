@@ -219,6 +219,38 @@ class MpvNowPlayingPanelTest {
     }
 
     @Test
+    void restoredIpcSessionDisplaysControlsWithoutChannelMetadata() throws Exception {
+        var panel = new MpvNowPlayingPanel();
+        runOnFxThread(() -> {
+            var strip = (HBox) panel.createControls();
+            new Scene(new VBox(strip));
+            var selection = panel.beginAttachedSession();
+            var controls = new ExternalMpvPlayer.Controls();
+            controls.setMuted(true);
+            panel.connect(selection, controls);
+            panel.status(selection, new ExternalMpvPlayer.Status(ExternalMpvPlayer.Phase.PLAYING, 0, true));
+            return null;
+        });
+        waitForFxEvents();
+
+        runOnFxThread(() -> {
+            HBox strip = (HBox) panel.createControls();
+            ButtonBase pause = button(strip, I18n.tr("mpvPause"));
+            ToggleButton mute = (ToggleButton) button(strip, I18n.tr("mpvUnmuteAudio"));
+            ButtonBase refresh = button(strip, I18n.tr("mpvRefreshStream"));
+            ToggleButton repeat = (ToggleButton) button(strip, I18n.tr("mpvRepeat"));
+            assertTrue(strip.isVisible());
+            assertFalse(pause.isDisabled());
+            assertFalse(mute.isDisabled());
+            assertTrue(mute.isSelected());
+            assertTrue(refresh.isDisabled());
+            assertTrue(repeat.isDisabled());
+            panel.shutdown();
+            return null;
+        });
+    }
+
+    @Test
     void controlsUseAccentStylesWithoutDefaultButtonInsets() throws Exception {
         runOnFxThread(() -> {
             var panel = new MpvNowPlayingPanel();
@@ -236,6 +268,7 @@ class MpvNowPlayingPanelTest {
             ButtonBase pauseButton = button(strip, I18n.tr("mpvPause"));
             ButtonBase previousButton = button(strip, I18n.tr("playerPreviousItem"));
             ToggleButton repeatButton = (ToggleButton) button(strip, I18n.tr("mpvRepeat"));
+            ToggleButton muteButton = (ToggleButton) button(strip, I18n.tr("mpvMuteAudio"));
             Button guideButton = (Button) button(strip, I18n.tr("epgWebPlayerNowNext"));
             assertEquals(Color.web("#f5f5f5"), strip.getBackground().getFills().getFirst().getFill());
             assertEquals(Color.TRANSPARENT, pauseButton.getBackground().getFills().getFirst().getFill());
@@ -264,6 +297,17 @@ class MpvNowPlayingPanelTest {
             assertTrue(((SVGPath) repeatButton.getGraphic()).getContent().contains("a1.5 1.5"));
             assertEquals(Color.TRANSPARENT, repeatButton.getBackground().getFills().getFirst().getFill());
             assertEquals(Color.TRANSPARENT, guideButton.getBackground().getFills().getFirst().getFill());
+
+            muteButton.setSelected(true);
+            root.applyCss();
+            assertEquals(Color.TRANSPARENT, muteButton.getBackground().getFills().getFirst().getFill());
+            muteButton.pseudoClassStateChanged(hover, true);
+            root.applyCss();
+            assertEquals(Color.web("#e7f9ed"), muteButton.getBackground().getFills().getFirst().getFill());
+            muteButton.pseudoClassStateChanged(hover, false);
+            muteButton.pseudoClassStateChanged(focused, true);
+            root.applyCss();
+            assertEquals(Color.TRANSPARENT, muteButton.getBackground().getFills().getFirst().getFill());
             panel.shutdown();
             return null;
         });

@@ -1741,6 +1741,13 @@
     -fx-border-insets: 0;
 }
 
+.mpv-mini-player .mpv-mini-button:selected {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-insets: 0;
+}
+
 .mpv-mini-player .mpv-mini-button:hover {
     -fx-background-color: -uiptv-header-action-hover-bg;
     -fx-background-insets: 0;
@@ -1749,7 +1756,7 @@
 }
 
 .mpv-mini-player .mpv-mini-button:focused {
-    -fx-border-color: -uiptv-accent;
+    -fx-border-color: transparent;
     -fx-border-insets: 0;
 }
 

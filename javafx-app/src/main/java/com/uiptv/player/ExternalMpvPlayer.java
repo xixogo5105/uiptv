@@ -21,6 +21,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** Owns one external MPV process and keeps provider recovery off the JavaFX thread. */
@@ -31,12 +32,26 @@ public final class ExternalMpvPlayer {
     private static final long CONNECT_TIMEOUT = Duration.ofSeconds(5).toNanos();
     private static final String SUCCESS = "success";
 
+    @FunctionalInterface
+    interface IpcConnectionFactory {
+        MpvJsonConnection connect(String endpoint, boolean windows, long processId) throws IOException;
+    }
+
     private final ExecutorService worker = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().name("external-mpv").factory());
+    private final IpcConnectionFactory ipcConnectionFactory;
     private Future<?> current;
     // Only the worker mutates the session. Shutdown can terminate its child immediately.
     private volatile Session session;
     private volatile boolean stopping;
+
+    public ExternalMpvPlayer() {
+        this(MpvJsonConnection::connect);
+    }
+
+    ExternalMpvPlayer(IpcConnectionFactory ipcConnectionFactory) {
+        this.ipcConnectionFactory = ipcConnectionFactory;
+    }
 
     @FunctionalInterface
     public interface RefreshUrl {
@@ -153,6 +168,53 @@ public final class ExternalMpvPlayer {
         return controls;
     }
 
+    /** Connects to the existing UIPTV MPV endpoint without starting MPV or replacing its media. */
+    public synchronized void attachToExistingMpv(BiConsumer<Controls, Status> onConnected,
+                                                  Consumer<Status> onStatus) {
+        if (stopping) return;
+        suspendRecovery();
+        try {
+            current = worker.submit(() -> attachExisting(onConnected, onStatus));
+        } catch (RejectedExecutionException _) {
+            // Application shutdown is in progress.
+        }
+    }
+
+    private void attachExisting(BiConsumer<Controls, Status> onConnected, Consumer<Status> onStatus) {
+        Session attached = null;
+        Controls controls = new Controls();
+        boolean connected = false;
+        try {
+            long deadline = System.nanoTime() + CONNECT_TIMEOUT;
+            do {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                attached = Session.connectExisting(List.of(), ipcConnectionFactory);
+                if (attached != null) break;
+                if (System.nanoTime() < deadline) Thread.sleep(150);
+            } while (System.nanoTime() < deadline);
+
+            if (attached == null || stopping) return;
+            session = attached;
+            Status initialStatus = attached.readAttachedStatus(controls);
+            if (stopping || Thread.currentThread().isInterrupted()) return;
+            onConnected.accept(controls, initialStatus);
+            connected = true;
+            attached.monitorAttachedControls(controls, initialStatus, onStatus);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException _) {
+            // A missing or closing MPV instance is normal during startup discovery.
+        } finally {
+            if (attached != null) {
+                if (session == attached) session = null;
+                attached.close(false);
+            }
+            if (connected && !Thread.currentThread().isInterrupted()) {
+                onStatus.accept(new Status(Phase.STOPPED, 0, controls.isMuted()));
+            }
+        }
+    }
+
     /** A newer selection cancels polling and any pending token or URL refresh. */
     public synchronized void suspendRecovery() {
         if (current != null) {
@@ -188,7 +250,7 @@ public final class ExternalMpvPlayer {
                 closeSession(session.process != null);
             }
             if (session == null) {
-                session = Session.connectExisting(command);
+                session = Session.connectExisting(command, ipcConnectionFactory);
                 if (session == null) session = Session.start(command);
             }
             if (stopping) {
@@ -343,12 +405,13 @@ public final class ExternalMpvPlayer {
             }
         }
 
-        static Session connectExisting(List<String> command) throws InterruptedException {
+        static Session connectExisting(List<String> command, IpcConnectionFactory ipcConnectionFactory)
+                throws InterruptedException {
             boolean windows = SystemUtils.IS_OS_WINDOWS;
             Path directory = windows ? null : endpointDirectory();
             String endpoint = endpoint(directory, windows);
             try {
-                MpvJsonConnection connection = MpvJsonConnection.connect(endpoint, windows, 0);
+                MpvJsonConnection connection = ipcConnectionFactory.connect(endpoint, windows, 0);
                 JSONObject version = connection.command("get_property", "mpv-version");
                 if (!SUCCESS.equals(version.optString("error"))) {
                     connection.close();
@@ -441,6 +504,37 @@ public final class ExternalMpvPlayer {
                 if (live) guideOverlay.update(connection, controls.guide.get());
             }
             return wasStoppedIntentionally() ? MonitorResult.FINISHED : MonitorResult.FAILED;
+        }
+
+        private Status readAttachedStatus(Controls controls) throws IOException, InterruptedException {
+            connect();
+            boolean paused = connection.command("get_property", "pause").optBoolean("data", false);
+            boolean muted = connection.command("get_property", "mute").optBoolean("data", false);
+            boolean buffering = connection.command("get_property", "paused-for-cache").optBoolean("data", false);
+            controls.updateMuted(muted);
+            return new Status(paused ? Phase.PAUSED : buffering ? Phase.BUFFERING : Phase.PLAYING, 0, muted);
+        }
+
+        private void monitorAttachedControls(Controls controls, Status initialStatus, Consumer<Status> onStatus)
+                throws IOException, InterruptedException {
+            Status previous = initialStatus;
+            while (isAlive()) {
+                Object[] command;
+                while ((command = controls.commands.poll()) != null) {
+                    connection.command(command);
+                }
+                boolean paused = connection.command("get_property", "pause").optBoolean("data", false);
+                boolean muted = connection.command("get_property", "mute").optBoolean("data", controls.isMuted());
+                controls.updateMuted(muted);
+                boolean buffering = connection.command("get_property", "paused-for-cache").optBoolean("data", false);
+                Status next = new Status(paused ? Phase.PAUSED : buffering ? Phase.BUFFERING : Phase.PLAYING,
+                        0, muted);
+                if (!next.equals(previous)) {
+                    onStatus.accept(next);
+                    previous = next;
+                }
+                Thread.sleep(350);
+            }
         }
 
         private boolean wasStoppedIntentionally() {

@@ -39,8 +39,10 @@ final class MpvNowPlayingPanel {
     private static final String FORWARD_ICON = "M1 3l7 5-7 5z M8 3l7 5-7 5z";
     private static final String PLAY_ICON = "M4 1l11 7-11 7z";
     private static final String PAUSE_ICON = "M3 1h4v14H3z M9 1h4v14H9z";
-    private static final String SOUND_ICON = "M1 6v8h4l6 5V1L5 6H1z M14 7a5 5 0 0 1 0 6 M16 4a9 9 0 0 1 0 12";
-    private static final String MUTED_ICON = "M1 6v8h4l6 5V1L5 6H1z M14 8l5 5m0-5-5 5";
+    private static final String SOUND_ICON =
+            "M1 6v8h4l6 5V1L5 6H1z M13.5 7.3c2.8 1.4 2.8 6 0 7.4v2c4.8-1.8 4.8-9.6 0-11.4z M16 4.3c4.6 3.1 4.6 10.3 0 13.4v2c6.8-3.4 6.8-14 0-17.4z";
+    private static final String MUTED_ICON =
+            "M1 6v8h4l6 5V1L5 6H1z M14 8.5 15.4 7.1 18.2 9.9 21 7.1l1.4 1.4-2.8 2.8 2.8 2.8-1.4 1.4-2.8-2.8-2.8 2.8-1.4-1.4 2.8-2.8z";
     private static final String REPEAT_ICON =
             "M7 7h10v3l4-4-4-4v3H7a5 5 0 0 0-5 5v1h2v-1a3 3 0 0 1 3-3zm10 10H7v-3l-4 4 4 4v-3h10a5 5 0 0 0 5-5v-1h-2v1a3 3 0 0 1-3 3z";
     private static final String REPEAT_ENABLED_DOT =
@@ -67,6 +69,7 @@ final class MpvNowPlayingPanel {
         private ExternalMpvPlayer.Controls controls;
         private ExternalMpvPlayer.Status status = new ExternalMpvPlayer.Status(Phase.STARTING, 0);
         private boolean showedGuide;
+        private boolean attachedSession;
         private String guideText = "";
 
         private Selection(Account account, Channel channel, boolean live, PlayerChannelNavigation.Queue queue) {
@@ -89,6 +92,13 @@ final class MpvNowPlayingPanel {
         dismissed = false;
         render();
         return current;
+    }
+
+    Selection beginAttachedSession() {
+        Selection selection = begin(null, null, false, null);
+        selection.attachedSession = true;
+        render();
+        return selection;
     }
 
     void connect(Selection selection, ExternalMpvPlayer.Controls controls) {
@@ -285,8 +295,9 @@ final class MpvNowPlayingPanel {
         strip.repeat.setSelected(repeating);
         configureIcon(strip.repeat, repeating ? REPEAT_ICON + REPEAT_ENABLED_DOT : REPEAT_ICON,
                 I18n.tr("mpvRepeat"));
-        strip.repeat.setDisable(!transportReady);
-        strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING);
+        strip.repeat.setDisable(!transportReady || selection.attachedSession);
+        strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING
+                || selection.attachedSession);
         visible(strip.guide, live);
         strip.guide.setDisable(!connected || selection.channel == null);
         strip.guide.getTooltip().setText(selection.guideText.isEmpty()
