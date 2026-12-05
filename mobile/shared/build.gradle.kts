@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.gradle.api.artifacts.VersionCatalogsExtension
 import java.util.Properties
 import java.io.File
 
@@ -26,11 +27,18 @@ val xcodeAvailable = if (System.getProperty("os.name").contains("Mac", ignoreCas
 } else {
     providers.provider { false }
 }
+val androidVersions = extensions.getByType<VersionCatalogsExtension>().named("libs")
+val compileSdkApiLevel = androidVersions.findVersion("android-compile-sdk").get().requiredVersion.toInt()
+val compileSdkMinorApiLevel = androidVersions.findVersion("android-compile-sdk-minor").get().requiredVersion.toInt()
 
 kotlin {
     android {
         namespace = "com.uiptv.mobile.shared"
-        compileSdk = libs.versions.android.compile.sdk.get().toInt()
+        compileSdk {
+            version = release(compileSdkApiLevel) {
+                minorApiLevel = compileSdkMinorApiLevel
+            }
+        }
         minSdk = libs.versions.android.min.sdk.get().toInt()
 
         withHostTestBuilder {}

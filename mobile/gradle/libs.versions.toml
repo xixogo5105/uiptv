@@ -1,6 +1,7 @@
 [versions]
 agp = "9.5.3"
 android-compile-sdk = "37"
+android-compile-sdk-minor = "1"
 android-min-sdk = "24"
 android-target-sdk = "36"
 compose-multiplatform = "1.13.0"

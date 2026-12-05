@@ -1,4 +1,5 @@
 import java.util.zip.ZipFile
+import org.gradle.api.artifacts.VersionCatalogsExtension
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,6 +11,9 @@ val releaseKeystorePath = providers.environmentVariable("UIPTV_ANDROID_KEYSTORE"
 val releaseKeystorePassword = providers.environmentVariable("UIPTV_ANDROID_KEYSTORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("UIPTV_ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("UIPTV_ANDROID_KEY_PASSWORD").orNull
+val androidVersions = extensions.getByType<VersionCatalogsExtension>().named("libs")
+val compileSdkApiLevel = androidVersions.findVersion("android-compile-sdk").get().requiredVersion.toInt()
+val compileSdkMinorApiLevel = androidVersions.findVersion("android-compile-sdk-minor").get().requiredVersion.toInt()
 val pinnedLibmpvCommitFile = layout.projectDirectory.file("../../scripts/libmpv-android.ref")
 val pinnedLibmpvCommit = pinnedLibmpvCommitFile.asFile.readText().trim()
 val hasReleaseSigning = listOf(
@@ -51,7 +55,11 @@ tasks.matching { task ->
 
 android {
     namespace = "com.uiptv.mobile.android"
-    compileSdk = libs.versions.android.compile.sdk.get().toInt()
+    compileSdk {
+        version = release(compileSdkApiLevel) {
+            minorApiLevel = compileSdkMinorApiLevel
+        }
+    }
 
     defaultConfig {
         applicationId = "com.uiptv.mobile"
