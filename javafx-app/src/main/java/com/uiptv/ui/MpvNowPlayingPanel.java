@@ -39,6 +39,8 @@ final class MpvNowPlayingPanel {
     private static final String FORWARD_ICON = "M1 3l7 5-7 5z M8 3l7 5-7 5z";
     private static final String PLAY_ICON = "M4 1l11 7-11 7z";
     private static final String PAUSE_ICON = "M3 1h4v14H3z M9 1h4v14H9z";
+    private static final String SOUND_ICON = "M1 6v8h4l6 5V1L5 6H1z M14 7a5 5 0 0 1 0 6 M16 4a9 9 0 0 1 0 12";
+    private static final String MUTED_ICON = "M1 6v8h4l6 5V1L5 6H1z M14 8l5 5m0-5-5 5";
     private static final String REPEAT_ICON =
             "M7 7h10v3l4-4-4-4v3H7a5 5 0 0 0-5 5v1h2v-1a3 3 0 0 1 3-3zm10 10H7v-3l-4 4 4 4v-3h10a5 5 0 0 0 5-5v-1h-2v1a3 3 0 0 1-3 3z";
     private static final String REPEAT_ENABLED_DOT =
@@ -218,6 +220,24 @@ final class MpvNowPlayingPanel {
         return text == null ? "" : text.replaceAll("[\\p{Cntrl}]", " ").strip();
     }
 
+    private void togglePause() {
+        Selection selection = current;
+        if (selection == null || selection.controls == null) return;
+        boolean paused = selection.status.phase() != Phase.PAUSED;
+        selection.controls.setPaused(paused);
+        selection.status = new ExternalMpvPlayer.Status(paused ? Phase.PAUSED : Phase.PLAYING,
+                selection.status.attempt(), selection.controls.isMuted());
+        render();
+    }
+
+    private void setMuted(boolean muted) {
+        Selection selection = current;
+        if (selection == null || selection.controls == null) return;
+        selection.controls.setMuted(muted);
+        selection.status = new ExternalMpvPlayer.Status(selection.status.phase(), selection.status.attempt(), muted);
+        render();
+    }
+
     private void move(int offset) {
         if (current == null) return;
         if (offset < 0) PlayerChannelNavigation.previous();
@@ -242,9 +262,14 @@ final class MpvNowPlayingPanel {
         // recovers. Keep transport controls stable across next/previous switches.
         boolean transportReady = connected && selection.status.phase() != Phase.STOPPED;
         boolean paused = selection.status.phase() == Phase.PAUSED;
+        boolean muted = connected ? selection.controls.isMuted() : selection.status.muted();
         strip.setAccessibleText(I18n.tr("mpvNowPlaying") + " · " + selection.title + " · " + selection.status.text());
         configureIcon(strip.pause, paused ? PLAY_ICON : PAUSE_ICON, paused ? I18n.tr("autoPlay") : I18n.tr("mpvPause"));
         strip.pause.setDisable(!transportReady);
+        strip.mute.setSelected(muted);
+        configureIcon(strip.mute, muted ? MUTED_ICON : SOUND_ICON,
+                I18n.tr(muted ? "mpvUnmuteAudio" : "mpvMuteAudio"));
+        strip.mute.setDisable(!connected || selection.status.phase() == Phase.STOPPED);
 
         configureIcon(strip.previous, PREVIOUS_ICON, I18n.tr("playerPreviousItem"));
         configureIcon(strip.next, NEXT_ICON, I18n.tr("playerNextItem"));
@@ -310,6 +335,7 @@ final class MpvNowPlayingPanel {
         private final Button previous = iconButton(new Button(), PREVIOUS_ICON, I18n.tr("playerPreviousItem"), 26);
         private final Button rewind = iconButton(new Button(), REWIND_ICON, I18n.tr("mpvRewind"), 26);
         private final Button pause = iconButton(new Button(), PAUSE_ICON, I18n.tr("mpvPause"), 34);
+        private final ToggleButton mute = muteButton();
         private final Button fastForward = iconButton(new Button(), FORWARD_ICON, I18n.tr("mpvFastForward"), 26);
         private final Button next = iconButton(new Button(), NEXT_ICON, I18n.tr("playerNextItem"), 26);
         private final ToggleButton repeat = repeatButton();
@@ -326,18 +352,25 @@ final class MpvNowPlayingPanel {
             rewind.setOnAction(_ -> command(controls -> controls.seek(-10)));
             fastForward.setOnAction(_ -> command(controls -> controls.seek(10)));
             next.setOnAction(_ -> move(1));
-            pause.setOnAction(_ -> command(ExternalMpvPlayer.Controls::togglePause));
+            pause.setOnAction(_ -> togglePause());
+            mute.setOnAction(_ -> setMuted(mute.isSelected()));
             repeat.setOnAction(_ -> setRepeating(repeat.isSelected()));
             refresh.setOnAction(_ -> command(ExternalMpvPlayer.Controls::refresh));
             guide.setOnAction(_ -> showGuide());
             Button close = iconButton(new Button(), CLOSE_ICON, I18n.tr("commonClose"), 26);
             close.setOnAction(_ -> dismiss());
-            getChildren().setAll(previous, rewind, pause, fastForward, next, repeat, refresh, guide, close);
+            getChildren().setAll(previous, rewind, pause, mute, fastForward, next, repeat, refresh, guide, close);
         }
     }
 
     private static ToggleButton repeatButton() {
         ToggleButton button = iconButton(new ToggleButton(), REPEAT_ICON, I18n.tr("mpvRepeat"), 26);
+        button.getStyleClass().add("mpv-mini-toggle-icon-only");
+        return button;
+    }
+
+    private static ToggleButton muteButton() {
+        ToggleButton button = iconButton(new ToggleButton(), SOUND_ICON, I18n.tr("mpvMuteAudio"), 26);
         button.getStyleClass().add("mpv-mini-toggle-icon-only");
         return button;
     }

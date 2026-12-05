@@ -13,7 +13,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -45,7 +45,11 @@ public final class ExternalMpvPlayer {
 
     public enum Phase { STARTING, PLAYING, PAUSED, BUFFERING, REFRESHING, RETRYING, STOPPED }
 
-    public record Status(Phase phase, int attempt) {
+    public record Status(Phase phase, int attempt, boolean muted) {
+        public Status(Phase phase, int attempt) {
+            this(phase, attempt, false);
+        }
+
         public String text() {
             return switch (phase) {
                 case STARTING -> I18n.tr("commonLoading");
@@ -82,16 +86,30 @@ public final class ExternalMpvPlayer {
     public static final class Controls {
         private final AtomicBoolean refresh = new AtomicBoolean();
         private final AtomicBoolean repeating = new AtomicBoolean();
+        private final AtomicBoolean muted = new AtomicBoolean();
         private final AtomicLong guidePreviewSequence = new AtomicLong();
         private final AtomicReference<Guide> guide = new AtomicReference<>(new Guide("", 0));
-        private final ArrayBlockingQueue<Object[]> commands = new ArrayBlockingQueue<>(16);
+        private final ConcurrentLinkedQueue<Object[]> commands = new ConcurrentLinkedQueue<>();
 
         public void refresh() {
             refresh.set(true);
         }
 
-        public void togglePause() {
-            commands.offer(new Object[]{"cycle", "pause"});
+        public void setPaused(boolean paused) {
+            commands.offer(new Object[]{"set_property", "pause", paused});
+        }
+
+        public boolean isMuted() {
+            return muted.get();
+        }
+
+        public void setMuted(boolean mute) {
+            muted.set(mute);
+            commands.offer(new Object[]{"set_property", "mute", mute});
+        }
+
+        private void updateMuted(boolean mute) {
+            muted.set(mute);
         }
 
         public void seek(int seconds) {
@@ -457,6 +475,7 @@ public final class ExternalMpvPlayer {
             private boolean needsSeek;
             private boolean recovering;
             private Phase phase;
+            private boolean muted;
 
             private PlaybackMonitor(ResumePosition resume, boolean live, boolean recovering, Controls controls,
                                     Consumer<Status> onStatus) {
@@ -470,6 +489,8 @@ public final class ExternalMpvPlayer {
 
             private MonitorResult sample() throws IOException, InterruptedException {
                 boolean paused = connection.command("get_property", "pause").optBoolean("data", false);
+                boolean muted = connection.command("get_property", "mute").optBoolean("data", controls.isMuted());
+                controls.updateMuted(muted);
                 boolean buffering = connection.command("get_property", "paused-for-cache").optBoolean("data", false);
                 double time = connection.command("get_property", "time-pos").optDouble("data", Double.NaN);
                 String end = connection.takeEndReason();
@@ -506,14 +527,15 @@ public final class ExternalMpvPlayer {
                 lastTime = time;
                 publish(paused ? Phase.PAUSED : buffering || now - lastProgressAt >= BUFFER_NOTICE ? Phase.BUFFERING
                         : progressing || phase == Phase.PLAYING ? Phase.PLAYING
-                        : Phase.STARTING);
+                        : Phase.STARTING, muted);
                 return null;
             }
 
-            private void publish(Phase next) throws InterruptedException {
-                if (phase == next) return;
+            private void publish(Phase next, boolean muted) throws InterruptedException {
+                if (phase == next && this.muted == muted) return;
                 phase = next;
-                Status status = new Status(next, 0);
+                this.muted = muted;
+                Status status = new Status(next, 0, muted);
                 onStatus.accept(status);
                 if (next == Phase.BUFFERING) showStatus(status.text());
             }

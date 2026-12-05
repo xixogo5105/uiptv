@@ -87,7 +87,7 @@ class MpvNowPlayingPanelTest {
             new Scene(new VBox(strip));
             panel.begin(null, null, true, null);
 
-            assertEquals(9, strip.getChildren().size());
+            assertEquals(10, strip.getChildren().size());
             var buttons = strip.getChildren().stream().map(ButtonBase.class::cast).toList();
             for (var button : buttons) {
                 assertNotNull(button.getGraphic());
@@ -96,7 +96,8 @@ class MpvNowPlayingPanelTest {
             }
             assertEquals(I18n.tr("mpvPause"), buttons.get(2).getAccessibleText());
             assertTrue(buttons.get(2).getPrefWidth() > buttons.get(0).getPrefWidth());
-            assertTrue(buttons.get(5).isManaged());
+            assertEquals(I18n.tr("mpvMuteAudio"), buttons.get(3).getAccessibleText());
+            assertTrue(buttons.get(6).isManaged());
             panel.shutdown();
             return null;
         });
@@ -175,6 +176,43 @@ class MpvNowPlayingPanelTest {
             guide.fire();
             verify(setup.controls(), org.mockito.Mockito.times(2))
                     .setGuide("Test channel\nNow — News", true);
+            setup.panel().shutdown();
+            return null;
+        });
+    }
+
+    @Test
+    void muteAndPauseButtonsApplyEachRapidClickOnce() throws Exception {
+        record Setup(MpvNowPlayingPanel panel, HBox strip, MpvNowPlayingPanel.Selection selection,
+                     ExternalMpvPlayer.Controls controls) {}
+        Setup setup = runOnFxThread(() -> {
+            var panel = new MpvNowPlayingPanel();
+            var strip = (HBox) panel.createControls();
+            new Scene(new VBox(strip));
+            var selection = panel.begin(null, null, false, null);
+            var controls = spy(new ExternalMpvPlayer.Controls());
+            panel.connect(selection, controls);
+            panel.status(selection, new ExternalMpvPlayer.Status(ExternalMpvPlayer.Phase.PLAYING, 0));
+            return new Setup(panel, strip, selection, controls);
+        });
+        waitForFxEvents();
+
+        runOnFxThread(() -> {
+            ButtonBase pause = button(setup.strip(), I18n.tr("mpvPause"));
+            ToggleButton mute = (ToggleButton) button(setup.strip(), I18n.tr("mpvMuteAudio"));
+            pause.fire();
+            pause.fire();
+            mute.fire();
+            assertTrue(mute.isSelected());
+            assertEquals(I18n.tr("mpvUnmuteAudio"), mute.getAccessibleText());
+            mute.fire();
+            assertFalse(mute.isSelected());
+            assertEquals(I18n.tr("mpvMuteAudio"), mute.getAccessibleText());
+
+            verify(setup.controls()).setPaused(true);
+            verify(setup.controls()).setPaused(false);
+            verify(setup.controls()).setMuted(true);
+            verify(setup.controls()).setMuted(false);
             setup.panel().shutdown();
             return null;
         });
