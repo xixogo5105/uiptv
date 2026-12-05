@@ -2153,6 +2153,7 @@ public abstract class BaseWatchingNowUI extends VBox implements SearchTarget {
         if (item == null || item.channel == null || item.account == null) {
             return;
         }
+        seriesGrid.setActiveItem(data);
 
         // Optimistically update UI
         selectWatchingNowEpisodeForPlayback(data, item);

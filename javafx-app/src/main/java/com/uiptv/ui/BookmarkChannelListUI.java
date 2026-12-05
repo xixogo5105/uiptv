@@ -1510,6 +1510,7 @@ public class BookmarkChannelListUI extends HBox implements SearchTarget {
         if (item == null) {
             return;
         }
+        bookmarkGrid.setActiveItem(item);
         // This happens in the double-click handler, before account/channel
         // resolution, so the acknowledgement is visible immediately.
         setCursor(Cursor.WAIT);

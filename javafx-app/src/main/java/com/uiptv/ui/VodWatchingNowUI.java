@@ -894,6 +894,7 @@ public class VodWatchingNowUI extends VBox implements SearchTarget {
         if (data == null || data.playbackChannel == null) {
             return;
         }
+        vodGrid.setActiveItem(data);
         vodGrid.selectItems(List.of(data));
         vodGrid.scrollFocusedItemIntoView();
         PlayerChannelNavigation.Queue navigationQueue = PlayerChannelNavigation.createQueue(

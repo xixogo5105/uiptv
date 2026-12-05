@@ -51,6 +51,7 @@ final class MpvNowPlayingPanel {
     private final List<ControlStrip> attachedStrips = new ArrayList<>();
     private Selection current;
     private boolean dismissed;
+    private boolean repeating;
     private FutureTask<Void> guideTask;
     private long guideGeneration;
     private PauseTransition guideRollover;
@@ -65,7 +66,6 @@ final class MpvNowPlayingPanel {
         private ExternalMpvPlayer.Controls controls;
         private ExternalMpvPlayer.Status status = new ExternalMpvPlayer.Status(Phase.STARTING, 0);
         private boolean showedGuide;
-        private boolean repeating;
         private String guideText = "";
 
         private Selection(Account account, Channel channel, boolean live, PlayerChannelNavigation.Queue queue) {
@@ -88,6 +88,7 @@ final class MpvNowPlayingPanel {
 
     void connect(Selection selection, ExternalMpvPlayer.Controls controls) {
         selection.controls = controls;
+        if (repeating) controls.setRepeating(true);
         if (selection == current) render();
     }
 
@@ -256,8 +257,8 @@ final class MpvNowPlayingPanel {
         configureIcon(strip.fastForward, FORWARD_ICON, I18n.tr("mpvFastForward"));
         strip.rewind.setDisable(!transportReady);
         strip.fastForward.setDisable(!transportReady);
-        strip.repeat.setSelected(selection.repeating);
-        configureIcon(strip.repeat, selection.repeating ? REPEAT_ICON + REPEAT_ENABLED_DOT : REPEAT_ICON,
+        strip.repeat.setSelected(repeating);
+        configureIcon(strip.repeat, repeating ? REPEAT_ICON + REPEAT_ENABLED_DOT : REPEAT_ICON,
                 I18n.tr("mpvRepeat"));
         strip.repeat.setDisable(!transportReady);
         strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING);
@@ -295,7 +296,7 @@ final class MpvNowPlayingPanel {
     private void setRepeating(boolean repeat) {
         Selection selection = current;
         if (selection == null) return;
-        selection.repeating = repeat;
+        repeating = repeat;
         render();
         if (selection.controls != null) {
             selection.controls.setRepeating(repeat);

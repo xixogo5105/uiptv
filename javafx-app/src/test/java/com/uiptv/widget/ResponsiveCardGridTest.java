@@ -393,7 +393,7 @@ class ResponsiveCardGridTest {
     }
 
     @Test
-    void activatingAnotherGridMovesTheSinglePlayingIndicator() throws Exception {
+    void settingActivePlaybackItemMovesTheSinglePlayingIndicator() throws Exception {
         CardGridIndicatorSnapshot snapshot = runOnFxThread(() -> {
             ResponsiveCardGrid<String> firstGrid = createIndicatorGrid();
             ResponsiveCardGrid<String> secondGrid = createIndicatorGrid();
@@ -406,9 +406,9 @@ class ResponsiveCardGridTest {
             PlayingCardIndicator firstIndicator = findIndicator(firstCard);
             PlayingCardIndicator secondIndicator = findIndicator(secondCard);
 
-            Event.fireEvent(firstCard, mouseClick(firstCard, 2, false, false));
+            firstGrid.setActiveItem("one");
             boolean firstVisibleInitially = firstIndicator.isVisible();
-            Event.fireEvent(secondCard, mouseClick(secondCard, 2, false, false));
+            secondGrid.setActiveItem("one");
 
             return new CardGridIndicatorSnapshot(
                     firstVisibleInitially,

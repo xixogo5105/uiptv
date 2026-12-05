@@ -1332,6 +1332,14 @@ public class ResponsiveCardGrid<T> extends StackPane {
         updateSelectionStyles();
     }
 
+    /** Marks an item as the one currently driving playback in this grid. */
+    public void setActiveItem(T item) {
+        if (item == null || !items.contains(item)) {
+            return;
+        }
+        setActivatedItem(item);
+    }
+
     private void clearActivatedItem() {
         activatedItem = null;
         applyActivatedStyles(cardsByItem);

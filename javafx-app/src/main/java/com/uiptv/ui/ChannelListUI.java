@@ -2504,6 +2504,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
         if (item == null) {
             return;
         }
+        channelGrid.setActiveItem(item);
         if (!ensureCensoredAccess(item)) {
             return;
         }
