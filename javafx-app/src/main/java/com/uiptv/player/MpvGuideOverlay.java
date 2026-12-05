@@ -8,21 +8,10 @@ import java.io.IOException;
 final class MpvGuideOverlay {
     private static final int GUIDE_ID = 1;
     private String displayed = "";
-    private long lastDismissalId;
-    private boolean suppressHoverUntilExit;
 
     void update(MpvJsonConnection connection, ExternalMpvPlayer.Guide guide) throws IOException, InterruptedException {
-        if (guide.dismissalId() != lastDismissalId) {
-            lastDismissalId = guide.dismissalId();
-            suppressHoverUntilExit = true;
-        }
-        boolean forced = guide.pinned() || System.nanoTime() < guide.previewUntil();
-        boolean hovering = false;
-        if (!forced) {
-            hovering = hoveringTitleArea(connection);
-            if (!hovering) suppressHoverUntilExit = false;
-        }
-        boolean show = !guide.text().isBlank() && (forced || (hovering && !suppressHoverUntilExit));
+        boolean previewing = guide.previewUntil() > System.nanoTime();
+        boolean show = !guide.text().isBlank() && previewing;
         String wanted = show ? guide.text() : "";
         if (wanted.equals(displayed)) return;
         if (wanted.isEmpty()) {
@@ -41,16 +30,5 @@ final class MpvGuideOverlay {
         if (displayed.isEmpty()) return;
         JSONObject result = connection.command("osd-overlay", GUIDE_ID, "none", "");
         if ("success".equals(result.optString("error"))) displayed = "";
-    }
-
-    private boolean hoveringTitleArea(MpvJsonConnection connection) throws IOException, InterruptedException {
-        JSONObject mouse = connection.command("get_property", "mouse-pos").optJSONObject("data");
-        if (mouse == null || !mouse.optBoolean("hover")) return false;
-        double height = connection.command("get_property", "osd-height").optDouble("data");
-        return inTitleArea(mouse.optDouble("y"), height);
-    }
-
-    static boolean inTitleArea(double y, double height) {
-        return height > 0 && y >= 0 && y <= height && (y <= height * 0.12 || y >= height * 0.82);
     }
 }

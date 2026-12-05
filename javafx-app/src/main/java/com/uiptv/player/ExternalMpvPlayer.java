@@ -72,9 +72,9 @@ public final class ExternalMpvPlayer {
         return processOwned ? processAlive : ipcResponsive && !shutdownReceived;
     }
 
-    record Guide(String text, boolean pinned, long previewUntil, long dismissalId) {
-        Guide(String text, boolean pinned, long previewUntil) {
-            this(text, pinned, previewUntil, 0);
+    record Guide(String text, long previewUntil, long previewId) {
+        Guide(String text, long previewUntil) {
+            this(text, previewUntil, 0);
         }
     }
 
@@ -82,8 +82,8 @@ public final class ExternalMpvPlayer {
     public static final class Controls {
         private final AtomicBoolean refresh = new AtomicBoolean();
         private final AtomicBoolean repeating = new AtomicBoolean();
-        private final AtomicLong guideDismissalSequence = new AtomicLong();
-        private final AtomicReference<Guide> guide = new AtomicReference<>(new Guide("", false, 0));
+        private final AtomicLong guidePreviewSequence = new AtomicLong();
+        private final AtomicReference<Guide> guide = new AtomicReference<>(new Guide("", 0));
         private final ArrayBlockingQueue<Object[]> commands = new ArrayBlockingQueue<>(16);
 
         public void refresh() {
@@ -106,14 +106,15 @@ public final class ExternalMpvPlayer {
             return repeating.get();
         }
 
-        public void setGuide(String text, boolean pinned, boolean preview) {
-            long until = preview ? System.nanoTime() + Duration.ofSeconds(15).toNanos() : 0;
-            guide.set(new Guide(literalOsdText(text), pinned, until, guideDismissalSequence.get()));
+        public void setGuide(String text, boolean preview) {
+            Guide current = guide.get();
+            long until = preview ? System.nanoTime() + Duration.ofSeconds(15).toNanos() : current.previewUntil();
+            long previewId = preview ? guidePreviewSequence.incrementAndGet() : current.previewId();
+            guide.set(new Guide(literalOsdText(text), until, previewId));
         }
 
-        public void dismissGuide() {
-            long dismissalId = guideDismissalSequence.incrementAndGet();
-            guide.updateAndGet(current -> new Guide(current.text(), false, 0, dismissalId));
+        Guide guideState() {
+            return guide.get();
         }
     }
 

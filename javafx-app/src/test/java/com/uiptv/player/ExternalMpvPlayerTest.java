@@ -27,4 +27,16 @@ class ExternalMpvPlayerTest {
         assertEquals(20, ExternalMpvPlayer.recoveryDelaySeconds(5));
         assertEquals(20, ExternalMpvPlayer.recoveryDelaySeconds(6));
     }
+
+    @Test
+    void requestingGuidePreviewAgainResetsItsExpiry() {
+        var controls = new ExternalMpvPlayer.Controls();
+        controls.setGuide("Programme", true);
+        var firstPreview = controls.guideState();
+        controls.setGuide("Programme", true);
+        var resetPreview = controls.guideState();
+
+        assertTrue(resetPreview.previewUntil() >= firstPreview.previewUntil());
+        assertTrue(resetPreview.previewId() > firstPreview.previewId());
+    }
 }

@@ -55,7 +55,6 @@ final class MpvNowPlayingPanel {
     private FutureTask<Void> guideTask;
     private long guideGeneration;
     private PauseTransition guideRollover;
-    private boolean guidePinned;
 
     static final class Selection {
         private final Account account;
@@ -75,6 +74,10 @@ final class MpvNowPlayingPanel {
             title = name == null || name.isBlank() ? "MPV" : name;
             this.live = live;
             this.queue = queue;
+        }
+
+        void cacheGuide(String guideText) {
+            this.guideText = guideText;
         }
     }
 
@@ -130,14 +133,11 @@ final class MpvNowPlayingPanel {
         render();
     }
 
-    private void toggleGuidePin(boolean pinned) {
-        guidePinned = pinned;
+    private void showGuide() {
         Selection selection = current;
         if (selection == null || selection.controls == null) return;
-        if (pinned) selection.controls.setGuide(selection.guideText, true, false);
-        else selection.controls.dismissGuide();
-        if (pinned && selection.guideText.isEmpty()) requestGuide(false, true);
-        render();
+        if (selection.guideText.isEmpty()) requestGuide(true, true);
+        else selection.controls.setGuide(selection.guideText, true);
     }
 
     private void requestGuide(boolean preview, boolean manual) {
@@ -159,7 +159,7 @@ final class MpvNowPlayingPanel {
                     if (selection != current || generation != guideGeneration) return;
                     selection.guideText = banner.isEmpty() && manual
                             ? selection.title + "\n" + I18n.tr("epgMobileNoGuide") : banner;
-                    selection.controls.setGuide(selection.guideText, guidePinned, preview);
+                    selection.controls.setGuide(selection.guideText, preview);
                     scheduleGuideRollover(nextUpdate);
                     render();
                 });
@@ -264,7 +264,6 @@ final class MpvNowPlayingPanel {
         strip.refresh.setDisable(!connected || selection.status.phase() == Phase.REFRESHING);
         visible(strip.guide, live);
         strip.guide.setDisable(!connected || selection.channel == null);
-        strip.guide.setSelected(live && guidePinned);
         strip.guide.getTooltip().setText(selection.guideText.isEmpty()
                 ? strip.guide.getAccessibleText() : selection.guideText);
     }
@@ -315,7 +314,7 @@ final class MpvNowPlayingPanel {
         private final Button next = iconButton(new Button(), NEXT_ICON, I18n.tr("playerNextItem"), 26);
         private final ToggleButton repeat = repeatButton();
         private final Button refresh = iconButton(new Button(), REFRESH_ICON, I18n.tr("mpvRefreshStream"), 26);
-        private final ToggleButton guide = guideButton();
+        private final Button guide = guideButton();
 
         private ControlStrip() {
             super(2);
@@ -330,7 +329,7 @@ final class MpvNowPlayingPanel {
             pause.setOnAction(_ -> command(ExternalMpvPlayer.Controls::togglePause));
             repeat.setOnAction(_ -> setRepeating(repeat.isSelected()));
             refresh.setOnAction(_ -> command(ExternalMpvPlayer.Controls::refresh));
-            guide.setOnAction(_ -> toggleGuidePin(guide.isSelected()));
+            guide.setOnAction(_ -> showGuide());
             Button close = iconButton(new Button(), CLOSE_ICON, I18n.tr("commonClose"), 26);
             close.setOnAction(_ -> dismiss());
             getChildren().setAll(previous, rewind, pause, fastForward, next, repeat, refresh, guide, close);
@@ -343,9 +342,7 @@ final class MpvNowPlayingPanel {
         return button;
     }
 
-    private static ToggleButton guideButton() {
-        ToggleButton button = iconButton(new ToggleButton(), GUIDE_ICON, I18n.tr("epgWebPlayerNowNext"), 26);
-        button.getStyleClass().add("mpv-mini-toggle-icon-only");
-        return button;
+    private static Button guideButton() {
+        return iconButton(new Button(), GUIDE_ICON, I18n.tr("epgWebPlayerNowNext"), 26);
     }
 }

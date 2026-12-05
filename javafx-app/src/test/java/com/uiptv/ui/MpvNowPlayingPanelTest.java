@@ -2,12 +2,14 @@ package com.uiptv.ui;
 
 import com.uiptv.application.EpgProgramme;
 import com.uiptv.application.PlayerEpgApplicationService;
+import com.uiptv.model.Channel;
 import com.uiptv.player.ExternalMpvPlayer;
 import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.util.I18n;
 import javafx.css.PseudoClass;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.layout.HBox;
@@ -150,6 +152,35 @@ class MpvNowPlayingPanelTest {
     }
 
     @Test
+    void guideButtonIsMomentaryAndEachClickRestartsItsPreviewInterval() throws Exception {
+        record Setup(MpvNowPlayingPanel panel, HBox strip, ExternalMpvPlayer.Controls controls) {}
+        Setup setup = runOnFxThread(() -> {
+            var panel = new MpvNowPlayingPanel();
+            var strip = (HBox) panel.createControls();
+            new Scene(new VBox(strip));
+            Channel channel = new Channel();
+            channel.setName("Test channel");
+            var selection = panel.begin(null, channel, true, null);
+            var controls = spy(new ExternalMpvPlayer.Controls());
+            panel.connect(selection, controls);
+            selection.cacheGuide("Test channel\nNow — News");
+            return new Setup(panel, strip, controls);
+        });
+
+        runOnFxThread(() -> {
+            ButtonBase guide = button(setup.strip(), I18n.tr("epgWebPlayerNowNext"));
+            assertTrue(guide instanceof Button);
+            assertFalse(guide instanceof ToggleButton);
+            guide.fire();
+            guide.fire();
+            verify(setup.controls(), org.mockito.Mockito.times(2))
+                    .setGuide("Test channel\nNow — News", true);
+            setup.panel().shutdown();
+            return null;
+        });
+    }
+
+    @Test
     void controlsUseAccentStylesWithoutDefaultButtonInsets() throws Exception {
         runOnFxThread(() -> {
             var panel = new MpvNowPlayingPanel();
@@ -167,7 +198,7 @@ class MpvNowPlayingPanelTest {
             ButtonBase pauseButton = button(strip, I18n.tr("mpvPause"));
             ButtonBase previousButton = button(strip, I18n.tr("playerPreviousItem"));
             ToggleButton repeatButton = (ToggleButton) button(strip, I18n.tr("mpvRepeat"));
-            ToggleButton guideButton = (ToggleButton) button(strip, I18n.tr("epgWebPlayerNowNext"));
+            Button guideButton = (Button) button(strip, I18n.tr("epgWebPlayerNowNext"));
             assertEquals(Color.web("#f5f5f5"), strip.getBackground().getFills().getFirst().getFill());
             assertEquals(Color.TRANSPARENT, pauseButton.getBackground().getFills().getFirst().getFill());
             assertEquals("0x279543ff", ((SVGPath) pauseButton.getGraphic()).getFill().toString());
@@ -189,7 +220,6 @@ class MpvNowPlayingPanelTest {
 
             repeatButton.setDisable(false);
             repeatButton.fire();
-            guideButton.setSelected(true);
             root.applyCss();
             assertEquals("0x279543ff", ((SVGPath) repeatButton.getGraphic()).getFill().toString());
             assertEquals("0x279543ff", ((SVGPath) guideButton.getGraphic()).getFill().toString());
