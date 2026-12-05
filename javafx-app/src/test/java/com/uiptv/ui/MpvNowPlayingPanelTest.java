@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.uiptv.testsupport.FxTestSupport.initJavaFx;
 import static com.uiptv.testsupport.FxTestSupport.runOnFxThread;
+import static com.uiptv.testsupport.FxTestSupport.waitForFxEvents;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -95,6 +96,55 @@ class MpvNowPlayingPanelTest {
             assertTrue(buttons.get(2).getPrefWidth() > buttons.get(0).getPrefWidth());
             assertTrue(buttons.get(5).isManaged());
             panel.shutdown();
+            return null;
+        });
+    }
+
+    @Test
+    void transportControlsStayAvailableAcrossChannelStartupAndRecovery() throws Exception {
+        record Setup(MpvNowPlayingPanel panel, HBox strip, MpvNowPlayingPanel.Selection selection) {}
+        Setup setup = runOnFxThread(() -> {
+            var panel = new MpvNowPlayingPanel();
+            var strip = (HBox) panel.createControls();
+            new Scene(new VBox(strip));
+            var selection = panel.begin(null, null, false, null);
+            panel.connect(selection, new ExternalMpvPlayer.Controls());
+            return new Setup(panel, strip, selection);
+        });
+
+        runOnFxThread(() -> {
+            ButtonBase pause = button(setup.strip(), I18n.tr("mpvPause"));
+            ButtonBase rewind = button(setup.strip(), I18n.tr("mpvRewind"));
+            ButtonBase fastForward = button(setup.strip(), I18n.tr("mpvFastForward"));
+            ToggleButton repeat = (ToggleButton) button(setup.strip(), I18n.tr("mpvRepeat"));
+            List<ButtonBase> transport = List.of(pause, rewind, fastForward, repeat);
+            assertTrue(transport.stream().noneMatch(ButtonBase::isDisabled));
+
+            setup.panel().status(setup.selection(),
+                    new ExternalMpvPlayer.Status(ExternalMpvPlayer.Phase.RETRYING, 1));
+            return null;
+        });
+        waitForFxEvents();
+        runOnFxThread(() -> {
+            List<ButtonBase> transport = List.of(
+                    button(setup.strip(), I18n.tr("mpvPause")),
+                    button(setup.strip(), I18n.tr("mpvRewind")),
+                    button(setup.strip(), I18n.tr("mpvFastForward")),
+                    button(setup.strip(), I18n.tr("mpvRepeat")));
+            assertTrue(transport.stream().noneMatch(ButtonBase::isDisabled));
+            setup.panel().status(setup.selection(),
+                    new ExternalMpvPlayer.Status(ExternalMpvPlayer.Phase.STOPPED, 0));
+            return null;
+        });
+        waitForFxEvents();
+        runOnFxThread(() -> {
+            List<ButtonBase> transport = List.of(
+                    button(setup.strip(), I18n.tr("mpvPause")),
+                    button(setup.strip(), I18n.tr("mpvRewind")),
+                    button(setup.strip(), I18n.tr("mpvFastForward")),
+                    button(setup.strip(), I18n.tr("mpvRepeat")));
+            assertTrue(transport.stream().allMatch(ButtonBase::isDisabled));
+            setup.panel().shutdown();
             return null;
         });
     }

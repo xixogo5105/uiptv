@@ -237,10 +237,9 @@ final class MpvNowPlayingPanel {
         boolean connected = selection.controls != null;
         PlayerChannelNavigation.Queue queue = PlayerChannelNavigation.getQueue();
         if (queue == null) queue = selection.queue;
-        boolean transportReady = connected && switch (selection.status.phase()) {
-            case PLAYING, PAUSED, BUFFERING -> true;
-            default -> false;
-        };
+        // Commands queue on the IPC owner while a replacement channel starts or
+        // recovers. Keep transport controls stable across next/previous switches.
+        boolean transportReady = connected && selection.status.phase() != Phase.STOPPED;
         boolean paused = selection.status.phase() == Phase.PAUSED;
         strip.setAccessibleText(I18n.tr("mpvNowPlaying") + " · " + selection.title + " · " + selection.status.text());
         configureIcon(strip.pause, paused ? PLAY_ICON : PAUSE_ICON, paused ? I18n.tr("autoPlay") : I18n.tr("mpvPause"));

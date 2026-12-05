@@ -66,6 +66,11 @@ public final class ExternalMpvPlayer {
         return RECOVERY_SECONDS[Math.min(Math.max(attempt - 1, 0), RECOVERY_SECONDS.length - 1)];
     }
 
+    static boolean shouldReuseSession(boolean processOwned, boolean processAlive,
+                                      boolean ipcResponsive, boolean shutdownReceived) {
+        return processOwned ? processAlive : ipcResponsive && !shutdownReceived;
+    }
+
     record Guide(String text, boolean pinned, long previewUntil) {
     }
 
@@ -148,8 +153,12 @@ public final class ExternalMpvPlayer {
                      Controls controls, Consumer<Status> onStatus, Runnable onUnavailable, Runnable onExhausted) {
         try {
             List<String> command = executableCommand(configuredCommand, url);
-            if (session == null || !session.isAlive() || !session.command.equals(command)) {
-                closeSession();
+            if (session != null && (!session.command.equals(command) || !session.isReusable())) {
+                // An attached MPV has no Process handle. Disconnect from it without
+                // killing it, then try the stable endpoint once before starting a new one.
+                closeSession(session.process != null);
+            }
+            if (session == null) {
                 session = Session.connectExisting(command);
                 if (session == null) session = Session.start(command);
             }
@@ -337,7 +346,28 @@ public final class ExternalMpvPlayer {
         }
 
         private boolean isAlive() {
-            return process == null || process.isAlive();
+            return process == null
+                    ? connection != null && !connection.isClosed() && !connection.shutdownReceived()
+                    : process.isAlive();
+        }
+
+        private boolean isReusable() throws InterruptedException {
+            if (process != null) {
+                return shouldReuseSession(true, process.isAlive(), false, false);
+            }
+            if (connection == null || connection.isClosed()) {
+                return false;
+            }
+            boolean responsive;
+            try {
+                JSONObject version = connection.command("get_property", "mpv-version");
+                responsive = SUCCESS.equals(version.optString("error"));
+            } catch (IOException _) {
+                responsive = false;
+                disconnect();
+            }
+            return shouldReuseSession(false, false, responsive,
+                    connection != null && connection.shutdownReceived());
         }
 
         private void connect() throws IOException, InterruptedException {

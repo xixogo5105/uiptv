@@ -14,6 +14,14 @@ class ExternalMpvPlayerTest {
     }
 
     @Test
+    void closedAttachedMpvSessionIsNotReused() {
+        assertTrue(ExternalMpvPlayer.shouldReuseSession(false, false, true, false));
+        assertFalse(ExternalMpvPlayer.shouldReuseSession(false, false, false, false));
+        assertFalse(ExternalMpvPlayer.shouldReuseSession(false, false, true, true));
+        assertFalse(ExternalMpvPlayer.shouldReuseSession(true, false, true, false));
+    }
+
+    @Test
     void recoveryBackoffStaysAtTheMaximumDelayForLaterRepeatAttempts() {
         assertEquals(1, ExternalMpvPlayer.recoveryDelaySeconds(1));
         assertEquals(20, ExternalMpvPlayer.recoveryDelaySeconds(5));
