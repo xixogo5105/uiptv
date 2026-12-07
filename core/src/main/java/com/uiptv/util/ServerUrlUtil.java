@@ -97,13 +97,25 @@ public class ServerUrlUtil {
         return LOOPBACK_BROWSER_HOST;
     }
 
-    /** HTTP stays on loopback; optional LAN access adds site-local IPv4 addresses for HTTPS only. */
+    /** HTTPS bind addresses; LAN addresses are added only when LAN HTTPS is enabled. */
     public static List<String> getServerBindAddresses() {
+        if (!LanAccessSettings.getInstance().isEnabled()) {
+            return List.of(LOOPBACK_BROWSER_HOST);
+        }
+        return getLoopbackAndLanBindAddresses();
+    }
+
+    /** Addresses accepted by Host validation for either explicitly enabled LAN listener. */
+    public static List<String> getAllowedLocalServerHosts() {
+        if (LanAccessSettings.getInstance().isInsecureHttpEnabled()) {
+            return getLoopbackAndLanBindAddresses();
+        }
+        return getServerBindAddresses();
+    }
+
+    private static List<String> getLoopbackAndLanBindAddresses() {
         List<String> addresses = new ArrayList<>();
         addresses.add(LOOPBACK_BROWSER_HOST);
-        if (!LanAccessSettings.getInstance().isEnabled()) {
-            return List.copyOf(addresses);
-        }
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces != null && interfaces.hasMoreElements()) {
@@ -129,9 +141,12 @@ public class ServerUrlUtil {
         return List.copyOf(addresses);
     }
 
-    /** Cleartext HTTP is always restricted to the loopback interface. */
+    /** Cleartext HTTP stays loopback-only unless its explicit insecure LAN option is enabled. */
     public static List<String> getHttpServerBindAddresses() {
-        return List.of(LOOPBACK_BROWSER_HOST);
+        if (!LanAccessSettings.getInstance().isInsecureHttpEnabled()) {
+            return List.of(LOOPBACK_BROWSER_HOST);
+        }
+        return getLoopbackAndLanBindAddresses();
     }
 
     public static boolean isLanAccessEnabled() {
@@ -161,7 +176,7 @@ public class ServerUrlUtil {
             return false;
         }
         String normalized = host.trim().toLowerCase(Locale.ROOT);
-        for (String bindAddress : getServerBindAddresses()) {
+        for (String bindAddress : getAllowedLocalServerHosts()) {
             if (bindAddress.equalsIgnoreCase(normalized)) {
                 return true;
             }

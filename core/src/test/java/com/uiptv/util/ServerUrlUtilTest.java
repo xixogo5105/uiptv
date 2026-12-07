@@ -131,6 +131,24 @@ class ServerUrlUtilTest {
     }
 
     @Test
+    void httpBindUsesLanAddressesOnlyWhenInsecureHttpIsExplicitlyEnabled() {
+        assertEquals(java.util.List.of("127.0.0.1"), ServerUrlUtil.getHttpServerBindAddresses());
+
+        when(lanSettings.isInsecureHttpEnabled()).thenReturn(true);
+
+        assertEquals(java.util.List.of("127.0.0.1"), ServerUrlUtil.getServerBindAddresses());
+        assertTrue(ServerUrlUtil.getServerBindAddresses().contains("127.0.0.1"));
+        assertTrue(ServerUrlUtil.getHttpServerBindAddresses().stream().allMatch(address -> {
+            try {
+                java.net.InetAddress parsed = java.net.InetAddress.getByName(address);
+                return parsed.isLoopbackAddress() || parsed.isSiteLocalAddress();
+            } catch (java.net.UnknownHostException error) {
+                return false;
+            }
+        }));
+    }
+
+    @Test
     void serverReflectionFacade_invokesRuntimeModule() throws Exception {
         assertFalse(ServerUrlUtil.isServerRunning());
 

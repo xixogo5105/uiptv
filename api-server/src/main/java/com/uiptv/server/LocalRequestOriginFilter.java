@@ -12,7 +12,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Set;
-import static com.uiptv.util.ServerUrlUtil.getServerBindAddresses;
+import static com.uiptv.util.ServerUrlUtil.getAllowedLocalServerHosts;
 
 /** Rejects DNS-rebinding Host values and browser requests initiated by another origin. */
 final class LocalRequestOriginFilter implements Filter {
@@ -49,7 +49,7 @@ final class LocalRequestOriginFilter implements Filter {
     private static boolean isLocalHost(String host) {
         String normalized = normalizeHost(host);
         if (LOOPBACK_HOSTS.contains(normalized)) return true;
-        return getServerBindAddresses().stream().map(LocalRequestOriginFilter::normalizeHost)
+        return getAllowedLocalServerHosts().stream().map(LocalRequestOriginFilter::normalizeHost)
                 .anyMatch(normalized::equals);
     }
 

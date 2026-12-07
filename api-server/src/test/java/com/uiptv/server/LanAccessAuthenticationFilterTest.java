@@ -46,6 +46,23 @@ class LanAccessAuthenticationFilterTest {
     }
 
     @Test
+    void permitsUnauthenticatedCleartextLanRequestsOnlyWhenTheExplicitHttpOptionIsEnabled() throws Exception {
+        LanAccessSettings settings = enabledSettings();
+        when(settings.isInsecureHttpEnabled()).thenReturn(true);
+        HttpServletRequest request = request("192.168.1.56", false, "/iptv.m3u8", null);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        FilterChain chain = mock(FilterChain.class);
+        try (MockedStatic<LanAccessSettings> mocked = mockStatic(LanAccessSettings.class)) {
+            mocked.when(LanAccessSettings::getInstance).thenReturn(settings);
+
+            new LanAccessAuthenticationFilter().doFilter(request, response, chain);
+
+            verify(chain).doFilter(request, response);
+            verify(response, never()).sendError(org.mockito.ArgumentMatchers.anyInt());
+        }
+    }
+
+    @Test
     void requiresThePairingKeyForSecureLanRequests() throws Exception {
         LanAccessSettings settings = enabledSettings();
         when(settings.isAuthorized("correct-key")).thenReturn(true);

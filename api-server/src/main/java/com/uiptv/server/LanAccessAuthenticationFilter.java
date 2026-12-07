@@ -37,7 +37,17 @@ final class LanAccessAuthenticationFilter implements Filter {
             chain.doFilter(request, response);
             return;
         }
-        if (!LanAccessSettings.getInstance().isEnabled() || !httpRequest.isSecure()) {
+        LanAccessSettings settings = LanAccessSettings.getInstance();
+        if (!httpRequest.isSecure()) {
+            if (settings.isInsecureHttpEnabled()) {
+                // The user explicitly accepted unencrypted, unauthenticated LAN access.
+                chain.doFilter(request, response);
+            } else {
+                httpResponse.sendError(HttpServletResponse.SC_FORBIDDEN);
+            }
+            return;
+        }
+        if (!settings.isEnabled()) {
             httpResponse.sendError(HttpServletResponse.SC_FORBIDDEN);
             return;
         }

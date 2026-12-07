@@ -156,6 +156,7 @@ public class ConfigurationUI extends VBox {
     private final SwitchToggle webPlaybackProxyEnabledSwitch = new SwitchToggle();
     private final SwitchToggle lanAccessSwitch = new SwitchToggle();
     private final SwitchToggle lanAccessWithoutKeySwitch = new SwitchToggle();
+    private final SwitchToggle lanHttpAccessSwitch = new SwitchToggle();
     private final Button resetLanAccessKeyButton = new Button(I18n.tr("configLanAccessResetKey"));
     private final HBox resetLanAccessKeyRow = new HBox(resetLanAccessKeyButton);
     private final CheckBox enableThumbnailsCheckBox = new CheckBox(I18n.tr("configEnableThumbnails"));
@@ -454,6 +455,11 @@ public class ConfigurationUI extends VBox {
             refreshServerStatusUI();
         });
         lanAccessWithoutKeySwitch.selectedProperty().addListener((_, _, _) -> refreshLanAccessControls());
+        lanHttpAccessSwitch.selectedProperty().addListener((_, oldValue, enabled) -> {
+            if (enabled && !oldValue && !syncingConfigurationToForm && !confirmInsecureLanHttpAccess()) {
+                lanHttpAccessSwitch.setSelected(false);
+            }
+        });
         resetLanAccessKeyButton.setOnAction(_ -> resetLanAccessKey());
         resetLanAccessKeyButton.setMaxWidth(Region.USE_PREF_SIZE);
         resetLanAccessKeyRow.setAlignment(Pos.CENTER_RIGHT);
@@ -466,6 +472,7 @@ public class ConfigurationUI extends VBox {
                 createServerPortRow("HTTPS", httpsServerPort, openSecureServerLink),
                 createSettingSwitchRow("configEnableLanAccess", lanAccessSwitch),
                 createSettingSwitchRow("configLanAccessWithoutKey", lanAccessWithoutKeySwitch),
+                createSettingSwitchRow("configAllowLanHttp", lanHttpAccessSwitch),
                 resetLanAccessKeyRow,
                 createSettingSwitchRow("configAutoRunServerOnStartup", autoRunServerOnStartupSwitch),
                 createSettingSwitchRow("configWebPlaybackProxyEnabled", webPlaybackProxyEnabledSwitch),
@@ -480,7 +487,7 @@ public class ConfigurationUI extends VBox {
                 new SettingsSection("filters", I18n.tr("configFilters"), filtersGroupStatusIcon, filtersGroup, filtersHelpLink, "filters parental lock categories channels censor hidden protected"),
                 new SettingsSection("appearance", I18n.tr("configDarkTheme"), null, themeOverridesGroup, themeHelpLink, "appearance theme language plain text thumbnails zoom counts cache expiry clear playback watching now recent"),
                 new SettingsSection("sync", I18n.tr("configDatabaseSyncTitle"), null, databaseSyncGroup, databaseSyncHelpLink, "database sync import export backup remote"),
-                new SettingsSection("server", I18n.tr("configWebServer"), null, serverGroup, webServerHelpLink, "web server https lan access port m3u publish startup"),
+                new SettingsSection("server", I18n.tr("configWebServer"), null, serverGroup, webServerHelpLink, "web server http https lan access insecure port m3u publish startup"),
                 new SettingsSection("tmdb", I18n.tr("configTmdbMetadata"), null, tmdbConfigSection, tmdbMetadataHelpLink, "tmdb metadata api token")
         ));
         settingsShortcuts = Map.of(
@@ -495,6 +502,7 @@ public class ConfigurationUI extends VBox {
                 "sync", List.of(new SettingsShortcut(CONFIG_EXPORT_DATABASE, databaseSyncGroup.getChildren().get(1)),
                         new SettingsShortcut(CONFIG_IMPORT_DATABASE, databaseSyncGroup.getChildren().get(2))),
                 "server", List.of(new SettingsShortcut("configEnableLanAccess", lanAccessSwitch),
+                        new SettingsShortcut("configAllowLanHttp", lanHttpAccessSwitch),
                         new SettingsShortcut("configAutoRunServerOnStartup", autoRunServerOnStartupSwitch),
                         new SettingsShortcut("configWebPlaybackProxyEnabled", webPlaybackProxyEnabledSwitch)),
                 "tmdb", List.of(new SettingsShortcut("configTmdbReadAccessToken", tmdbReadAccessToken),
@@ -1937,6 +1945,7 @@ public class ConfigurationUI extends VBox {
             webPlaybackProxyEnabledSwitch.setSelected(configuration.isWebPlaybackProxyEnabled());
             lanAccessSwitch.setSelected(LanAccessSettings.getInstance().isEnabled());
             lanAccessWithoutKeySwitch.setSelected(LanAccessSettings.getInstance().isAccessAllowedWithoutKey());
+            lanHttpAccessSwitch.setSelected(LanAccessSettings.getInstance().isInsecureHttpEnabled());
             resolveChainAndDeepRedirectsCheckBox.setSelected(configuration.isResolveChainAndDeepRedirects());
             cacheExpiryDays.setText(String.valueOf(service.normalizeCacheExpiryDays(configuration.getCacheExpiryDays())));
             tmdbReadAccessToken.setText(configuration.getTmdbReadAccessToken());
@@ -1983,13 +1992,16 @@ public class ConfigurationUI extends VBox {
             boolean previousAllowWithoutKey = lanAccessSettings.isAccessAllowedWithoutKey();
             boolean allowWithoutKey = lanAccessWithoutKeySwitch.isSelected();
             boolean lanAccessPolicyChanged = previousAllowWithoutKey != allowWithoutKey;
+            boolean previousLanHttpEnabled = lanAccessSettings.isInsecureHttpEnabled();
+            boolean lanHttpEnabled = lanHttpAccessSwitch.isSelected();
+            boolean lanHttpChanged = previousLanHttpEnabled != lanHttpEnabled;
             boolean lanAccessSettingsChanged = lanAccessChanged || lanAccessPolicyChanged;
             boolean wasAlreadyUnlocked = wasFilterAlreadyUnlocked();
             if (!ensureFilterAccessForPendingSave()) {
                 return false;
             }
             Configuration newConfiguration = buildConfigurationToSave(previous);
-            if (Objects.equals(previous, newConfiguration) && !lanAccessSettingsChanged) {
+            if (Objects.equals(previous, newConfiguration) && !lanAccessSettingsChanged && !lanHttpChanged) {
                 updatePersistedFilterState(newConfiguration);
                 refreshConfigurationBlockTitles();
                 if (!wasAlreadyUnlocked) {
@@ -2027,12 +2039,15 @@ public class ConfigurationUI extends VBox {
                 } else if (lanAccessChanged) {
                     lanAccessSettings.disable();
                 }
-                if (ServerUrlUtil.isServerRunning()) {
-                    try {
-                        ServerUrlUtil.startServerChecked();
-                    } catch (IOException restartError) {
-                        serverRestartFailure = restartError;
-                    }
+            }
+            if (lanHttpChanged) {
+                lanAccessSettings.setInsecureHttpEnabled(lanHttpEnabled);
+            }
+            if ((lanAccessSettingsChanged || lanHttpChanged) && ServerUrlUtil.isServerRunning()) {
+                try {
+                    ServerUrlUtil.startServerChecked();
+                } catch (IOException restartError) {
+                    serverRestartFailure = restartError;
                 }
             }
             updatePersistedFilterState(newConfiguration);
@@ -2188,6 +2203,26 @@ public class ConfigurationUI extends VBox {
         } catch (IOException | IllegalStateException error) {
             showErrorAlert(I18n.tr("configLanAccessEnableFailed", error.getMessage()));
         }
+    }
+
+    private boolean confirmInsecureLanHttpAccess() {
+        ButtonType enableButtonType = new ButtonType(
+                I18n.tr("configAllowLanHttpEnable"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelButtonType = new ButtonType(I18n.tr("autoCancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert warning = new Alert(
+                Alert.AlertType.WARNING,
+                I18n.tr("configAllowLanHttpWarning"),
+                enableButtonType,
+                cancelButtonType
+        );
+        warning.setTitle(I18n.tr("configAllowLanHttp"));
+        warning.setHeaderText(I18n.tr("configAllowLanHttp"));
+        ThemedDialogSupport.prepare(
+                warning,
+                getScene() == null ? ThemedDialogSupport.activeOwnerWindow() : getScene().getWindow(),
+                "uiptv-alert-dialog"
+        );
+        return enableButtonType.equals(warning.showAndWait().orElse(cancelButtonType));
     }
 
     private void showLanAccessDetails(String message) {

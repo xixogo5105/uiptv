@@ -10,6 +10,7 @@ import java.util.prefs.Preferences;
 /** Machine-local LAN access state and a revocable shared pairing key. */
 public final class LanAccessSettings {
     private static final String ENABLED_KEY = "lanAccessEnabled";
+    private static final String INSECURE_HTTP_ENABLED_KEY = "lanInsecureHttpEnabled";
     private static final String ACCESS_KEY_REQUIRED_KEY = "lanAccessKeyRequired";
     private static final String ALLOW_WITHOUT_KEY_KEY = "lanAccessAllowWithoutKey";
     private static final String SALT_KEY = "lanAccessKeySalt";
@@ -30,6 +31,20 @@ public final class LanAccessSettings {
 
     public boolean isEnabled() {
         return preferences.getBoolean(ENABLED_KEY, false);
+    }
+
+    /** Whether the explicitly accepted, unencrypted HTTP listener is exposed to the LAN. */
+    public boolean isInsecureHttpEnabled() {
+        return preferences.getBoolean(INSECURE_HTTP_ENABLED_KEY, false);
+    }
+
+    public synchronized void setInsecureHttpEnabled(boolean enabled) {
+        try {
+            preferences.putBoolean(INSECURE_HTTP_ENABLED_KEY, enabled);
+            preferences.flush();
+        } catch (BackingStoreException | RuntimeException error) {
+            throw new IllegalStateException("Unable to persist insecure LAN HTTP setting", error);
+        }
     }
 
     /** Whether non-loopback HTTPS requests must provide the saved LAN access key. */

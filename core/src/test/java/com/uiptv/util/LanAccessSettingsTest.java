@@ -26,6 +26,7 @@ class LanAccessSettingsTest {
     @Test
     void isDisabledByDefaultAndStoresOnlyAHashOfThePairingKey() throws BackingStoreException {
         assertFalse(settings.isEnabled());
+        assertFalse(settings.isInsecureHttpEnabled());
         assertTrue(settings.isAccessKeyRequired());
         assertFalse(settings.isAccessAllowedWithoutKey());
 
@@ -38,6 +39,18 @@ class LanAccessSettingsTest {
         for (String key : preferences.keys()) {
             assertNotEquals(accessKey, preferences.get(key, ""));
         }
+    }
+
+    @Test
+    void insecureHttpAccessIsOptInAndPersistsIndependentlyFromHttpsAccess() {
+        settings.setInsecureHttpEnabled(true);
+        assertTrue(settings.isInsecureHttpEnabled());
+
+        settings.disable();
+
+        assertTrue(settings.isInsecureHttpEnabled());
+        settings.setInsecureHttpEnabled(false);
+        assertFalse(settings.isInsecureHttpEnabled());
     }
 
     @Test
