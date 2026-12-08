@@ -48,7 +48,7 @@ data class EmbeddedPlayerBufferSettings(
     val forwardCacheMiB: Int = 64,
     val backBufferMiB: Int = 0,
     val streamBufferKiB: Int = 128,
-    val hlsQuality: EmbeddedPlayerHlsQuality = EmbeddedPlayerHlsQuality.DEFAULT
+    val hlsQuality: EmbeddedPlayerHlsQuality = EmbeddedPlayerHlsQuality.MAX
 ) {
     fun normalized(): EmbeddedPlayerBufferSettings = copy(
         cacheSeconds = cacheSeconds.coerceIn(1, 30),

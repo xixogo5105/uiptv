@@ -92,7 +92,7 @@ class MpvEmbeddedPlayerActivityControlTest {
             mpv.getPropertyString("cache-pause-initial")
         )
         org.junit.Assert.assertEquals("Recovery target must be applied", bufferSettings.recoverySeconds.toString(), mpv.getPropertyString("cache-pause-wait"))
-        org.junit.Assert.assertEquals("HLS quality must use default adaptive selection", "no", mpv.getPropertyString("hls-bitrate"))
+        org.junit.Assert.assertEquals("HLS quality must default to max", "max", mpv.getPropertyString("hls-bitrate"))
     }
 
     @Test

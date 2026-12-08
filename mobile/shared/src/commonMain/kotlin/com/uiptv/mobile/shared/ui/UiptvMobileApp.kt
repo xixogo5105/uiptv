@@ -3805,8 +3805,8 @@ private fun RemoteSyncScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        EmbeddedPlayerHlsQuality.DEFAULT to "mobileMpvHlsQualityDefault",
                         EmbeddedPlayerHlsQuality.MAX to "mobileMpvHlsQualityMax",
+                        EmbeddedPlayerHlsQuality.DEFAULT to "mobileMpvHlsQualityDefault",
                         EmbeddedPlayerHlsQuality.MIN to "mobileMpvHlsQualityMin"
                     ).forEach { (option, key) ->
                         FilterChip(

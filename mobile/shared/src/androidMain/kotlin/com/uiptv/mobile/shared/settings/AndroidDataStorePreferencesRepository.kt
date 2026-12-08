@@ -178,7 +178,7 @@ class AndroidDataStorePreferencesRepository(
             streamBufferKiB = values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] ?: 128,
             hlsQuality = values[EMBEDDED_PLAYER_HLS_QUALITY]
                 ?.let { saved -> EmbeddedPlayerHlsQuality.entries.firstOrNull { it.name == saved } }
-                ?: EmbeddedPlayerHlsQuality.DEFAULT
+                ?: EmbeddedPlayerHlsQuality.MAX
         ).normalized()
     }
 
