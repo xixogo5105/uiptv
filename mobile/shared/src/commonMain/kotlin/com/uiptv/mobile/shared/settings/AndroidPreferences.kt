@@ -31,11 +31,34 @@ enum class EmbeddedPlayerRenderProfile {
     GPU
 }
 
+/** Advanced MPV stream-buffer settings. Defaults are tuned for Android IPTV playback. */
+data class EmbeddedPlayerBufferSettings(
+    val networkCacheEnabled: Boolean = true,
+    val cacheSeconds: Int = 5,
+    val readAheadSeconds: Int = 5,
+    val pauseOnUnderrun: Boolean = true,
+    val prebufferAtStart: Boolean = true,
+    val recoverySeconds: Int = 5,
+    val forwardCacheMiB: Int = 64,
+    val backBufferMiB: Int = 0,
+    val streamBufferKiB: Int = 128
+) {
+    fun normalized(): EmbeddedPlayerBufferSettings = copy(
+        cacheSeconds = cacheSeconds.coerceIn(1, 30),
+        readAheadSeconds = readAheadSeconds.coerceIn(1, 30),
+        recoverySeconds = recoverySeconds.coerceIn(0, 30),
+        forwardCacheMiB = forwardCacheMiB.coerceIn(16, 256),
+        backBufferMiB = backBufferMiB.coerceIn(0, 128),
+        streamBufferKiB = streamBufferKiB.coerceIn(32, 512)
+    )
+}
+
 data class EmbeddedPlayerPreference(
     val repeatReconnect: Boolean = false,
     val muted: Boolean = false,
     val locked: Boolean = false,
     val renderProfile: EmbeddedPlayerRenderProfile = EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC,
+    val bufferSettings: EmbeddedPlayerBufferSettings = EmbeddedPlayerBufferSettings(),
     /** App-scoped brightness override; null keeps the device/window default. */
     val brightness: Float? = null,
     /** Last player volume as a percentage of the current media-stream maximum. */
@@ -94,6 +117,15 @@ object AndroidOnlyPreferenceKeys {
     const val EMBEDDED_PLAYER_MUTED = "embedded_player_muted"
     const val EMBEDDED_PLAYER_LOCKED = "embedded_player_locked"
     const val EMBEDDED_PLAYER_RENDER_PROFILE = "embedded_player_render_profile"
+    const val EMBEDDED_PLAYER_CACHE_ENABLED = "embedded_player_cache_enabled"
+    const val EMBEDDED_PLAYER_CACHE_SECONDS = "embedded_player_cache_seconds"
+    const val EMBEDDED_PLAYER_READ_AHEAD_SECONDS = "embedded_player_read_ahead_seconds"
+    const val EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN = "embedded_player_pause_on_underrun"
+    const val EMBEDDED_PLAYER_PREBUFFER_AT_START = "embedded_player_prebuffer_at_start"
+    const val EMBEDDED_PLAYER_RECOVERY_SECONDS = "embedded_player_recovery_seconds"
+    const val EMBEDDED_PLAYER_FORWARD_CACHE_MIB = "embedded_player_forward_cache_mib"
+    const val EMBEDDED_PLAYER_BACK_BUFFER_MIB = "embedded_player_back_buffer_mib"
+    const val EMBEDDED_PLAYER_STREAM_BUFFER_KIB = "embedded_player_stream_buffer_kib"
     const val EMBEDDED_PLAYER_BRIGHTNESS = "embedded_player_brightness"
     const val EMBEDDED_PLAYER_VOLUME_PERCENT = "embedded_player_volume_percent"
     const val EMBEDDED_PLAYER_ZOOM_MODE = "embedded_player_zoom_mode"
@@ -116,6 +148,15 @@ object AndroidOnlyPreferenceKeys {
         EMBEDDED_PLAYER_MUTED,
         EMBEDDED_PLAYER_LOCKED,
         EMBEDDED_PLAYER_RENDER_PROFILE,
+        EMBEDDED_PLAYER_CACHE_ENABLED,
+        EMBEDDED_PLAYER_CACHE_SECONDS,
+        EMBEDDED_PLAYER_READ_AHEAD_SECONDS,
+        EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN,
+        EMBEDDED_PLAYER_PREBUFFER_AT_START,
+        EMBEDDED_PLAYER_RECOVERY_SECONDS,
+        EMBEDDED_PLAYER_FORWARD_CACHE_MIB,
+        EMBEDDED_PLAYER_BACK_BUFFER_MIB,
+        EMBEDDED_PLAYER_STREAM_BUFFER_KIB,
         EMBEDDED_PLAYER_BRIGHTNESS,
         EMBEDDED_PLAYER_VOLUME_PERCENT,
         EMBEDDED_PLAYER_ZOOM_MODE,

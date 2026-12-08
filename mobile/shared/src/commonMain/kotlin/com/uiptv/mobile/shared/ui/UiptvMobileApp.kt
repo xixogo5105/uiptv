@@ -171,6 +171,7 @@ import com.uiptv.mobile.shared.playback.PlaybackLaunchResult
 import com.uiptv.mobile.shared.playback.MobilePlaybackIndicator
 import com.uiptv.mobile.shared.playback.PlayerChoice
 import com.uiptv.mobile.shared.settings.AndroidPlayerPreference
+import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import com.uiptv.mobile.shared.settings.AndroidPreferenceSnapshot
 import com.uiptv.mobile.shared.settings.AndroidFilterSettings
@@ -3202,6 +3203,9 @@ private fun RemoteSyncScreen(
     var playerChoices by remember { mutableStateOf<List<PlayerChoice>>(emptyList()) }
     var playerSelectorVisible by remember { mutableStateOf(false) }
     var embeddedRenderProfile by remember { mutableStateOf(EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC) }
+    var mpvBufferSettings by remember { mutableStateOf(EmbeddedPlayerBufferSettings()) }
+    var mpvBufferSaveError by remember { mutableStateOf(false) }
+    var confirmMpvBufferReset by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(AndroidFilterSettings()) }
     var categoryFilterText by remember { mutableStateOf("") }
@@ -3255,6 +3259,7 @@ private fun RemoteSyncScreen(
         playerText = "Player: ${snapshot.playerPreference.selectedPlayer.playerLabel()}"
         playerChoices = playbackActions.playerChoices()
         embeddedRenderProfile = snapshot.embeddedPlayerPreference.renderProfile
+        mpvBufferSettings = snapshot.embeddedPlayerPreference.bufferSettings.normalized()
         val loadedFilters = filterActions.load()
         filters = loadedFilters
         onThumbnailSettingChanged(loadedFilters.enableThumbnails)
@@ -3358,6 +3363,23 @@ private fun RemoteSyncScreen(
             runCatching { playbackActions.saveEmbeddedRenderProfile(profile) }
                 .onSuccess { embeddedRenderProfile = profile }
                 .onFailure { statusText = MobileMessages.text("mobileEmbeddedOutputSaveFailed") }
+            running = false
+        }
+    }
+
+    fun saveMpvBufferSettings(settings: EmbeddedPlayerBufferSettings) {
+        if (running) return
+        val normalized = settings.normalized()
+        val previous = mpvBufferSettings
+        mpvBufferSettings = normalized
+        mpvBufferSaveError = false
+        running = true
+        scope.launch {
+            runCatching { playbackActions.saveEmbeddedBufferSettings(normalized) }
+                .onFailure {
+                    mpvBufferSettings = previous
+                    mpvBufferSaveError = true
+                }
             running = false
         }
     }
@@ -3691,6 +3713,107 @@ private fun RemoteSyncScreen(
                 style = MaterialTheme.typography.bodySmall
             )
         }
+        SettingsPanel {
+            Text(
+                MobileMessages.text("mobileMpvBufferTitle"),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                MobileMessages.text("mobileMpvBufferNotice"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            BufferSettingSwitch(
+                messageKey = "mobileMpvCacheEnabled",
+                checked = mpvBufferSettings.networkCacheEnabled,
+                enabled = !running,
+                onCheckedChange = { enabled ->
+                    saveMpvBufferSettings(mpvBufferSettings.copy(networkCacheEnabled = enabled))
+                }
+            )
+            BufferSettingChoice(
+                messageKey = "mobileMpvCacheSeconds",
+                value = mpvBufferSettings.cacheSeconds,
+                values = listOf(1, 2, 3, 5, 8, 10, 15, 20, 30),
+                unit = "s",
+                enabled = !running,
+                onValueChange = { seconds -> saveMpvBufferSettings(mpvBufferSettings.copy(cacheSeconds = seconds)) }
+            )
+            BufferSettingChoice(
+                messageKey = "mobileMpvReadAheadSeconds",
+                value = mpvBufferSettings.readAheadSeconds,
+                values = listOf(1, 2, 3, 5, 8, 10, 15, 20, 30),
+                unit = "s",
+                enabled = !running,
+                onValueChange = { seconds -> saveMpvBufferSettings(mpvBufferSettings.copy(readAheadSeconds = seconds)) }
+            )
+            BufferSettingSwitch(
+                messageKey = "mobileMpvPauseOnUnderrun",
+                checked = mpvBufferSettings.pauseOnUnderrun,
+                enabled = !running,
+                onCheckedChange = { enabled ->
+                    saveMpvBufferSettings(mpvBufferSettings.copy(pauseOnUnderrun = enabled))
+                }
+            )
+            BufferSettingSwitch(
+                messageKey = "mobileMpvPrebufferAtStart",
+                checked = mpvBufferSettings.prebufferAtStart,
+                enabled = !running,
+                onCheckedChange = { enabled ->
+                    saveMpvBufferSettings(mpvBufferSettings.copy(prebufferAtStart = enabled))
+                }
+            )
+            BufferSettingChoice(
+                messageKey = "mobileMpvRecoverySeconds",
+                value = mpvBufferSettings.recoverySeconds,
+                values = listOf(0, 1, 2, 3, 5, 8, 10, 15, 20, 30),
+                unit = "s",
+                enabled = !running,
+                onValueChange = { seconds -> saveMpvBufferSettings(mpvBufferSettings.copy(recoverySeconds = seconds)) }
+            )
+            BufferSettingChoice(
+                messageKey = "mobileMpvForwardMemory",
+                value = mpvBufferSettings.forwardCacheMiB,
+                values = listOf(16, 32, 64, 128, 256),
+                unit = "MiB",
+                enabled = !running,
+                onValueChange = { size -> saveMpvBufferSettings(mpvBufferSettings.copy(forwardCacheMiB = size)) }
+            )
+            BufferSettingChoice(
+                messageKey = "mobileMpvBackMemory",
+                value = mpvBufferSettings.backBufferMiB,
+                values = listOf(0, 16, 32, 64, 128),
+                unit = "MiB",
+                enabled = !running,
+                onValueChange = { size -> saveMpvBufferSettings(mpvBufferSettings.copy(backBufferMiB = size)) }
+            )
+            BufferSettingChoice(
+                messageKey = "mobileMpvStreamBuffer",
+                value = mpvBufferSettings.streamBufferKiB,
+                values = listOf(32, 64, 128, 256, 512),
+                unit = "KiB",
+                enabled = !running,
+                onValueChange = { size -> saveMpvBufferSettings(mpvBufferSettings.copy(streamBufferKiB = size)) }
+            )
+            if (mpvBufferSaveError) {
+                Text(
+                    MobileMessages.text("mobileMpvBufferSaveFailed"),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            OutlinedButton(
+                onClick = { confirmMpvBufferReset = true }
+            ) {
+                Text(MobileMessages.text("configVlcResetDefaults"))
+            }
+            Text(
+                MobileMessages.text("mobileEmbeddedOutputNextStream"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         }
         if (settingsPage == "guide") {
         SettingsPanel { MobileEpgSettings() }
@@ -3942,6 +4065,30 @@ private fun RemoteSyncScreen(
         )
     }
 
+    if (confirmMpvBufferReset) {
+        AlertDialog(
+            onDismissRequest = { confirmMpvBufferReset = false },
+            title = { Text(MobileMessages.text("mobileMpvBufferResetConfirmTitle")) },
+            text = { Text(MobileMessages.text("mobileMpvBufferResetConfirmBody")) },
+            confirmButton = {
+                Button(
+                    enabled = !running,
+                    onClick = {
+                        confirmMpvBufferReset = false
+                        saveMpvBufferSettings(EmbeddedPlayerBufferSettings())
+                    }
+                ) {
+                    Text(MobileMessages.text("configVlcResetDefaults"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmMpvBufferReset = false }) {
+                    Text(MobileMessages.text("autoCancel"))
+                }
+            }
+        )
+    }
+
     if (confirmRestore) {
         AlertDialog(
             onDismissRequest = { confirmRestore = false },
@@ -4121,6 +4268,71 @@ private fun SettingsSwitchRow(
         accessibilityLabel = contentDescription,
         onCheckedChange = onCheckedChange
     )
+}
+
+@Composable
+private fun BufferSettingSwitch(
+    messageKey: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val (title, description) = MobileMessages.text(messageKey).split('\n', limit = 2)
+    SettingsSwitchRow(
+        title = title,
+        description = description.orEmpty(),
+        checked = checked,
+        enabled = enabled,
+        contentDescription = "$title. $description",
+        onCheckedChange = onCheckedChange
+    )
+}
+
+@Composable
+private fun BufferSettingChoice(
+    messageKey: String,
+    value: Int,
+    values: List<Int>,
+    unit: String,
+    enabled: Boolean,
+    onValueChange: (Int) -> Unit
+) {
+    val (title, description) = MobileMessages.text(messageKey).split('\n', limit = 2)
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                description.orEmpty(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Box {
+            OutlinedButton(
+                modifier = Modifier.semantics { contentDescription = "$title: $value $unit" },
+                enabled = enabled,
+                onClick = { expanded = true }
+            ) {
+                Text("$value $unit")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                values.forEach { choice ->
+                    DropdownMenuItem(
+                        text = { Text("$choice $unit") },
+                        onClick = {
+                            expanded = false
+                            if (choice != value) onValueChange(choice)
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -6035,6 +6247,7 @@ data class PlaybackUiActions(
     val openPlayerInstall: suspend (PlayerChoice) -> Unit,
     val savePlayerPreference: suspend (AndroidPlayerPreference) -> Unit,
     val saveEmbeddedRenderProfile: suspend (EmbeddedPlayerRenderProfile) -> Unit,
+    val saveEmbeddedBufferSettings: suspend (EmbeddedPlayerBufferSettings) -> Unit,
     val clearPlayerPreference: suspend () -> Unit
 ) {
     companion object {
@@ -6055,6 +6268,7 @@ data class PlaybackUiActions(
                 openPlayerInstall = {},
                 savePlayerPreference = {},
                 saveEmbeddedRenderProfile = {},
+                saveEmbeddedBufferSettings = {},
                 clearPlayerPreference = {}
             )
     }

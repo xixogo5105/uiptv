@@ -58,6 +58,7 @@ import com.uiptv.mobile.shared.playback.PlaybackTarget
 import com.uiptv.mobile.shared.playback.MobilePlaybackIndicator
 import com.uiptv.mobile.shared.logging.AndroidAppLog
 import com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository
+import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerPreference
 import com.uiptv.mobile.shared.settings.MobileThemeAccent
@@ -209,6 +210,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private var subtitleTrackEnabled = false
     private var streamInfoRefreshPending = false
     private var embeddedRenderProfile = EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC
+    private var embeddedBufferSettings = EmbeddedPlayerBufferSettings()
     private var renderedPlayPauseState: Boolean? = null
     private var lastDiagnosticMs = 0L
     private var lastProgressTickMs = 0L
@@ -588,13 +590,15 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun resolveConfiguredAccentColor(): Int = runCatching {
-        AndroidUiptvDatabaseHelper(this).readableDatabase.rawQuery(
-            "SELECT themeAccent FROM Configuration ORDER BY id LIMIT 1", null
-        ).use { cursor ->
-            if (cursor.moveToFirst()) {
-                0xFF000000.toInt() or MobileThemeAccent.fromPersisted(cursor.getString(0)).rgb
-            } else {
-                0xFF000000.toInt() or MobileThemeAccent.BLUE.rgb
+        AndroidUiptvDatabaseHelper(this).use { helper ->
+            helper.readableDatabase.rawQuery(
+                "SELECT themeAccent FROM Configuration ORDER BY id LIMIT 1", null
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    0xFF000000.toInt() or MobileThemeAccent.fromPersisted(cursor.getString(0)).rgb
+                } else {
+                    0xFF000000.toInt() or MobileThemeAccent.BLUE.rgb
+                }
             }
         }
     }.getOrDefault(0xFF000000.toInt() or MobileThemeAccent.BLUE.rgb)
@@ -1729,6 +1733,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             muted = preference.muted
             locked = false
             embeddedRenderProfile = preference.renderProfile
+            embeddedBufferSettings = preference.bufferSettings.normalized()
             persistedVolumePercent = preference.volumePercent
             val restoredZoomMode = preference.zoomMode
                 ?.let { key -> zoomModes.firstOrNull { it.key.equals(key, ignoreCase = true) } }
@@ -1752,6 +1757,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         if (activityDestroyed || mpvInitializing || mpv != null) return
         mpvInitializing = true
         val renderProfile = embeddedRenderProfile
+        val bufferSettings = embeddedBufferSettings
         mpvTasks.execute {
             if (activityDestroyed) return@execute
             val createdMpv = runCatching { MPVLib.create(applicationContext) }.getOrNull()
@@ -1759,7 +1765,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             val initialized = createdMpv != null && runCatching {
                 createdMpv.addObserver(mpvObserver)
                 createdMpv.addLogObserver(mpvLogObserver)
-                configureMpvOptions(createdMpv, renderProfile)
+                configureMpvOptions(createdMpv, renderProfile, bufferSettings)
                 createdMpv.init()
                 observeMpvProperties(createdMpv)
             }.onFailure { AndroidAppLog.e(LogTag, "Unable to initialize mpv", it) }.isSuccess
@@ -1796,6 +1802,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             repeatReconnect = repeatEnabled,
             muted = muted,
             renderProfile = embeddedRenderProfile,
+            bufferSettings = embeddedBufferSettings,
             brightness = persistedBrightness,
             volumePercent = persistedVolumePercent,
             zoomMode = persistedZoomMode
@@ -2837,7 +2844,11 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             EmbeddedPlayerRenderProfile.GPU -> HardwareDecodeModeAuto
         }
 
-    private fun configureMpvOptions(player: MPVLib, renderProfile: EmbeddedPlayerRenderProfile) {
+    private fun configureMpvOptions(
+        player: MPVLib,
+        renderProfile: EmbeddedPlayerRenderProfile,
+        bufferSettings: EmbeddedPlayerBufferSettings
+    ) {
         val stableMobileAudio = shouldUseStableMobileAudioProfile()
         player.setMpvOption("config", "no")
         player.setMpvOption("terminal", "no")
@@ -2882,16 +2893,20 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         player.setMpvOption("tls-verify", "no")
         player.setMpvOption("stream-lavf-o", "timeout=10000000,reconnect=1,reconnect_on_network_error=1,reconnect_streamed=1,reconnect_delay_max=2,reconnect_max_retries=1,multiple_requests=0")
         player.setMpvOption("hls-bitrate", "max")
-        player.setMpvOption("cache", "yes")
+        player.setMpvOption("cache", if (bufferSettings.networkCacheEnabled) "yes" else "no")
         player.setMpvOption("cache-on-disk", "no")
-        player.setMpvOption("cache-secs", "20")
-        player.setMpvOption("cache-pause", "no")
-        player.setMpvOption("cache-pause-initial", "no")
-        player.setMpvOption("cache-pause-wait", "0")
+        player.setMpvOption("cache-secs", bufferSettings.cacheSeconds.toString())
+        player.setMpvOption("cache-pause", if (bufferSettings.pauseOnUnderrun) "yes" else "no")
+        player.setMpvOption("cache-pause-initial", if (bufferSettings.prebufferAtStart) "yes" else "no")
+        player.setMpvOption("cache-pause-wait", bufferSettings.recoverySeconds.toString())
         player.setMpvOption("demuxer-cache-wait", "no")
-        player.setMpvOption("demuxer-readahead-secs", "20")
-        player.setMpvOption("demuxer-max-bytes", "64MiB")
-        player.setMpvOption("demuxer-max-back-bytes", "0")
+        player.setMpvOption("demuxer-readahead-secs", bufferSettings.readAheadSeconds.toString())
+        player.setMpvOption("demuxer-max-bytes", "${bufferSettings.forwardCacheMiB}MiB")
+        player.setMpvOption(
+            "demuxer-max-back-bytes",
+            bufferSettings.backBufferMiB.takeIf { it > 0 }?.let { "${it}MiB" } ?: "0"
+        )
+        player.setMpvOption("stream-buffer-size", "${bufferSettings.streamBufferKiB}KiB")
         player.setMpvOption("prefetch-playlist", "no")
         player.setMpvOption("network-timeout", "15")
         player.setMpvOption("keep-open", "no")

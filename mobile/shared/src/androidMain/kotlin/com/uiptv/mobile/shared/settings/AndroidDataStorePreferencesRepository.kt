@@ -42,6 +42,17 @@ class AndroidDataStorePreferencesRepository(
                 renderProfile = values[EMBEDDED_PLAYER_RENDER_PROFILE]
                     ?.let { runCatching { EmbeddedPlayerRenderProfile.valueOf(it) }.getOrNull() }
                     ?: EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC,
+                bufferSettings = EmbeddedPlayerBufferSettings(
+                    networkCacheEnabled = values[EMBEDDED_PLAYER_CACHE_ENABLED] ?: true,
+                    cacheSeconds = values[EMBEDDED_PLAYER_CACHE_SECONDS] ?: 5,
+                    readAheadSeconds = values[EMBEDDED_PLAYER_READ_AHEAD_SECONDS] ?: 5,
+                    pauseOnUnderrun = values[EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN] ?: true,
+                    prebufferAtStart = values[EMBEDDED_PLAYER_PREBUFFER_AT_START] ?: true,
+                    recoverySeconds = values[EMBEDDED_PLAYER_RECOVERY_SECONDS] ?: 5,
+                    forwardCacheMiB = values[EMBEDDED_PLAYER_FORWARD_CACHE_MIB] ?: 64,
+                    backBufferMiB = values[EMBEDDED_PLAYER_BACK_BUFFER_MIB] ?: 0,
+                    streamBufferKiB = values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] ?: 128
+                ).normalized(),
                 brightness = values[EMBEDDED_PLAYER_BRIGHTNESS]
                     ?.takeIf { it in 0f..1f },
                 volumePercent = values[EMBEDDED_PLAYER_VOLUME_PERCENT]
@@ -104,6 +115,16 @@ class AndroidDataStorePreferencesRepository(
             values[EMBEDDED_PLAYER_MUTED] = preference.muted
             values[EMBEDDED_PLAYER_LOCKED] = preference.locked
             values[EMBEDDED_PLAYER_RENDER_PROFILE] = preference.renderProfile.name
+            val bufferSettings = preference.bufferSettings.normalized()
+            values[EMBEDDED_PLAYER_CACHE_ENABLED] = bufferSettings.networkCacheEnabled
+            values[EMBEDDED_PLAYER_CACHE_SECONDS] = bufferSettings.cacheSeconds
+            values[EMBEDDED_PLAYER_READ_AHEAD_SECONDS] = bufferSettings.readAheadSeconds
+            values[EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN] = bufferSettings.pauseOnUnderrun
+            values[EMBEDDED_PLAYER_PREBUFFER_AT_START] = bufferSettings.prebufferAtStart
+            values[EMBEDDED_PLAYER_RECOVERY_SECONDS] = bufferSettings.recoverySeconds
+            values[EMBEDDED_PLAYER_FORWARD_CACHE_MIB] = bufferSettings.forwardCacheMiB
+            values[EMBEDDED_PLAYER_BACK_BUFFER_MIB] = bufferSettings.backBufferMiB
+            values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] = bufferSettings.streamBufferKiB
             preference.brightness?.let { values[EMBEDDED_PLAYER_BRIGHTNESS] = it }
                 ?: values.remove(EMBEDDED_PLAYER_BRIGHTNESS)
             preference.volumePercent?.let { values[EMBEDDED_PLAYER_VOLUME_PERCENT] = it.coerceIn(0, 100) }
@@ -150,6 +171,15 @@ class AndroidDataStorePreferencesRepository(
         val EMBEDDED_PLAYER_MUTED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_MUTED)
         val EMBEDDED_PLAYER_LOCKED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_LOCKED)
         val EMBEDDED_PLAYER_RENDER_PROFILE = stringPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_RENDER_PROFILE)
+        val EMBEDDED_PLAYER_CACHE_ENABLED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_CACHE_ENABLED)
+        val EMBEDDED_PLAYER_CACHE_SECONDS = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_CACHE_SECONDS)
+        val EMBEDDED_PLAYER_READ_AHEAD_SECONDS = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_READ_AHEAD_SECONDS)
+        val EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN)
+        val EMBEDDED_PLAYER_PREBUFFER_AT_START = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_PREBUFFER_AT_START)
+        val EMBEDDED_PLAYER_RECOVERY_SECONDS = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_RECOVERY_SECONDS)
+        val EMBEDDED_PLAYER_FORWARD_CACHE_MIB = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_FORWARD_CACHE_MIB)
+        val EMBEDDED_PLAYER_BACK_BUFFER_MIB = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_BACK_BUFFER_MIB)
+        val EMBEDDED_PLAYER_STREAM_BUFFER_KIB = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_STREAM_BUFFER_KIB)
         val EMBEDDED_PLAYER_BRIGHTNESS = floatPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_BRIGHTNESS)
         val EMBEDDED_PLAYER_VOLUME_PERCENT = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_VOLUME_PERCENT)
         val EMBEDDED_PLAYER_ZOOM_MODE = stringPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_ZOOM_MODE)

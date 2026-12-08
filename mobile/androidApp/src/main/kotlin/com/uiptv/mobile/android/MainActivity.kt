@@ -48,6 +48,7 @@ import com.uiptv.mobile.shared.playback.PlayerChoice
 import com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository
 import com.uiptv.mobile.shared.settings.AndroidSQLiteFilterSettingsRepository
 import com.uiptv.mobile.shared.settings.AndroidSQLiteThemeSettingsRepository
+import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
 import com.uiptv.mobile.shared.settings.MobileBackupArchive
 import com.uiptv.mobile.shared.sync.AndroidRemoteSyncClient
 import com.uiptv.mobile.shared.sync.AndroidRemoteSyncPullService
@@ -241,6 +242,12 @@ class MainActivity : ComponentActivity() {
                         saveEmbeddedRenderProfile = { profile ->
                             val current = preferences.load().embeddedPlayerPreference
                             preferences.saveEmbeddedPlayerPreference(current.copy(renderProfile = profile))
+                        },
+                        saveEmbeddedBufferSettings = { bufferSettings ->
+                            val current = preferences.load().embeddedPlayerPreference
+                            preferences.saveEmbeddedPlayerPreference(
+                                current.copy(bufferSettings = bufferSettings.normalized())
+                            )
                         },
                         clearPlayerPreference = playbackCoordinator::clearPlayerPreference
                     ),

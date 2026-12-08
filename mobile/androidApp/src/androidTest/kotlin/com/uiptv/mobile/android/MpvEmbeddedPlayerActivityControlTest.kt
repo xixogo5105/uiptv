@@ -20,6 +20,7 @@ class MpvEmbeddedPlayerActivityControlTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private var activity: Activity? = null
     private var savedPlayerPreference: com.uiptv.mobile.shared.settings.EmbeddedPlayerPreference? = null
+    private var savedThemeAccent: com.uiptv.mobile.shared.settings.MobileThemeAccent? = null
 
     /** Explicit device smoke test: model the native wait captured in the real ANR. */
     @Test
@@ -68,7 +69,30 @@ class MpvEmbeddedPlayerActivityControlTest {
             waitForPlaybackTime(player)
         }
         val mpv = player.javaClass.getDeclaredField("mpv").apply { isAccessible = true }.get(player) as dev.jdtech.mpv.MPVLib
+        val bufferSettings = kotlinx.coroutines.runBlocking {
+            com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository(instrumentation.targetContext)
+                .load().embeddedPlayerPreference.bufferSettings
+        }
         org.junit.Assert.assertEquals("Stream caching must stay in memory", "no", mpv.getPropertyString("cache-on-disk"))
+        org.junit.Assert.assertEquals(
+            "Network cache selection must be applied",
+            if (bufferSettings.networkCacheEnabled) "yes" else "no",
+            mpv.getPropertyString("cache")
+        )
+        org.junit.Assert.assertEquals("Cache duration must be applied", bufferSettings.cacheSeconds.toString(), mpv.getPropertyString("cache-secs"))
+        org.junit.Assert.assertEquals("Read-ahead duration must be applied", bufferSettings.readAheadSeconds.toString(), mpv.getPropertyString("demuxer-readahead-secs"))
+        org.junit.Assert.assertEquals(
+            "Underrun pause selection must be applied",
+            if (bufferSettings.pauseOnUnderrun) "yes" else "no",
+            mpv.getPropertyString("cache-pause")
+        )
+        org.junit.Assert.assertEquals(
+            "Startup prebuffer selection must be applied",
+            if (bufferSettings.prebufferAtStart) "yes" else "no",
+            mpv.getPropertyString("cache-pause-initial")
+        )
+        org.junit.Assert.assertEquals("Recovery target must be applied", bufferSettings.recoverySeconds.toString(), mpv.getPropertyString("cache-pause-wait"))
+        org.junit.Assert.assertEquals("HLS quality must not be capped", "max", mpv.getPropertyString("hls-bitrate"))
     }
 
     @Test
@@ -102,6 +126,14 @@ class MpvEmbeddedPlayerActivityControlTest {
             }
         }
         savedPlayerPreference = null
+        savedThemeAccent?.let { accent ->
+            com.uiptv.mobile.shared.db.AndroidUiptvDatabaseHelper(instrumentation.targetContext).use { database ->
+                kotlinx.coroutines.runBlocking {
+                    com.uiptv.mobile.shared.settings.AndroidSQLiteThemeSettingsRepository(database).saveAccent(accent)
+                }
+            }
+        }
+        savedThemeAccent = null
         if (InstrumentationRegistry.getArguments().containsKey("stabilityStreamUrl")) {
             com.uiptv.mobile.shared.db.AndroidUiptvDatabaseHelper(instrumentation.targetContext).use { database ->
                 database.writableDatabase.delete(
@@ -192,9 +224,23 @@ class MpvEmbeddedPlayerActivityControlTest {
             "Supply a local test video URL for this device smoke test",
             InstrumentationRegistry.getArguments().containsKey("stabilityStreamUrl")
         )
+        com.uiptv.mobile.shared.db.AndroidUiptvDatabaseHelper(instrumentation.targetContext).use { database ->
+            val themeSettings = com.uiptv.mobile.shared.settings.AndroidSQLiteThemeSettingsRepository(database)
+            savedThemeAccent = kotlinx.coroutines.runBlocking { themeSettings.load().accent }
+            kotlinx.coroutines.runBlocking {
+                themeSettings.saveAccent(com.uiptv.mobile.shared.settings.MobileThemeAccent.GREEN)
+            }
+        }
         val player = launchPlayer("VOD")
         waitForPlaybackTime(player)
         fun field(name: String) = player.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        val expectedAccent = 0xFF000000.toInt() or com.uiptv.mobile.shared.settings.MobileThemeAccent.GREEN.rgb
+        val configuredAccent = field("configuredAccentColor")
+        val accentDeadline = System.currentTimeMillis() + ControlWaitMs
+        while (configuredAccent.getInt(player) != expectedAccent && System.currentTimeMillis() < accentDeadline) {
+            Thread.sleep(ControlPollIntervalMs)
+        }
+        org.junit.Assert.assertEquals("Saved accent should load before the clock-event check", expectedAccent, configuredAccent.getInt(player))
         lateinit var button: android.widget.ImageButton
         lateinit var icon: android.graphics.drawable.Drawable
         instrumentation.runOnMainSync {
