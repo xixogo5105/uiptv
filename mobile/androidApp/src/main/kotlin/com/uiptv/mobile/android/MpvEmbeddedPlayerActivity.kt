@@ -213,6 +213,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private var embeddedBufferSettings = EmbeddedPlayerBufferSettings()
     private var renderedPlayPauseState: Boolean? = null
     private var lastDiagnosticMs = 0L
+    private var previousDiagnosticPlaybackMs: Long? = null
+    private var previousDiagnosticWallMs: Long? = null
     private var lastProgressTickMs = 0L
     private var maxProgressTickDelayMs = 0L
     private val streamInfoRefreshRunnable = Runnable {
@@ -274,7 +276,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
     private val mpvLogObserver = object : MPVLib.LogObserver {
         override fun logMessage(prefix: String, level: Int, text: String) {
-            if (AndroidAppLog.isEnabled) AndroidAppLog.d("UIPTV-Mpv", "[$prefix] ${text.trimEnd()}")
+            if (AndroidAppLog.isEnabled) {
+                AndroidAppLog.d("UIPTV-Mpv", "[$prefix] ${sanitizeMpvLogText(text)}")
+            }
             // The bundled MPV reports hardware decoder failure before trying its
             // next decoder. Never call native code back from its event thread.
             if (prefix == "vd" &&
@@ -1772,7 +1776,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             if (!initialized && createdMpv != null) {
                 createdMpv.removeObserver(mpvObserver)
                 createdMpv.removeLogObserver(mpvLogObserver)
-                runCatching { createdMpv.destroy() }
+                val _ = runCatching { createdMpv.destroy() }
                 nativePlayer = null
             }
             overlayHandler.post {
@@ -1808,7 +1812,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             zoomMode = persistedZoomMode
         )
         playbackScope.launch {
-            runCatching { preferencesRepository.saveEmbeddedPlayerPreference(preference) }
+            val _ = runCatching { preferencesRepository.saveEmbeddedPlayerPreference(preference) }
         }
     }
 
@@ -2654,6 +2658,23 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun handleMpvEvent(eventId: Int) {
+        if (AndroidAppLog.isEnabled) {
+            val eventName = when (eventId) {
+                MPVLib.MpvEvent.MPV_EVENT_START_FILE -> "start-file"
+                MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> "file-loaded"
+                MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> "video-reconfig"
+                MPVLib.MpvEvent.MPV_EVENT_AUDIO_RECONFIG -> "audio-reconfig"
+                MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> "playback-restart"
+                MPVLib.MpvEvent.MPV_EVENT_END_FILE -> "end-file"
+                MPVLib.MpvEvent.MPV_EVENT_SHUTDOWN -> "shutdown"
+                else -> "event-$eventId"
+            }
+            AndroidAppLog.i(
+                DiagnosticLogTag,
+                "mpv event=$eventName elapsedMs=${SystemClock.elapsedRealtime()} " +
+                    "loadGeneration=$streamLoadGeneration mediaTimeMs=$playbackTimeMs appPaused=$mpvPaused"
+            )
+        }
         when (eventId) {
             MPVLib.MpvEvent.MPV_EVENT_START_FILE -> {
                 suppressReconnectForNextEndFile = false
@@ -2849,6 +2870,12 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         renderProfile: EmbeddedPlayerRenderProfile,
         bufferSettings: EmbeddedPlayerBufferSettings
     ) {
+        if (AndroidAppLog.isEnabled) {
+            AndroidAppLog.i(
+                DiagnosticLogTag,
+                "mpv configure render=$renderProfile buffer=${bufferSettings.normalized()} cacheOnDisk=no"
+            )
+        }
         val stableMobileAudio = shouldUseStableMobileAudioProfile()
         player.setMpvOption("config", "no")
         player.setMpvOption("terminal", "no")
@@ -2892,7 +2919,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         player.setMpvOption("user-agent", ChromeUserAgent)
         player.setMpvOption("tls-verify", "no")
         player.setMpvOption("stream-lavf-o", "timeout=10000000,reconnect=1,reconnect_on_network_error=1,reconnect_streamed=1,reconnect_delay_max=2,reconnect_max_retries=1,multiple_requests=0")
-        player.setMpvOption("hls-bitrate", "max")
+        player.setMpvOption("hls-bitrate", "no")
         player.setMpvOption("cache", if (bufferSettings.networkCacheEnabled) "yes" else "no")
         player.setMpvOption("cache-on-disk", "no")
         player.setMpvOption("cache-secs", bufferSettings.cacheSeconds.toString())
@@ -3044,24 +3071,47 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private fun samplePlaybackDiagnostics(now: Long) {
         // App diagnostics are emitted only for an explicitly opted-in debug launch.
         // Native reads run on the lifecycle queue, never on the video/UI thread.
-        if (!AndroidAppLog.isEnabled || now - lastDiagnosticMs < 5_000L) return
+        if (!AndroidAppLog.isEnabled || now - lastDiagnosticMs < 2_000L) return
         val player = mpv ?: return
         lastDiagnosticMs = now
         val tickDelay = maxProgressTickDelayMs
         maxProgressTickDelayMs = 0L
+        val playbackMs = playbackTimeMs
+        val previousWallMs = previousDiagnosticWallMs
+        val previousPlaybackMs = previousDiagnosticPlaybackMs
+        previousDiagnosticWallMs = now
+        previousDiagnosticPlaybackMs = playbackMs
+        val wallDeltaMs = previousWallMs?.let { now - it }
+        val playbackDeltaMs = previousPlaybackMs?.let { playbackMs - it }
         mpvTasks.execute {
             if (activityDestroyed || mpv !== player) return@execute
             val properties = listOf(
-                "time-pos", "demuxer-cache-duration", "cache-speed", "paused-for-cache",
-                "frame-drop-count", "decoder-frame-drop-count", "avsync", "container-fps",
-                "estimated-vf-fps", "hwdec-current", "current-vo"
+                "time-pos", "pause", "paused-for-cache", "cache-buffering-state", "cache-speed",
+                "demuxer-cache-time", "demuxer-cache-duration", "demuxer-cache-idle", "cache-used",
+                "cache", "cache-on-disk", "cache-secs", "cache-pause", "cache-pause-initial",
+                "cache-pause-wait", "demuxer-readahead-secs", "demuxer-max-bytes",
+                "stream-buffer-size", "hls-bitrate",
+                "frame-drop-count", "decoder-frame-drop-count", "vo-drop-frame-count", "avsync",
+                "container-fps", "estimated-vf-fps", "hwdec-current", "current-vo", "current-ao"
             )
             val values = properties.joinToString(" ") { name ->
                 "$name=${runCatching { player.getPropertyString(name) }.getOrNull() ?: "unknown"}"
             }
-            AndroidAppLog.d(DiagnosticLogTag, "elapsedMs=$now uiDelayMs=$tickDelay $values")
+            AndroidAppLog.i(
+                DiagnosticLogTag,
+                "sample elapsedMs=$now loadGeneration=$streamLoadGeneration uiDelayMs=$tickDelay " +
+                    "wallDeltaMs=${wallDeltaMs ?: "initial"} playbackTimeMs=$playbackMs " +
+                    "playbackDeltaMs=${playbackDeltaMs ?: "initial"} $values"
+            )
         }
     }
+
+    private fun sanitizeMpvLogText(text: String): String = text.trimEnd()
+        .replace(Regex("(?i)(https?://[^/\\s:'\"]+)(?:/[^\\s'\"]*)?"), "$1/[redacted]")
+        .replace(
+            Regex("(?im)\\b(authorization|proxy-authorization|cookie|set-cookie|password|token)(\\s*[:=]\\s*)[^\\r\\n]+"),
+            "$1$2[redacted]"
+        )
 
     private fun updatePlaybackProgressLabelOnly() {
         if (!::timeLabel.isInitialized || !::progressSeekBar.isInitialized) {

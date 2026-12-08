@@ -71,7 +71,7 @@ internal class EmbeddedHlsProxy : Closeable {
         val resource = Resource(url.toExternalForm(), playlist)
         val id = synchronized(resources) {
             check(!closed.get()) { "HLS proxy is closed" }
-            resourceIds[resource]?.also { resources[it] } ?: (++nextId).toString().also {
+            resourceIds[resource]?.also { val _ = resources[it] } ?: (++nextId).toString().also {
                 resources[it] = resource
                 resourceIds[resource] = it
                 if (resources.size > 8192) {
@@ -153,15 +153,15 @@ internal class EmbeddedHlsProxy : Closeable {
                 output.flush()
             }
         } catch (_: IOException) {
-            if (!started && !closed.get()) runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) }
+            if (!started && !closed.get()) { val _ = runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) } }
         } catch (_: IllegalArgumentException) {
-            if (!started && !closed.get()) runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) }
+            if (!started && !closed.get()) { val _ = runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) } }
         } catch (_: IllegalStateException) {
-            if (!started && !closed.get()) runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) }
+            if (!started && !closed.get()) { val _ = runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) } }
         } finally {
             synchronized(lifecycleLock) { calls.remove(call) }
             sockets.remove(socket)
-            runCatching { socket.close() }
+            val _ = runCatching { socket.close() }
         }
     }
 
@@ -189,11 +189,11 @@ internal class EmbeddedHlsProxy : Closeable {
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { server.close() }
+        val _ = runCatching { server.close() }
         val (activeSockets, activeCalls) = synchronized(lifecycleLock) {
             sockets.toList() to calls.toList()
         }
-        activeSockets.forEach { runCatching { it.close() } }
+        activeSockets.forEach { val _ = runCatching { it.close() } }
         activeCalls.forEach(Call::cancel)
         // Cancel OkHttp calls and close sockets above to unblock work without
         // interrupting a worker inside OkHttp's TCP fallback connection race.

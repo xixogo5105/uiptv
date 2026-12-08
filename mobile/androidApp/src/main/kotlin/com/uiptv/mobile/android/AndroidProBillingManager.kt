@@ -67,7 +67,7 @@ class AndroidProBillingManager(
     }
 
     fun destroy() {
-        runCatching { billingClient.endConnection() }
+        val _ = runCatching { billingClient.endConnection() }
     }
 
     override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {

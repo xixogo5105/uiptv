@@ -90,7 +90,9 @@ android {
 
     buildTypes {
         getByName("debug") {
-            if (providers.gradleProperty("uiptv.isolatedTestApp").orNull == "true") {
+            if (providers.gradleProperty("uiptv.diagnostic").orNull == "true") {
+                applicationIdSuffix = ".diag"
+            } else if (providers.gradleProperty("uiptv.isolatedTestApp").orNull == "true") {
                 applicationIdSuffix = ".epgtest"
             }
         }

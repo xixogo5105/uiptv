@@ -10,6 +10,34 @@ import org.junit.Test
 
 class AndroidPreferencesRepositoryTest {
     @Test
+    fun previousFiveSecondDefaultsMigrateToStableDefaults() = runBlocking {
+        val repository = AndroidDataStorePreferencesRepository(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        )
+        val original = repository.load().embeddedPlayerPreference
+        try {
+            repository.saveEmbeddedPlayerPreference(
+                original.copy(
+                    bufferSettings = EmbeddedPlayerBufferSettings(
+                        networkCacheEnabled = true,
+                        cacheSeconds = 5,
+                        readAheadSeconds = 5,
+                        pauseOnUnderrun = true,
+                        prebufferAtStart = true,
+                        recoverySeconds = 5,
+                        forwardCacheMiB = 64,
+                        backBufferMiB = 0,
+                        streamBufferKiB = 128
+                    )
+                )
+            )
+            assertEquals(EmbeddedPlayerBufferSettings(), repository.load().embeddedPlayerPreference.bufferSettings)
+        } finally {
+            repository.saveEmbeddedPlayerPreference(original)
+        }
+    }
+
+    @Test
     fun embeddedRenderProfilePersistsAndCanBeRestored() = runBlocking {
         val repository = AndroidDataStorePreferencesRepository(
             InstrumentationRegistry.getInstrumentation().targetContext

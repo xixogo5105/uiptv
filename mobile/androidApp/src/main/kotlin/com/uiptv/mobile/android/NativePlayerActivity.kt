@@ -273,7 +273,7 @@ class NativePlayerActivity : Activity() {
         if (!activityStarted) return
         val target = currentTarget ?: return
         val exoPlayer = player ?: return
-        runCatching {
+        val _ = runCatching {
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
         }

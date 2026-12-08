@@ -544,7 +544,7 @@ class AndroidPlaybackCoordinator(
         val portalUrl = normalizePortalUrl(account.serverPortalUrl.ifBlank { account.url })
         val legacy = runCatching {
             val token = stalkerHandshake(account, portalUrl)
-            runCatching { readStalkerPortal(portalUrl, account, token, getStalkerProfileParams(account)) }
+            val _ = runCatching { readStalkerPortal(portalUrl, account, token, getStalkerProfileParams(account)) }
             extractStalkerCreateLink(readStalkerPortal(portalUrl, account, token, params))
         }
         val resolved = legacy.getOrNull().orEmpty()

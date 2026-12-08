@@ -34,11 +34,11 @@ enum class EmbeddedPlayerRenderProfile {
 /** Advanced MPV stream-buffer settings. Defaults are tuned for Android IPTV playback. */
 data class EmbeddedPlayerBufferSettings(
     val networkCacheEnabled: Boolean = true,
-    val cacheSeconds: Int = 5,
-    val readAheadSeconds: Int = 5,
-    val pauseOnUnderrun: Boolean = true,
-    val prebufferAtStart: Boolean = true,
-    val recoverySeconds: Int = 5,
+    val cacheSeconds: Int = 20,
+    val readAheadSeconds: Int = 20,
+    val pauseOnUnderrun: Boolean = false,
+    val prebufferAtStart: Boolean = false,
+    val recoverySeconds: Int = 0,
     val forwardCacheMiB: Int = 64,
     val backBufferMiB: Int = 0,
     val streamBufferKiB: Int = 128

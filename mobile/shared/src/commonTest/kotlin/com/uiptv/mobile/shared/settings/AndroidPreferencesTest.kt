@@ -108,11 +108,11 @@ class AndroidPreferencesTest {
         assertEquals(
             EmbeddedPlayerBufferSettings(
                 networkCacheEnabled = true,
-                cacheSeconds = 5,
-                readAheadSeconds = 5,
-                pauseOnUnderrun = true,
-                prebufferAtStart = true,
-                recoverySeconds = 5,
+                cacheSeconds = 20,
+                readAheadSeconds = 20,
+                pauseOnUnderrun = false,
+                prebufferAtStart = false,
+                recoverySeconds = 0,
                 forwardCacheMiB = 64,
                 backBufferMiB = 0,
                 streamBufferKiB = 128

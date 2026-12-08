@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
@@ -19,6 +20,7 @@ class AndroidDataStorePreferencesRepository(
 
     override suspend fun load(): AndroidPreferenceSnapshot {
         val values = dataStore.data.first()
+        val bufferSettings = readBufferSettings(values)
         val playerType = values[PLAYER_TYPE]
             ?.let { runCatching { AndroidPlayerPreference.valueOf(it) }.getOrNull() }
             ?: AndroidPlayerPreference.EMBEDDED_PLAYER
@@ -42,17 +44,7 @@ class AndroidDataStorePreferencesRepository(
                 renderProfile = values[EMBEDDED_PLAYER_RENDER_PROFILE]
                     ?.let { runCatching { EmbeddedPlayerRenderProfile.valueOf(it) }.getOrNull() }
                     ?: EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC,
-                bufferSettings = EmbeddedPlayerBufferSettings(
-                    networkCacheEnabled = values[EMBEDDED_PLAYER_CACHE_ENABLED] ?: true,
-                    cacheSeconds = values[EMBEDDED_PLAYER_CACHE_SECONDS] ?: 5,
-                    readAheadSeconds = values[EMBEDDED_PLAYER_READ_AHEAD_SECONDS] ?: 5,
-                    pauseOnUnderrun = values[EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN] ?: true,
-                    prebufferAtStart = values[EMBEDDED_PLAYER_PREBUFFER_AT_START] ?: true,
-                    recoverySeconds = values[EMBEDDED_PLAYER_RECOVERY_SECONDS] ?: 5,
-                    forwardCacheMiB = values[EMBEDDED_PLAYER_FORWARD_CACHE_MIB] ?: 64,
-                    backBufferMiB = values[EMBEDDED_PLAYER_BACK_BUFFER_MIB] ?: 0,
-                    streamBufferKiB = values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] ?: 128
-                ).normalized(),
+                bufferSettings = bufferSettings,
                 brightness = values[EMBEDDED_PLAYER_BRIGHTNESS]
                     ?.takeIf { it in 0f..1f },
                 volumePercent = values[EMBEDDED_PLAYER_VOLUME_PERCENT]
@@ -156,6 +148,34 @@ class AndroidDataStorePreferencesRepository(
         dataStore.edit { values ->
             values[PRO_UNLOCKED] = unlocked
         }
+    }
+
+    private fun readBufferSettings(values: Preferences): EmbeddedPlayerBufferSettings {
+        // 5/5 seconds with underrun pausing and a 5-second recovery wait were
+        // the previous release's defaults. Migrate that exact untouched set
+        // to the last known stable MPV defaults; keep any edited combinations.
+        val previousDefaults = values[EMBEDDED_PLAYER_CACHE_ENABLED] == true &&
+            values[EMBEDDED_PLAYER_CACHE_SECONDS] == 5 &&
+            values[EMBEDDED_PLAYER_READ_AHEAD_SECONDS] == 5 &&
+            values[EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN] == true &&
+            values[EMBEDDED_PLAYER_PREBUFFER_AT_START] == true &&
+            values[EMBEDDED_PLAYER_RECOVERY_SECONDS] == 5 &&
+            values[EMBEDDED_PLAYER_FORWARD_CACHE_MIB] == 64 &&
+            values[EMBEDDED_PLAYER_BACK_BUFFER_MIB] == 0 &&
+            values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] == 128
+        if (previousDefaults) return EmbeddedPlayerBufferSettings()
+
+        return EmbeddedPlayerBufferSettings(
+            networkCacheEnabled = values[EMBEDDED_PLAYER_CACHE_ENABLED] ?: true,
+            cacheSeconds = values[EMBEDDED_PLAYER_CACHE_SECONDS] ?: 20,
+            readAheadSeconds = values[EMBEDDED_PLAYER_READ_AHEAD_SECONDS] ?: 20,
+            pauseOnUnderrun = values[EMBEDDED_PLAYER_PAUSE_ON_UNDERRUN] ?: false,
+            prebufferAtStart = values[EMBEDDED_PLAYER_PREBUFFER_AT_START] ?: false,
+            recoverySeconds = values[EMBEDDED_PLAYER_RECOVERY_SECONDS] ?: 0,
+            forwardCacheMiB = values[EMBEDDED_PLAYER_FORWARD_CACHE_MIB] ?: 64,
+            backBufferMiB = values[EMBEDDED_PLAYER_BACK_BUFFER_MIB] ?: 0,
+            streamBufferKiB = values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] ?: 128
+        ).normalized()
     }
 
     private companion object {
