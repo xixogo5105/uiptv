@@ -31,6 +31,12 @@ enum class EmbeddedPlayerRenderProfile {
     GPU
 }
 
+enum class EmbeddedPlayerHlsQuality(val mpvValue: String) {
+    DEFAULT("no"),
+    MAX("max"),
+    MIN("min")
+}
+
 /** Advanced MPV stream-buffer settings. Defaults are tuned for Android IPTV playback. */
 data class EmbeddedPlayerBufferSettings(
     val networkCacheEnabled: Boolean = true,
@@ -41,7 +47,8 @@ data class EmbeddedPlayerBufferSettings(
     val recoverySeconds: Int = 0,
     val forwardCacheMiB: Int = 64,
     val backBufferMiB: Int = 0,
-    val streamBufferKiB: Int = 128
+    val streamBufferKiB: Int = 128,
+    val hlsQuality: EmbeddedPlayerHlsQuality = EmbeddedPlayerHlsQuality.DEFAULT
 ) {
     fun normalized(): EmbeddedPlayerBufferSettings = copy(
         cacheSeconds = cacheSeconds.coerceIn(1, 30),

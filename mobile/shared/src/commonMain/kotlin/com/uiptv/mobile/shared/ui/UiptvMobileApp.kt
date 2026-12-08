@@ -172,6 +172,7 @@ import com.uiptv.mobile.shared.playback.MobilePlaybackIndicator
 import com.uiptv.mobile.shared.playback.PlayerChoice
 import com.uiptv.mobile.shared.settings.AndroidPlayerPreference
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
+import com.uiptv.mobile.shared.settings.EmbeddedPlayerHlsQuality
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import com.uiptv.mobile.shared.settings.AndroidPreferenceSnapshot
 import com.uiptv.mobile.shared.settings.AndroidFilterSettings
@@ -3796,6 +3797,27 @@ private fun RemoteSyncScreen(
                 enabled = !running,
                 onValueChange = { size -> saveMpvBufferSettings(mpvBufferSettings.copy(streamBufferKiB = size)) }
             )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    MobileMessages.text("mobileMpvHlsQuality"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        EmbeddedPlayerHlsQuality.DEFAULT to "mobileMpvHlsQualityDefault",
+                        EmbeddedPlayerHlsQuality.MAX to "mobileMpvHlsQualityMax",
+                        EmbeddedPlayerHlsQuality.MIN to "mobileMpvHlsQualityMin"
+                    ).forEach { (option, key) ->
+                        FilterChip(
+                            selected = mpvBufferSettings.hlsQuality == option,
+                            onClick = { saveMpvBufferSettings(mpvBufferSettings.copy(hlsQuality = option)) },
+                            enabled = !running,
+                            label = { Text(MobileMessages.text(key)) }
+                        )
+                    }
+                }
+            }
             if (mpvBufferSaveError) {
                 Text(
                     MobileMessages.text("mobileMpvBufferSaveFailed"),

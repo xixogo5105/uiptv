@@ -117,6 +117,7 @@ class AndroidDataStorePreferencesRepository(
             values[EMBEDDED_PLAYER_FORWARD_CACHE_MIB] = bufferSettings.forwardCacheMiB
             values[EMBEDDED_PLAYER_BACK_BUFFER_MIB] = bufferSettings.backBufferMiB
             values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] = bufferSettings.streamBufferKiB
+            values[EMBEDDED_PLAYER_HLS_QUALITY] = bufferSettings.hlsQuality.name
             preference.brightness?.let { values[EMBEDDED_PLAYER_BRIGHTNESS] = it }
                 ?: values.remove(EMBEDDED_PLAYER_BRIGHTNESS)
             preference.volumePercent?.let { values[EMBEDDED_PLAYER_VOLUME_PERCENT] = it.coerceIn(0, 100) }
@@ -174,7 +175,10 @@ class AndroidDataStorePreferencesRepository(
             recoverySeconds = values[EMBEDDED_PLAYER_RECOVERY_SECONDS] ?: 0,
             forwardCacheMiB = values[EMBEDDED_PLAYER_FORWARD_CACHE_MIB] ?: 64,
             backBufferMiB = values[EMBEDDED_PLAYER_BACK_BUFFER_MIB] ?: 0,
-            streamBufferKiB = values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] ?: 128
+            streamBufferKiB = values[EMBEDDED_PLAYER_STREAM_BUFFER_KIB] ?: 128,
+            hlsQuality = values[EMBEDDED_PLAYER_HLS_QUALITY]
+                ?.let { saved -> EmbeddedPlayerHlsQuality.entries.firstOrNull { it.name == saved } }
+                ?: EmbeddedPlayerHlsQuality.DEFAULT
         ).normalized()
     }
 
@@ -200,6 +204,7 @@ class AndroidDataStorePreferencesRepository(
         val EMBEDDED_PLAYER_FORWARD_CACHE_MIB = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_FORWARD_CACHE_MIB)
         val EMBEDDED_PLAYER_BACK_BUFFER_MIB = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_BACK_BUFFER_MIB)
         val EMBEDDED_PLAYER_STREAM_BUFFER_KIB = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_STREAM_BUFFER_KIB)
+        val EMBEDDED_PLAYER_HLS_QUALITY = stringPreferencesKey("embedded_player_hls_quality")
         val EMBEDDED_PLAYER_BRIGHTNESS = floatPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_BRIGHTNESS)
         val EMBEDDED_PLAYER_VOLUME_PERCENT = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_VOLUME_PERCENT)
         val EMBEDDED_PLAYER_ZOOM_MODE = stringPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_ZOOM_MODE)

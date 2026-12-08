@@ -145,6 +145,7 @@ val mobileMessageKeys = listOf(
     "mobileMpvBufferTitle", "mobileMpvBufferNotice", "mobileMpvCacheEnabled", "mobileMpvCacheSeconds",
     "mobileMpvReadAheadSeconds", "mobileMpvPauseOnUnderrun", "mobileMpvPrebufferAtStart", "mobileMpvRecoverySeconds",
     "mobileMpvForwardMemory", "mobileMpvBackMemory", "mobileMpvStreamBuffer", "mobileMpvBufferSaveFailed",
+    "mobileMpvHlsQuality", "mobileMpvHlsQualityDefault", "mobileMpvHlsQualityMax", "mobileMpvHlsQualityMin",
     "configVlcResetDefaults", "autoCancel", "mobileMpvBufferResetConfirmTitle", "mobileMpvBufferResetConfirmBody",
     "autoFavoritesTitle", "autoFavoritesEmptyDetail", "autoRecentItemsEmptyDetail", "autoFavoriteRemoved",
     "autoUnableToUpdateFavorite", "autoUnableToRemoveFavorite", "autoUnableToOpenItem",

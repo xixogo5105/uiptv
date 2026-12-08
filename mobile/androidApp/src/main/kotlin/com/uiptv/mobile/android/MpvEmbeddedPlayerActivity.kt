@@ -2919,7 +2919,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         player.setMpvOption("user-agent", ChromeUserAgent)
         player.setMpvOption("tls-verify", "no")
         player.setMpvOption("stream-lavf-o", "timeout=10000000,reconnect=1,reconnect_on_network_error=1,reconnect_streamed=1,reconnect_delay_max=2,reconnect_max_retries=1,multiple_requests=0")
-        player.setMpvOption("hls-bitrate", "no")
+        player.setMpvOption("hls-bitrate", bufferSettings.hlsQuality.mpvValue)
         player.setMpvOption("cache", if (bufferSettings.networkCacheEnabled) "yes" else "no")
         player.setMpvOption("cache-on-disk", "no")
         player.setMpvOption("cache-secs", bufferSettings.cacheSeconds.toString())
