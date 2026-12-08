@@ -31,6 +31,18 @@ enum class EmbeddedPlayerRenderProfile {
     GPU
 }
 
+enum class EmbeddedPlayerBackendPreference {
+    AUTO,
+    MPV,
+    EXO;
+
+    fun selectsExoPlayer(automaticSelection: Boolean): Boolean = when (this) {
+        AUTO -> automaticSelection
+        MPV -> false
+        EXO -> true
+    }
+}
+
 enum class EmbeddedPlayerHlsQuality(val mpvValue: String) {
     DEFAULT("no"),
     MAX("max"),
@@ -64,6 +76,7 @@ data class EmbeddedPlayerPreference(
     val repeatReconnect: Boolean = false,
     val muted: Boolean = false,
     val locked: Boolean = false,
+    val backendPreference: EmbeddedPlayerBackendPreference = EmbeddedPlayerBackendPreference.AUTO,
     val renderProfile: EmbeddedPlayerRenderProfile = EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC,
     val bufferSettings: EmbeddedPlayerBufferSettings = EmbeddedPlayerBufferSettings(),
     /** App-scoped brightness override; null keeps the device/window default. */
@@ -123,6 +136,7 @@ object AndroidOnlyPreferenceKeys {
     const val EMBEDDED_PLAYER_REPEAT_RECONNECT = "embedded_player_repeat_reconnect"
     const val EMBEDDED_PLAYER_MUTED = "embedded_player_muted"
     const val EMBEDDED_PLAYER_LOCKED = "embedded_player_locked"
+    const val EMBEDDED_PLAYER_BACKEND = "embedded_player_backend"
     const val EMBEDDED_PLAYER_RENDER_PROFILE = "embedded_player_render_profile"
     const val EMBEDDED_PLAYER_CACHE_ENABLED = "embedded_player_cache_enabled"
     const val EMBEDDED_PLAYER_CACHE_SECONDS = "embedded_player_cache_seconds"
@@ -154,6 +168,7 @@ object AndroidOnlyPreferenceKeys {
         EMBEDDED_PLAYER_REPEAT_RECONNECT,
         EMBEDDED_PLAYER_MUTED,
         EMBEDDED_PLAYER_LOCKED,
+        EMBEDDED_PLAYER_BACKEND,
         EMBEDDED_PLAYER_RENDER_PROFILE,
         EMBEDDED_PLAYER_CACHE_ENABLED,
         EMBEDDED_PLAYER_CACHE_SECONDS,

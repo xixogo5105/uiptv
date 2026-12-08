@@ -6,13 +6,20 @@ import kotlin.test.assertNotEquals
 
 class MobileMessagesTest {
     @Test
-    fun embeddedPlaybackErrorsResolveToLocalizedText() {
+    fun mobileMessagesResolveToLocalizedText() {
         val originalLocale = Locale.getDefault()
         val keys = listOf(
             "autoCouldNotPlayVideoUnsupportedFormatOrNetworkError",
             "autoRetryingStream",
             "autoFailedToReconnectAfter5Attempts",
             "configDarkTheme",
+            "configImportDatabaseSuccess",
+            "configImportDatabaseFailed",
+            "mobileEmbeddedBackendTitle",
+            "mobileEmbeddedBackendAuto",
+            "mobileEmbeddedBackendMpv",
+            "mobileEmbeddedBackendExo",
+            "mobileEmbeddedBackendSaveFailed",
             "commonLight",
             "commonDark",
             "commonSystem",

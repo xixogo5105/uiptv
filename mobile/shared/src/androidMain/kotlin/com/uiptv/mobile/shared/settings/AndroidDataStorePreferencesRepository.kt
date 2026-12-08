@@ -41,6 +41,9 @@ class AndroidDataStorePreferencesRepository(
                 repeatReconnect = values[EMBEDDED_PLAYER_REPEAT_RECONNECT] ?: false,
                 muted = values[EMBEDDED_PLAYER_MUTED] ?: false,
                 locked = values[EMBEDDED_PLAYER_LOCKED] ?: false,
+                backendPreference = values[EMBEDDED_PLAYER_BACKEND]
+                    ?.let { runCatching { EmbeddedPlayerBackendPreference.valueOf(it) }.getOrNull() }
+                    ?: EmbeddedPlayerBackendPreference.AUTO,
                 renderProfile = values[EMBEDDED_PLAYER_RENDER_PROFILE]
                     ?.let { runCatching { EmbeddedPlayerRenderProfile.valueOf(it) }.getOrNull() }
                     ?: EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC,
@@ -106,6 +109,7 @@ class AndroidDataStorePreferencesRepository(
             values[EMBEDDED_PLAYER_REPEAT_RECONNECT] = preference.repeatReconnect
             values[EMBEDDED_PLAYER_MUTED] = preference.muted
             values[EMBEDDED_PLAYER_LOCKED] = preference.locked
+            values[EMBEDDED_PLAYER_BACKEND] = preference.backendPreference.name
             values[EMBEDDED_PLAYER_RENDER_PROFILE] = preference.renderProfile.name
             val bufferSettings = preference.bufferSettings.normalized()
             values[EMBEDDED_PLAYER_CACHE_ENABLED] = bufferSettings.networkCacheEnabled
@@ -194,6 +198,7 @@ class AndroidDataStorePreferencesRepository(
         val EMBEDDED_PLAYER_REPEAT_RECONNECT = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_REPEAT_RECONNECT)
         val EMBEDDED_PLAYER_MUTED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_MUTED)
         val EMBEDDED_PLAYER_LOCKED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_LOCKED)
+        val EMBEDDED_PLAYER_BACKEND = stringPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_BACKEND)
         val EMBEDDED_PLAYER_RENDER_PROFILE = stringPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_RENDER_PROFILE)
         val EMBEDDED_PLAYER_CACHE_ENABLED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_CACHE_ENABLED)
         val EMBEDDED_PLAYER_CACHE_SECONDS = intPreferencesKey(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_CACHE_SECONDS)

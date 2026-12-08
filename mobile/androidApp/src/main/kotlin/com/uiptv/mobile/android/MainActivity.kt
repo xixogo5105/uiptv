@@ -239,6 +239,10 @@ class MainActivity : ComponentActivity() {
                         playBingeWatchSeason = playbackCoordinator::playBingeWatchSeason,
                         openPlayerInstall = playbackCoordinator::openPlayerInstall,
                         savePlayerPreference = playbackCoordinator::savePlayerPreference,
+                        saveEmbeddedBackendPreference = { backendPreference ->
+                            val current = preferences.load().embeddedPlayerPreference
+                            preferences.saveEmbeddedPlayerPreference(current.copy(backendPreference = backendPreference))
+                        },
                         saveEmbeddedRenderProfile = { profile ->
                             val current = preferences.load().embeddedPlayerPreference
                             preferences.saveEmbeddedPlayerPreference(current.copy(renderProfile = profile))

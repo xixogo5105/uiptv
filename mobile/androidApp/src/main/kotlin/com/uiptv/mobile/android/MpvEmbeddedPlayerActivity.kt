@@ -42,6 +42,18 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -53,11 +65,11 @@ import com.uiptv.mobile.shared.browse.BrowseMode
 import com.uiptv.mobile.shared.db.AndroidUiptvDatabaseHelper
 import com.uiptv.mobile.shared.epg.MobileEpgProgramme
 import com.uiptv.mobile.shared.i18n.MobileMessages
-import com.uiptv.mobile.shared.playback.MobileResolutionDisplay
 import com.uiptv.mobile.shared.playback.PlaybackTarget
 import com.uiptv.mobile.shared.playback.MobilePlaybackIndicator
 import com.uiptv.mobile.shared.logging.AndroidAppLog
 import com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository
+import com.uiptv.mobile.shared.settings.EmbeddedPlayerBackendPreference
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerPreference
@@ -110,6 +122,23 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private lateinit var audioManager: AudioManager
     private lateinit var rootLayout: FrameLayout
     private lateinit var videoSurface: TextureView
+    private var exoPlayerView: PlayerView? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var usingExoPlayerBackend = false
+    private var embeddedBackendPreference: EmbeddedPlayerBackendPreference? = null
+    private var embeddedBackendPreferenceJob: kotlinx.coroutines.Job? = null
+    private var exoLiveRetryCount = 0
+    private val exoProgressRunnable = object : Runnable {
+        override fun run() {
+            val player = exoPlayer ?: return
+            if (!usingExoPlayerBackend || activityDestroyed) return
+            playbackTimeMs = player.currentPosition.coerceAtLeast(0L)
+            playbackLengthMs = player.duration.takeIf { it > 0L } ?: 0L
+            mpvPaused = !player.isPlaying
+            updatePlayPauseButton()
+            overlayHandler.postDelayed(this, 500L)
+        }
+    }
     private lateinit var controlsOverlay: LinearLayout
     private lateinit var playlistOverlay: LinearLayout
     private lateinit var feedbackView: TextView
@@ -430,6 +459,18 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 videoSurface,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             )
+            exoPlayerView = PlayerView(this@MpvEmbeddedPlayerActivity).apply {
+                useController = false
+                visibility = View.GONE
+                isClickable = true
+                isFocusable = true
+                setOnTouchListener { _, event -> handlePlayerTouch(event) }
+            }.also { playerView ->
+                addView(
+                    playerView,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                )
+            }
             addView(
                 controlsOverlay,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
@@ -749,6 +790,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         activityDestroyed = true
+        stopExoPlayback(release = true)
         surfSwitchGeneration += 1
         surfSwitchJob?.cancel()
         streamLoadGeneration += 1
@@ -865,10 +907,19 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         }
 
     private fun startPlayback() {
-        val player = mpv
-        if (player == null) {
+        val backendPreference = embeddedBackendPreference
+        if (backendPreference == null) {
             pendingPlayback = true
             beginStreamLoading()
+            if (embeddedBackendPreferenceJob?.isActive != true) {
+                embeddedBackendPreferenceJob = playbackScope.launch {
+                    embeddedBackendPreference = runCatching {
+                        preferencesRepository.load().embeddedPlayerPreference.backendPreference
+                    }.getOrDefault(EmbeddedPlayerBackendPreference.AUTO)
+                    embeddedBackendPreferenceJob = null
+                    if (!activityDestroyed && !stoppingForLifecycle) startPlayback()
+                }
+            }
             return
         }
         val session = currentBingeSession
@@ -888,6 +939,25 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         }
         val playbackTarget = target ?: return
         currentTarget = playbackTarget
+        if (backendPreference.selectsExoPlayer(shouldUseExoPlayerAutomatically(playbackTarget))) {
+            usingExoPlayerBackend = true
+            pendingPlayback = false
+            stopMpvPlayback()
+            videoSurface.visibility = View.GONE
+            exoPlayerView?.visibility = View.VISIBLE
+            startExoPlayback(playbackTarget)
+            return
+        }
+        usingExoPlayerBackend = false
+        stopExoPlayback(release = false)
+        exoPlayerView?.visibility = View.GONE
+        videoSurface.visibility = View.VISIBLE
+        val player = mpv
+        if (player == null) {
+            pendingPlayback = true
+            beginStreamLoading()
+            return
+        }
         if (!surfaceReady) {
             pendingPlayback = true
             beginStreamLoading()
@@ -910,6 +980,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         playbackLengthMs = 0L
         mpvPaused = false
         pendingPlayback = false
+        exoLiveRetryCount = 0
         beginStreamLoading()
         ensureAudibleSystemVolume()
         val audioRequestVersion = markAudioStateSyncRequested()
@@ -935,6 +1006,190 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             if (!activityDestroyed && generation == streamLoadGeneration) {
                 runMpvCommandAsync(player, "loadfile", playbackUrl, "replace")
             }
+        }
+    }
+
+    private fun shouldUseExoPlayerAutomatically(target: PlaybackTarget): Boolean {
+        if (target.drmType.isNotBlank() || target.drmLicenseUrl.isNotBlank() || target.clearKeysJson.isNotBlank()) return true
+        val manifest = target.manifestType.trim().lowercase()
+        if (manifest in setOf("hls", "mpd", "dash", "ism", "smoothstreaming")) return true
+        val path = Uri.parse(target.url).path.orEmpty().lowercase()
+        return path.endsWith(".m3u8") ||
+            path.endsWith(".mpd") ||
+            path.endsWith(".ism") ||
+            path.endsWith(".isml") ||
+            path.endsWith(".mp4") ||
+            path.endsWith(".m4v") ||
+            path.endsWith(".webm")
+    }
+
+    private fun startExoPlayback(target: PlaybackTarget) {
+        requestAudioFocus()
+        mpvVideoDetails = null
+        mpvAudioCodec = ""
+        playbackTimeMs = 0L
+        playbackLengthMs = 0L
+        mpvPaused = false
+        pendingPlayback = false
+        exoLiveRetryCount = 0
+        beginStreamLoading()
+        ensureAudibleSystemVolume()
+        applyZoomMode(zoomModeIndex, showFeedback = false)
+
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(StreamProbeUserAgent)
+            .setAllowCrossProtocolRedirects(true)
+        val player = exoPlayer ?: ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(dataSourceFactory)
+                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
+            )
+            .build()
+            .also { created ->
+                exoPlayer = created
+                exoPlayerView?.player = created
+                created.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (!usingExoPlayerBackend || activityDestroyed) return
+                        when (playbackState) {
+                            Player.STATE_READY -> {
+                                completeStreamLoading()
+                                playbackStarted = true
+                                mpvPaused = !created.isPlaying
+                                created.videoFormat?.let { vf ->
+                                    mpvVideoDetails = VideoTrackDetails(
+                                        displayWidth = vf.width.coerceAtLeast(0),
+                                        displayHeight = vf.height.coerceAtLeast(0),
+                                        codec = vf.sampleMimeType.orEmpty().substringAfter('/').uppercase()
+                                    )
+                                    mpvHwDecoder = "EXO · MediaCodec"
+                                }
+                                mpvAudioCodec = created.audioFormat?.sampleMimeType.orEmpty().substringAfter('/').uppercase()
+                                updateStreamInfo()
+                                updatePlayPauseButton()
+                                overlayHandler.removeCallbacks(exoProgressRunnable)
+                                overlayHandler.post(exoProgressRunnable)
+                            }
+                            Player.STATE_BUFFERING -> beginStreamLoading()
+                            Player.STATE_ENDED -> {
+                                overlayHandler.removeCallbacks(exoProgressRunnable)
+                                if (repeatEnabled) {
+                                    created.seekTo(0L)
+                                    created.play()
+                                } else if (!playNextBingeIfNeeded()) {
+                                    updatePlayPauseButton()
+                                }
+                            }
+                            Player.STATE_IDLE -> overlayHandler.removeCallbacks(exoProgressRunnable)
+                        }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (!usingExoPlayerBackend || activityDestroyed) return
+                        mpvPaused = !isPlaying
+                        updatePlayPauseButton()
+                    }
+
+                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                        if (!usingExoPlayerBackend || activityDestroyed) return
+                        if (videoSize.width > 0 && videoSize.height > 0) {
+                            val codec = created.videoFormat?.sampleMimeType.orEmpty().substringAfter('/').uppercase()
+                                .ifBlank { mpvVideoDetails?.codec.orEmpty() }
+                            mpvVideoDetails = VideoTrackDetails(
+                                displayWidth = videoSize.width,
+                                displayHeight = videoSize.height,
+                                codec = codec
+                            )
+                            updateStreamInfo()
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (!usingExoPlayerBackend || activityDestroyed) return
+                        val isLive404 = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode == 404
+                        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
+                            (isLive404 && exoLiveRetryCount < 2)
+                        ) {
+                            if (isLive404) exoLiveRetryCount += 1
+                            created.seekToDefaultPosition()
+                            created.prepare()
+                            created.playWhenReady = true
+                            return
+                        }
+                        overlayHandler.removeCallbacks(exoProgressRunnable)
+                        val activeTarget = currentTarget ?: return
+                        if (!playbackStarted && activeTarget.drmType.isBlank() && activeTarget.drmLicenseUrl.isBlank() && activeTarget.clearKeysJson.isBlank()) {
+                            AndroidAppLog.w(LogTag, "ExoPlayer failed on embedded stream; falling back to MPV", error)
+                            usingExoPlayerBackend = false
+                            stopExoPlayback(release = false)
+                            exoPlayerView?.visibility = View.GONE
+                            videoSurface.visibility = View.VISIBLE
+                            showMessage("Switching to MPV decoder…")
+                            val fallbackTarget = activeTarget.copy(manifestType = "mpv-fallback")
+                            currentTarget = fallbackTarget
+                            startPlayback()
+                        } else {
+                            completeStreamLoading()
+                            showMessage(error.localizedMessage ?: "Playback failed.")
+                        }
+                    }
+                })
+                created.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onVideoInputFormatChanged(
+                        eventTime: AnalyticsListener.EventTime,
+                        format: Format,
+                        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?
+                    ) {
+                        updateExoVideoInputFormat(format)
+                    }
+
+                    override fun onAudioInputFormatChanged(
+                        eventTime: AnalyticsListener.EventTime,
+                        format: Format,
+                        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?
+                    ) {
+                        updateExoAudioInputFormat(format)
+                    }
+                })
+            }
+
+        applyDesiredAudioState()
+        val mediaItem = MediaItem.Builder().setUri(target.url).build()
+        player.setMediaItem(mediaItem)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun updateExoVideoInputFormat(format: Format) {
+        if (!usingExoPlayerBackend || activityDestroyed) return
+        val details = (mpvVideoDetails ?: VideoTrackDetails(0, 0, ""))
+            .withInputFormat(format.width, format.height, format.sampleMimeType)
+        if (details.hasUsefulInfo()) {
+            mpvVideoDetails = details
+            updateStreamInfo()
+        }
+    }
+
+    private fun updateExoAudioInputFormat(format: Format) {
+        if (!usingExoPlayerBackend || activityDestroyed) return
+        val codec = format.sampleMimeType.orEmpty().substringAfter('/').uppercase()
+        if (codec.isNotBlank()) {
+            mpvAudioCodec = codec
+            updateStreamInfo()
+        }
+    }
+
+    private fun stopExoPlayback(release: Boolean) {
+        overlayHandler.removeCallbacks(exoProgressRunnable)
+        val player = exoPlayer ?: return
+        runCatching {
+            player.stop()
+            player.clearMediaItems()
+        }
+        if (release) {
+            exoPlayerView?.player = null
+            runCatching { player.release() }
+            exoPlayer = null
         }
     }
 
@@ -1579,6 +1834,19 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         roundedBackground(M3ControlSurface, dp(16), M3SurfaceOutline)
 
     private fun togglePlayPause() {
+        if (usingExoPlayerBackend) {
+            val player = exoPlayer ?: return
+            val nextPaused = player.isPlaying
+            if (!nextPaused) {
+                requestAudioFocus()
+                player.play()
+            } else {
+                player.pause()
+            }
+            mpvPaused = nextPaused
+            updatePlayPauseButton()
+            return
+        }
         val player = mpv ?: return
         val nextPaused = !mpvPaused
         if (!nextPaused) {
@@ -2202,6 +2470,10 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun applyDesiredAudioState() {
+        if (usingExoPlayerBackend) {
+            exoPlayer?.volume = if (muted) 0f else 1f
+            return
+        }
         val player = mpv ?: return
         val desiredMute = muted
         runMpvOperation(player) {
@@ -2268,6 +2540,18 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private fun applyZoomMode(index: Int, showFeedback: Boolean = true, persist: Boolean = showFeedback) {
         zoomModeIndex = index.coerceIn(zoomModes.indices)
         val mode = zoomModes[zoomModeIndex]
+        if (usingExoPlayerBackend) {
+            exoPlayerView?.resizeMode = when {
+                mode.cropToFill -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                !mode.keepAspect -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+            exoPlayerView?.requestLayout()
+            zoomButton.setImageResource(mode.iconRes)
+            if (persist) saveEmbeddedPlayerPreference()
+            if (showFeedback) showFeedback(mode.label)
+            return
+        }
         val usesTextureViewCrop = mode.cropToFill && mpvVideoOutput.equals("mediacodec_embed", ignoreCase = true)
         mpv?.let { player ->
             runMpvOperation(player) {
@@ -2651,7 +2935,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 ?.takeIf { it.isNotBlank() }
                 ?: intent.getStringExtra(NativePlayerActivity.EXTRA_TITLE).orEmpty().ifBlank { "Embedded player" }
         }
-        streamInfoLabel.text = buildStreamInfoLabel()
+        val backendTag = if (usingExoPlayerBackend) "EXO" else "MPV"
+        val details = buildStreamInfoLabel()
+        streamInfoLabel.text = if (details.isNotBlank()) "$backendTag · $details" else backendTag
         if (epgTargetKey() != epgLoadedKey) {
             refreshEpg()
         }
@@ -3293,21 +3579,6 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         val iconRes: Int
     )
 
-    private data class VideoTrackDetails(
-        val displayWidth: Int,
-        val displayHeight: Int,
-        val codec: String
-    ) {
-        val area: Int = displayWidth.coerceAtLeast(0) * displayHeight.coerceAtLeast(0)
-
-        fun hasUsefulInfo(): Boolean =
-            displayWidth > 0 || displayHeight > 0 || codec.isNotBlank()
-
-        fun hasResolution(): Boolean =
-            displayWidth > 0 && displayHeight > 0
-
-        fun resolutionLabel(): String = MobileResolutionDisplay.shortText(displayWidth, displayHeight)
-    }
 
     private enum class PlayerGesture {
         None,

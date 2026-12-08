@@ -2,6 +2,7 @@ package com.uiptv.mobile.android
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository
+import com.uiptv.mobile.shared.settings.EmbeddedPlayerBackendPreference
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import kotlinx.coroutines.runBlocking
@@ -64,6 +65,21 @@ class AndroidPreferencesRepositoryTest {
             repository.saveEmbeddedPlayerPreference(
                 persisted
             )
+            assertEquals(persisted, repository.load().embeddedPlayerPreference)
+        } finally {
+            repository.saveEmbeddedPlayerPreference(original)
+        }
+    }
+
+    @Test
+    fun embeddedBackendPreferencePersistsAndCanBeRestored() = runBlocking {
+        val repository = AndroidDataStorePreferencesRepository(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        )
+        val original = repository.load().embeddedPlayerPreference
+        try {
+            val persisted = original.copy(backendPreference = EmbeddedPlayerBackendPreference.EXO)
+            repository.saveEmbeddedPlayerPreference(persisted)
             assertEquals(persisted, repository.load().embeddedPlayerPreference)
         } finally {
             repository.saveEmbeddedPlayerPreference(original)

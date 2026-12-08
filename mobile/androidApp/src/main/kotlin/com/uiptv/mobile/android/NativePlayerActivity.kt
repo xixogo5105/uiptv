@@ -1,6 +1,7 @@
 package com.uiptv.mobile.android
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -256,6 +257,7 @@ class NativePlayerActivity : Activity() {
         }
         if (playbackRetryAttempt >= MaxNativePlaybackRetries) {
             AndroidAppLog.w(LogTag, "Android Media playback failed after $playbackRetryAttempt retries", error)
+            if (fallbackToEmbeddedMpvIfEligible()) return
             showPlaybackError(error)
             return
         }
@@ -267,6 +269,21 @@ class NativePlayerActivity : Activity() {
         AndroidAppLog.w(LogTag, "Android Media source error; retrying stream in ${delayMs}ms attempt=$playbackRetryAttempt", error)
         playerHandler.removeCallbacks(retryPlaybackRunnable)
         playerHandler.postDelayed(retryPlaybackRunnable, delayMs)
+    }
+
+    private fun fallbackToEmbeddedMpvIfEligible(): Boolean {
+        val target = currentTarget ?: return false
+        if (target.drmType.isNotBlank() || target.drmLicenseUrl.isNotBlank() || target.clearKeysJson.isNotBlank()) {
+            return false
+        }
+        AndroidAppLog.i(LogTag, "Falling back from Android Media to embedded MPV player")
+        val fallbackIntent = Intent(this, MpvEmbeddedPlayerActivity::class.java).apply {
+            intent.extras?.let(::putExtras)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(fallbackIntent)
+        finish()
+        return true
     }
 
     private fun retryCurrentStream() {

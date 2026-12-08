@@ -33,6 +33,7 @@ class AndroidPreferencesTest {
         assertEquals(RemoteEndpointPreference(), snapshot.remoteEndpoint)
         assertEquals(PlayerPreference(), snapshot.playerPreference)
         assertEquals(EmbeddedPlayerPreference(), snapshot.embeddedPlayerPreference)
+        assertEquals(EmbeddedPlayerBackendPreference.AUTO, snapshot.embeddedPlayerPreference.backendPreference)
         assertEquals(EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC, snapshot.embeddedPlayerPreference.renderProfile)
         assertEquals(EmbeddedPlayerBufferSettings(), snapshot.embeddedPlayerPreference.bufferSettings)
         assertEquals(null, snapshot.embeddedPlayerPreference.brightness)
@@ -57,6 +58,7 @@ class AndroidPreferencesTest {
             AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_REPEAT_RECONNECT,
             AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_MUTED,
             AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_LOCKED,
+            AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_BACKEND,
             AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_RENDER_PROFILE,
             AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_CACHE_ENABLED,
             AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_CACHE_SECONDS,
@@ -90,6 +92,14 @@ class AndroidPreferencesTest {
         assertTrue(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_MUTED in AndroidOnlyPreferenceKeys.all)
         assertTrue(AndroidOnlyPreferenceKeys.EMBEDDED_PLAYER_LOCKED in AndroidOnlyPreferenceKeys.all)
         assertFalse(UiptvSyncSchema.syncableTables.any { it.contains("Player", ignoreCase = true) })
+    }
+
+    @Test
+    fun embeddedBackendPreferenceSupportsAutomaticAndExplicitPlayerSelection() {
+        assertTrue(EmbeddedPlayerBackendPreference.AUTO.selectsExoPlayer(true))
+        assertFalse(EmbeddedPlayerBackendPreference.AUTO.selectsExoPlayer(false))
+        assertFalse(EmbeddedPlayerBackendPreference.MPV.selectsExoPlayer(true))
+        assertTrue(EmbeddedPlayerBackendPreference.EXO.selectsExoPlayer(false))
     }
 
     @Test

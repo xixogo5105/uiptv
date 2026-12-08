@@ -171,6 +171,7 @@ import com.uiptv.mobile.shared.playback.PlaybackLaunchResult
 import com.uiptv.mobile.shared.playback.MobilePlaybackIndicator
 import com.uiptv.mobile.shared.playback.PlayerChoice
 import com.uiptv.mobile.shared.settings.AndroidPlayerPreference
+import com.uiptv.mobile.shared.settings.EmbeddedPlayerBackendPreference
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerHlsQuality
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
@@ -3203,6 +3204,7 @@ private fun RemoteSyncScreen(
     var selectedPlayer by remember { mutableStateOf(AndroidPlayerPreference.EMBEDDED_PLAYER) }
     var playerChoices by remember { mutableStateOf<List<PlayerChoice>>(emptyList()) }
     var playerSelectorVisible by remember { mutableStateOf(false) }
+    var embeddedBackendPreference by remember { mutableStateOf(EmbeddedPlayerBackendPreference.AUTO) }
     var embeddedRenderProfile by remember { mutableStateOf(EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC) }
     var mpvBufferSettings by remember { mutableStateOf(EmbeddedPlayerBufferSettings()) }
     var mpvBufferSaveError by remember { mutableStateOf(false) }
@@ -3213,6 +3215,7 @@ private fun RemoteSyncScreen(
     var channelFilterText by remember { mutableStateOf("") }
     var filterEditorVisible by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
+    var backupRestoreStatusText by remember { mutableStateOf<String?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     var settingsSearchVisible by rememberSaveable { mutableStateOf(false) }
@@ -3259,6 +3262,7 @@ private fun RemoteSyncScreen(
         selectedPlayer = snapshot.playerPreference.selectedPlayer
         playerText = "Player: ${snapshot.playerPreference.selectedPlayer.playerLabel()}"
         playerChoices = playbackActions.playerChoices()
+        embeddedBackendPreference = snapshot.embeddedPlayerPreference.backendPreference
         embeddedRenderProfile = snapshot.embeddedPlayerPreference.renderProfile
         mpvBufferSettings = snapshot.embeddedPlayerPreference.bufferSettings.normalized()
         val loadedFilters = filterActions.load()
@@ -3317,6 +3321,7 @@ private fun RemoteSyncScreen(
     }
 
     fun launchRestore() {
+        backupRestoreStatusText = null
         val picker = restoreFilePicker
         if (picker == null) {
             statusText = "Restore file picker is unavailable."
@@ -3333,9 +3338,9 @@ private fun RemoteSyncScreen(
                 runCatching { backupRestoreActions.restoreFromUri(uri) }
                     .onSuccess {
                         reloadFiltersFromDatabase()
-                        statusText = it.message
+                        backupRestoreStatusText = MobileMessages.text("configImportDatabaseSuccess")
                     }
-                    .onFailure { statusText = "Restore failed" }
+                    .onFailure { backupRestoreStatusText = MobileMessages.text("configImportDatabaseFailed") }
                 running = false
             }
         }
@@ -3364,6 +3369,17 @@ private fun RemoteSyncScreen(
             runCatching { playbackActions.saveEmbeddedRenderProfile(profile) }
                 .onSuccess { embeddedRenderProfile = profile }
                 .onFailure { statusText = MobileMessages.text("mobileEmbeddedOutputSaveFailed") }
+            running = false
+        }
+    }
+
+    fun selectEmbeddedBackendPreference(preference: EmbeddedPlayerBackendPreference) {
+        if (running || preference == embeddedBackendPreference) return
+        scope.launch {
+            running = true
+            runCatching { playbackActions.saveEmbeddedBackendPreference(preference) }
+                .onSuccess { embeddedBackendPreference = preference }
+                .onFailure { statusText = MobileMessages.text("mobileEmbeddedBackendSaveFailed") }
             running = false
         }
     }
@@ -3538,6 +3554,9 @@ private fun RemoteSyncScreen(
         }
         if (settingsPage == "backup") {
         SettingsPanel {
+                if (running) {
+                    AccentProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         modifier = Modifier.weight(1f).semantics { contentDescription = "Back up mobile data" },
@@ -3553,6 +3572,9 @@ private fun RemoteSyncScreen(
                     ) {
                         Text("Restore")
                     }
+                }
+                backupRestoreStatusText?.let { status ->
+                    Text(status, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
                 }
         }
         }
@@ -3627,6 +3649,49 @@ private fun RemoteSyncScreen(
         }
         }
         if (settingsPage == "playback") {
+        SettingsPanel {
+            Text(
+                MobileMessages.text("mobileEmbeddedBackendTitle"),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Column {
+                listOf(
+                    EmbeddedPlayerBackendPreference.AUTO to "mobileEmbeddedBackendAuto",
+                    EmbeddedPlayerBackendPreference.MPV to "mobileEmbeddedBackendMpv",
+                    EmbeddedPlayerBackendPreference.EXO to "mobileEmbeddedBackendExo"
+                ).forEach { (preference, labelKey) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !running) { selectEmbeddedBackendPreference(preference) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = embeddedBackendPreference == preference,
+                            onClick = if (running) null else { { selectEmbeddedBackendPreference(preference) } },
+                            enabled = !running
+                        )
+                        Text(
+                            MobileMessages.text(labelKey),
+                            modifier = Modifier.padding(start = 8.dp),
+                            color = if (running) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            }
+            Text(
+                MobileMessages.text("mobileEmbeddedOutputNextStream"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -6268,6 +6333,7 @@ data class PlaybackUiActions(
     val playBingeWatchSeason: suspend (MobileWatchingNowItem, List<MobileWatchingNowEpisode>, String, AndroidPlayerPreference, Boolean) -> PlaybackLaunchResult,
     val openPlayerInstall: suspend (PlayerChoice) -> Unit,
     val savePlayerPreference: suspend (AndroidPlayerPreference) -> Unit,
+    val saveEmbeddedBackendPreference: suspend (EmbeddedPlayerBackendPreference) -> Unit,
     val saveEmbeddedRenderProfile: suspend (EmbeddedPlayerRenderProfile) -> Unit,
     val saveEmbeddedBufferSettings: suspend (EmbeddedPlayerBufferSettings) -> Unit,
     val clearPlayerPreference: suspend () -> Unit
@@ -6289,6 +6355,7 @@ data class PlaybackUiActions(
                 playBingeWatchSeason = { series, _, _, _, _ -> PlaybackLaunchResult(true, "Starting ${series.title}") },
                 openPlayerInstall = {},
                 savePlayerPreference = {},
+                saveEmbeddedBackendPreference = {},
                 saveEmbeddedRenderProfile = {},
                 saveEmbeddedBufferSettings = {},
                 clearPlayerPreference = {}
