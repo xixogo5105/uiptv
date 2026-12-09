@@ -2,6 +2,7 @@ package com.uiptv.service;
 
 import com.uiptv.db.BookmarkDb;
 import com.uiptv.db.BookmarkPlayHistoryDb;
+import com.uiptv.model.Account;
 import com.uiptv.model.Bookmark;
 import com.uiptv.model.BookmarkCategory;
 import com.uiptv.util.AppLog;
@@ -55,16 +56,51 @@ public class BookmarkService {
         touchChange();
     }
 
+    public void saveAll(Collection<Bookmark> bookmarks) {
+        List<Bookmark> items = bookmarks == null ? List.of() : bookmarks.stream()
+                .filter(Objects::nonNull)
+                .toList();
+        if (items.isEmpty()) {
+            return;
+        }
+
+        Map<String, Account> accounts = null;
+        for (Bookmark bookmark : items) {
+            org.json.JSONObject snapshot = catalogPolicySnapshot(bookmark);
+            if (!snapshot.has("catalogCacheEnabledAtSave")) {
+                if (accounts == null) {
+                    accounts = AccountService.getInstance().getAll();
+                }
+                stampCatalogPolicy(bookmark, snapshot, accounts);
+            }
+            if (BookmarkPlayHistoryDb.isRecentId(bookmark.getDbId())) {
+                bookmark.setDbId(null);
+            }
+        }
+        if (BookmarkDb.get().saveAll(items) > 0) {
+            touchChange();
+        }
+    }
+
     private void stampCatalogPolicy(Bookmark bookmark) {
+        org.json.JSONObject snapshot = catalogPolicySnapshot(bookmark);
+        if (!snapshot.has("catalogCacheEnabledAtSave")) {
+            stampCatalogPolicy(bookmark, snapshot, AccountService.getInstance().getAll());
+        }
+    }
+
+    private org.json.JSONObject catalogPolicySnapshot(Bookmark bookmark) {
         org.json.JSONObject snapshot;
         try {
             snapshot = new org.json.JSONObject(bookmark.getCategoryJson());
         } catch (Exception _) {
             snapshot = new org.json.JSONObject();
         }
-        if (snapshot.has("catalogCacheEnabledAtSave")) return;
-        AccountService accountService = AccountService.getInstance();
-        com.uiptv.model.Account account = accountService.getAll().get(bookmark.getAccountName());
+        return snapshot;
+    }
+
+    private void stampCatalogPolicy(Bookmark bookmark, org.json.JSONObject snapshot, Map<String, Account> accounts) {
+        Account account = accounts.get(bookmark.getAccountName());
         if (account == null) return;
         snapshot.put("catalogCacheEnabledAtSave", account.isCacheEnabled());
         bookmark.setCategoryJson(snapshot.toString());
@@ -84,6 +120,10 @@ public class BookmarkService {
 
     public List<Bookmark> getBookmarksByAccountName(String accountName) {
         return BookmarkDb.get().getBookmarksByAccountName(accountName);
+    }
+
+    public List<Bookmark> getBookmarksByIds(Collection<String> bookmarkDbIds) {
+        return BookmarkDb.get().getByIds(bookmarkDbIds);
     }
 
     public List<Bookmark> readRecentBookmarks() {
@@ -111,13 +151,18 @@ public class BookmarkService {
             return;
         }
         try {
-            Bookmark bookmark = BookmarkDb.get().getById(id);
-            BookmarkPlayHistoryDb.preserveSnapshot(bookmark);
-            BookmarkDb.get().delete(id);
-            touchChange();
+            removeSavedBookmarks(List.of(id));
         } catch (Exception _) {
             AppLog.addErrorLog(BookmarkService.class, "Error while removing the bookmark");
         }
+    }
+
+    public List<String> removeSavedBookmarks(Collection<String> bookmarkDbIds) {
+        List<String> removedIds = BookmarkDb.get().deleteByIds(bookmarkDbIds);
+        if (!removedIds.isEmpty()) {
+            touchChange(Set.copyOf(removedIds));
+        }
+        return removedIds;
     }
 
     public void removeByAccountName(String accountName) {
@@ -202,11 +247,15 @@ public class BookmarkService {
     }
 
     private void touchChange() {
+        touchChange(Set.of());
+    }
+
+    private void touchChange(Set<String> removedBookmarkIds) {
         lastUpdatedEpochMs = System.currentTimeMillis();
         long revision = changeRevision.incrementAndGet();
         for (BookmarkChangeListener listener : changeListeners) {
             try {
-                listener.onBookmarksChanged(revision, lastUpdatedEpochMs);
+                listener.onBookmarksChanged(revision, lastUpdatedEpochMs, removedBookmarkIds);
             } catch (Exception _) {
                 // Listener failures must never break bookmark mutation flow.
             }

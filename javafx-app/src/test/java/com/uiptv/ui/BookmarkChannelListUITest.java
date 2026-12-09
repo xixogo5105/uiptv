@@ -11,6 +11,7 @@ import com.uiptv.widget.LoadingStateView;
 import com.uiptv.widget.PillBar;
 import com.uiptv.widget.ResponsiveCardGrid;
 import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -25,9 +26,11 @@ import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 
@@ -259,6 +262,34 @@ class BookmarkChannelListUITest extends DbBackedUiTest {
     }
 
     @Test
+    void bulkFavoriteRemovalPublishesOneSortedGridUpdate() throws Exception {
+        Map.Entry<Integer, List<String>> result = runOnFxThread(() -> {
+            BookmarkChannelListUI ui = new BookmarkChannelListUI(null, null);
+            populateCategoryPills(ui, List.of(new BookmarkCategory(null, "All")));
+            allBookmarkItems(ui).addAll(List.of(
+                    bookmarkItem("3", "Zulu", "Account B"),
+                    bookmarkItem("1", "Alpha", "Account C"),
+                    bookmarkItem("2", "Bravo", "Account A"),
+                    bookmarkItem("4", "Delta", "Account D")
+            ));
+            setBookmarkSortMode(ui, "ASCENDING");
+
+            AtomicInteger listUpdates = new AtomicInteger();
+            filteredItems(ui).addListener((ListChangeListener<BookmarkChannelListUI.BookmarkItem>) change -> {
+                while (change.next()) {
+                    listUpdates.incrementAndGet();
+                }
+            });
+            invokeApplyRemovedBookmarks(ui, List.of("1", "3"));
+            return Map.entry(listUpdates.get(), filteredChannelNames(ui));
+        });
+
+        assertEquals(1, result.getKey(), "Removing many favorites should publish one filtered-grid update.");
+        assertEquals(List.of("Bravo", "Delta"), result.getValue(),
+                "The remaining favorites should be sorted after the batch removal.");
+    }
+
+    @Test
     void playbackGuideLiveBookmarksKeepTheResponsiveCardGrid() throws Exception {
         List<Boolean> layoutModes = runOnFxThread(() -> {
             try (MockedStatic<EpgModeUI> epgMode = mockStatic(EpgModeUI.class)) {
@@ -392,6 +423,12 @@ class BookmarkChannelListUITest extends DbBackedUiTest {
         Method method = BookmarkChannelListUI.class.getDeclaredMethod("filterView");
         method.setAccessible(true);
         method.invoke(ui);
+    }
+
+    private static void invokeApplyRemovedBookmarks(BookmarkChannelListUI ui, Collection<String> bookmarkIds) throws Exception {
+        Method method = BookmarkChannelListUI.class.getDeclaredMethod("applyRemovedBookmarks", Collection.class);
+        method.setAccessible(true);
+        method.invoke(ui, bookmarkIds);
     }
 
     private static void invokeBookmarkGridDisplayMode(BookmarkChannelListUI ui) throws Exception {

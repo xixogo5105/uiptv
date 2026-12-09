@@ -6,6 +6,7 @@ import com.uiptv.service.*;
 import com.uiptv.shared.EpisodeList;
 import com.uiptv.ui.util.UiI18n;
 import com.uiptv.ui.util.ImageCacheManager;
+import com.uiptv.util.AppLog;
 import com.uiptv.util.I18n;
 import com.uiptv.util.ServerUrlUtil;
 import com.uiptv.util.StringUtils;
@@ -17,9 +18,7 @@ import com.uiptv.widget.PlayMenuButton;
 import com.uiptv.widget.ResponsiveCardGrid;
 import com.uiptv.widget.SearchableTableView;
 import javafx.application.Platform;
-import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
-import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -43,7 +42,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.SVGPath;
-import javafx.util.Callback;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 
@@ -51,6 +49,7 @@ import java.net.URI;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -136,6 +135,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
     private AtomicBoolean currentRequestCancelled;
     private final ScheduledExecutorService refreshExecutor = Executors.newSingleThreadScheduledExecutor();
     private final AtomicReference<ScheduledFuture<?>> refreshFuture = new AtomicReference<>();
+    private final AtomicBoolean channelViewRefreshPending = new AtomicBoolean();
     private static final long REFRESH_THROTTLE_MS = 300;
     private long lastRefreshMs = 0;
     private static final long REFRESH_BOOKMARK_STATES_THROTTLE_MS = 300;
@@ -284,6 +284,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
 
     private void addItemsIncrementally(List<Channel> newChannels) {
         List<Bookmark> accountBookmarks = loadBookmarksForAccount();
+        BookmarkLookup bookmarkLookup = new BookmarkLookup(accountBookmarks, listAction, isAllCategoryView());
         Set<String> savedVodKeys = loadVodWatchStateKeys();
         Map<String, SeriesWatchState> seriesWatchStates = loadSeriesWatchStates();
         currentSeriesWatchStates.set(seriesWatchStates);
@@ -293,7 +294,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
             if (disposed.get()) {
                 return;
             }
-            processIncomingChannel(channel, accountBookmarks, savedVodKeys, seriesWatchStates, pendingItems, pendingLogoUpdates);
+            processIncomingChannel(channel, bookmarkLookup, savedVodKeys, seriesWatchStates, pendingItems, pendingLogoUpdates);
             if (pendingItems.size() >= CHANNEL_UI_BATCH_SIZE || pendingLogoUpdates.size() >= CHANNEL_UI_BATCH_SIZE) {
                 publishChannelChanges(pendingItems, pendingLogoUpdates);
             }
@@ -390,7 +391,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
     }
 
     private void processIncomingChannel(Channel channel,
-                                        List<Bookmark> accountBookmarks,
+                                        BookmarkLookup bookmarkLookup,
                                         Set<String> savedVodKeys,
                                         Map<String, SeriesWatchState> seriesWatchStates,
                                         List<ChannelItem> newItems,
@@ -408,7 +409,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
         }
         BookmarkContext context = resolveBookmarkContext(channel);
         updateSeriesProgressIfNeeded(channel, seriesWatchStates);
-        ChannelItem channelItem = buildChannelItem(channel, normalizedLogo, context, accountBookmarks, savedVodKeys);
+        ChannelItem channelItem = buildChannelItem(channel, normalizedLogo, context, bookmarkLookup, savedVodKeys);
         channelList.add(channel);
         channelItemByKey.put(key, channelItem);
         newItems.add(channelItem);
@@ -435,13 +436,13 @@ public class ChannelListUI extends HBox implements SearchTarget {
     private ChannelItem buildChannelItem(Channel channel,
                                          String normalizedLogo,
                                          BookmarkContext context,
-                                         List<Bookmark> accountBookmarks,
+                                         BookmarkLookup bookmarkLookup,
                                          Set<String> savedVodKeys) {
         boolean isBookmarked = false;
         if (listAction == vod) {
             isBookmarked = isVodSaved(channel, context, savedVodKeys);
         } else if (listAction != series) {
-            isBookmarked = isChannelBookmarked(channel, context, accountBookmarks);
+            isBookmarked = isChannelBookmarked(channel, context, bookmarkLookup);
         }
         ChannelItem item = new ChannelItem(
                 new SimpleStringProperty(channel.getName()),
@@ -641,7 +642,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
         channelName.setVisible(true);
         channelName.setCellValueFactory(cellData -> cellData.getValue().channelNameProperty());
 
-        channelItems = FXCollections.observableArrayList(ChannelItem.extractor());
+        channelItems = FXCollections.observableArrayList();
         SortedList<ChannelItem> sortedList = new SortedList<>(channelItems);
 
         // Bind the sorted list's comparator to a custom one that wraps the table's default comparator
@@ -1651,13 +1652,28 @@ public class ChannelListUI extends HBox implements SearchTarget {
     }
 
     private void refreshChannelViews() {
-        long now = System.currentTimeMillis();
-        if (now - lastRefreshMs < REFRESH_THROTTLE_MS) {
+        if (disposed.get() || refreshExecutor.isShutdown()) {
             return;
         }
+        long now = System.currentTimeMillis();
+        long elapsed = now - lastRefreshMs;
+        if (elapsed < REFRESH_THROTTLE_MS) {
+            if (channelViewRefreshPending.compareAndSet(false, true)) {
+                try {
+                    refreshExecutor.schedule(() -> runLater(() -> {
+                        channelViewRefreshPending.set(false);
+                        refreshChannelViews();
+                    }), REFRESH_THROTTLE_MS - elapsed, TimeUnit.MILLISECONDS);
+                } catch (RejectedExecutionException _) {
+                    channelViewRefreshPending.set(false);
+                }
+            }
+            return;
+        }
+        channelViewRefreshPending.set(false);
         lastRefreshMs = now;
+        channelItems.setAll(new ArrayList<>(channelItems));
         table.refresh();
-        channelGrid.refresh();
     }
 
     public void dispose() {
@@ -1748,27 +1764,28 @@ public class ChannelListUI extends HBox implements SearchTarget {
             return;
         }
         List<Bookmark> accountBookmarks = loadBookmarksForAccount();
+        BookmarkLookup bookmarkLookup = new BookmarkLookup(accountBookmarks, listAction, isAllCategoryView());
         Set<String> savedVodKeys = loadVodWatchStateKeys();
-        runLater(() -> applyBookmarkStates(accountBookmarks, savedVodKeys));
+        runLater(() -> applyBookmarkStates(bookmarkLookup, savedVodKeys));
     }
 
-    private void applyBookmarkStates(List<Bookmark> accountBookmarks, Set<String> savedVodKeys) {
+    private void applyBookmarkStates(BookmarkLookup bookmarkLookup, Set<String> savedVodKeys) {
         if (disposed.get()) {
             return;
         }
         for (ChannelItem item : channelItems) {
             BookmarkContext context = resolveBookmarkContext(item.getChannel());
-            boolean isBookmarked = computeBookmarkState(item.getChannel(), context, accountBookmarks, savedVodKeys);
+            boolean isBookmarked = computeBookmarkState(item.getChannel(), context, bookmarkLookup, savedVodKeys);
             item.setBookmarked(isBookmarked);
         }
         refreshChannelViews();
     }
 
-    private boolean computeBookmarkState(Channel channel, BookmarkContext context, List<Bookmark> accountBookmarks, Set<String> savedVodKeys) {
+    private boolean computeBookmarkState(Channel channel, BookmarkContext context, BookmarkLookup bookmarkLookup, Set<String> savedVodKeys) {
         if (listAction == vod) {
             return isVodSaved(channel, context, savedVodKeys);
         } else if (listAction != series) {
-            return isChannelBookmarked(channel, context, accountBookmarks);
+            return isChannelBookmarked(channel, context, bookmarkLookup);
         }
         return false;
     }
@@ -1876,8 +1893,8 @@ public class ChannelListUI extends HBox implements SearchTarget {
         return "all".equalsIgnoreCase(categoryTitle == null ? "" : categoryTitle.trim());
     }
 
-    private boolean isChannelBookmarked(Channel channel, BookmarkContext context, List<Bookmark> bookmarks) {
-        return findMatchingBookmark(channel, context, bookmarks) != null;
+    private boolean isChannelBookmarked(Channel channel, BookmarkContext context, BookmarkLookup bookmarkLookup) {
+        return findMatchingBookmark(channel, context, bookmarkLookup) != null;
     }
 
     private boolean isVodSaved(Channel channel, BookmarkContext context, Set<String> savedVodKeys) {
@@ -1887,115 +1904,15 @@ public class ChannelListUI extends HBox implements SearchTarget {
         return savedVodKeys.contains(normalizeExact(context == null ? null : context.categoryId) + "|" + normalizeExact(channel.getChannelId()));
     }
 
-    private Bookmark findMatchingBookmark(Channel channel, BookmarkContext context, List<Bookmark> bookmarks) {
-        if (channel == null || bookmarks == null || bookmarks.isEmpty()) {
-            return null;
-        }
-        boolean allView = isAllCategoryView();
-        ChannelBookmarkIdentity channelIdentity = new ChannelBookmarkIdentity(
-                normalizeExact(channel.getChannelId()),
-                normalizeExact(channel.getCmd()),
-                normalizeLower(channel.getName()),
-                normalizeExact(context == null ? null : context.categoryId),
-                normalizeLower(context == null ? null : context.categoryTitle)
-        );
-
-        for (Bookmark bookmark : bookmarks) {
-            if (bookmarkMatches(channelIdentity, bookmark, allView)) {
-                return bookmark;
-            }
-        }
-        return null;
-    }
-
-    private boolean bookmarkMatches(ChannelBookmarkIdentity channelIdentity, Bookmark bookmark, boolean allView) {
-        if (bookmark == null) {
-            return false;
-        }
-        Account.AccountAction bookmarkAction = bookmark.getAccountAction();
-        if (bookmarkAction != null && bookmarkAction != listAction) {
-            return false;
-        }
-        String bookmarkCategoryId = resolveBookmarkSourceCategoryId(bookmark);
-        String bookmarkCategoryTitle = resolveBookmarkSourceCategoryTitle(bookmark);
-        String bookmarkId = normalizeExact(bookmark.getChannelId());
-        // Cached/live catalogue transitions can change a channel's source-category metadata.
-        // The channel ID is provider identity within this account and action, so preserve a
-        // saved favourite when that metadata changes across reloads.
-        if (!isBlank(channelIdentity.channelId)
-                && !isBlank(bookmarkId)
-                && channelIdentity.channelId.equals(bookmarkId)) {
-            return true;
-        }
-        if (!allView && !sameBookmarkCategory(channelIdentity, bookmarkCategoryId, bookmarkCategoryTitle)) {
-            return false;
-        }
-        String bookmarkCmd = normalizeExact(bookmark.getCmd());
-        if (matchesStrongIdentity(channelIdentity, "", bookmarkCmd)) {
-            return true;
-        }
-        return matchesNameOnly(channelIdentity, bookmarkId, bookmarkCmd, normalizeLower(bookmark.getChannelName()));
-    }
-
-    private boolean sameBookmarkCategory(ChannelBookmarkIdentity channelIdentity, String bookmarkCategoryId, String bookmarkCategoryTitle) {
-        boolean sameCategoryById = !isBlank(channelIdentity.categoryId)
-                && !isBlank(bookmarkCategoryId)
-                && channelIdentity.categoryId.equals(bookmarkCategoryId);
-        boolean sameCategoryByTitle = !isBlank(channelIdentity.categoryTitle)
-                && !isBlank(bookmarkCategoryTitle)
-                && channelIdentity.categoryTitle.equals(bookmarkCategoryTitle);
-        return sameCategoryById || sameCategoryByTitle;
-    }
-
-    private boolean matchesStrongIdentity(ChannelBookmarkIdentity channelIdentity, String bookmarkId, String bookmarkCmd) {
-        boolean idMatch = !isBlank(channelIdentity.channelId)
-                && !isBlank(bookmarkId)
-                && channelIdentity.channelId.equals(bookmarkId);
-        boolean cmdMatch = !isBlank(channelIdentity.channelCmd)
-                && !isBlank(bookmarkCmd)
-                && channelIdentity.channelCmd.equals(bookmarkCmd);
-        return idMatch || cmdMatch;
-    }
-
-    private boolean matchesNameOnly(ChannelBookmarkIdentity channelIdentity, String bookmarkId, String bookmarkCmd, String bookmarkName) {
-        boolean bothWithoutStrongIdentity = isBlank(channelIdentity.channelId)
-                && isBlank(channelIdentity.channelCmd)
-                && isBlank(bookmarkId)
-                && isBlank(bookmarkCmd);
-        return bothWithoutStrongIdentity
-                && !isBlank(channelIdentity.channelName)
-                && channelIdentity.channelName.equals(bookmarkName);
+    private Bookmark findMatchingBookmark(Channel channel, BookmarkContext context, BookmarkLookup bookmarkLookup) {
+        return bookmarkLookup == null
+                ? null
+                : bookmarkLookup.find(channel, context == null ? null : context.categoryId,
+                context == null ? null : context.categoryTitle);
     }
 
     private String normalizeExact(String value) {
         return value == null ? "" : value.trim();
-    }
-
-    private String normalizeLower(String value) {
-        return value == null ? "" : value.trim().toLowerCase();
-    }
-
-    private String resolveBookmarkSourceCategoryId(Bookmark bookmark) {
-        if (bookmark == null) {
-            return "";
-        }
-        Category sourceCategory = Category.fromJson(bookmark.getCategoryJson());
-        if (sourceCategory != null && !isBlank(sourceCategory.getCategoryId())) {
-            return normalizeExact(sourceCategory.getCategoryId());
-        }
-        // Legacy fallback for older bookmarks without categoryJson.
-        return normalizeExact(bookmark.getCategoryId());
-    }
-
-    private String resolveBookmarkSourceCategoryTitle(Bookmark bookmark) {
-        if (bookmark == null) {
-            return "";
-        }
-        Category sourceCategory = Category.fromJson(bookmark.getCategoryJson());
-        if (sourceCategory != null && !isBlank(sourceCategory.getTitle())) {
-            return normalizeLower(sourceCategory.getTitle());
-        }
-        return normalizeLower(bookmark.getCategoryTitle());
     }
 
     private void preloadAllCategoryContextAsync() {
@@ -2224,21 +2141,6 @@ public class ChannelListUI extends HBox implements SearchTarget {
         runningThread.interrupt();
     }
 
-    private static final class ChannelBookmarkIdentity {
-        private final String channelId;
-        private final String channelCmd;
-        private final String channelName;
-        private final String categoryId;
-        private final String categoryTitle;
-
-        private ChannelBookmarkIdentity(String channelId, String channelCmd, String channelName, String categoryId, String categoryTitle) {
-            this.channelId = channelId;
-            this.channelCmd = channelCmd;
-            this.channelName = channelName;
-            this.categoryId = categoryId;
-            this.categoryTitle = categoryTitle;
-        }
-    }
 
     private String seriesEpisodeCacheKey(ChannelItem item) {
         if (item == null) {
@@ -2276,11 +2178,12 @@ public class ChannelListUI extends HBox implements SearchTarget {
         Thread bookmarkMenuThread = new Thread(() -> {
             try {
                 List<Bookmark> accountBookmarks = loadBookmarksForAccount();
+                BookmarkLookup bookmarkLookup = new BookmarkLookup(accountBookmarks, listAction, isAllCategoryView());
                 List<BookmarkCategory> categories = BookmarkService.getInstance().getAllCategories();
                 Map<ChannelItem, Bookmark> existingBookmarks = new LinkedHashMap<>();
                 for (ChannelItem item : items) {
                     BookmarkContext ctx = resolveBookmarkContext(item.getChannel());
-                    Bookmark existingBookmark = findMatchingBookmark(item.getChannel(), ctx, accountBookmarks);
+                    Bookmark existingBookmark = findMatchingBookmark(item.getChannel(), ctx, bookmarkLookup);
                     if (existingBookmark != null) {
                         existingBookmarks.put(item, existingBookmark);
                     }
@@ -2337,19 +2240,17 @@ public class ChannelListUI extends HBox implements SearchTarget {
 
     private void removeBookmarksAsync(Map<ChannelItem, Bookmark> existingBookmarks) {
         startBackgroundTask(() -> {
-            for (Map.Entry<ChannelItem, Bookmark> entry : existingBookmarks.entrySet()) {
-                Bookmark bookmark = entry.getValue();
-                if (bookmark != null && !isBlank(bookmark.getDbId())) {
-                    BookmarkService.getInstance().remove(bookmark.getDbId());
-                }
+            List<String> bookmarkDbIds = existingBookmarks.values().stream()
+                    .filter(Objects::nonNull)
+                    .map(Bookmark::getDbId)
+                    .filter(dbId -> !isBlank(dbId))
+                    .distinct()
+                    .toList();
+            try {
+                BookmarkService.getInstance().removeSavedBookmarks(bookmarkDbIds);
+            } catch (RuntimeException error) {
+                AppLog.addErrorLog(ChannelListUI.class, "Error while removing selected bookmarks");
             }
-            Platform.runLater(() -> {
-                for (ChannelItem item : existingBookmarks.keySet()) {
-                    item.setBookmarked(false);
-                }
-                refreshChannelViews();
-                refreshBookmarkStatesAsync();
-            });
         }, "channel-bookmark-remove");
     }
 
@@ -2389,6 +2290,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
 
     private void saveBookmarks(List<ChannelItem> items, String bookmarkCategoryId) {
         startBackgroundTask(() -> {
+            List<Bookmark> bookmarks = new ArrayList<>(items.size());
             for (ChannelItem item : items) {
                 BookmarkContext ctx = resolveBookmarkContext(item.getChannel());
                 Bookmark bookmark = new Bookmark(account.getAccountName(), ctx.categoryTitle, item.getChannelId(), item.getChannelName(), item.getCmd(), account.getServerPortalUrl(), ctx.categoryId);
@@ -2405,14 +2307,14 @@ public class ChannelListUI extends HBox implements SearchTarget {
                         bookmark.setChannelJson(item.getChannel().toJson());
                     }
                 }
-                BookmarkService.getInstance().save(bookmark);
+                bookmarks.add(bookmark);
             }
+            BookmarkService.getInstance().saveAll(bookmarks);
             Platform.runLater(() -> {
                 for (ChannelItem item : items) {
                     item.setBookmarked(true);
                 }
                 refreshChannelViews();
-                refreshBookmarkStatesAsync();
             });
         }, "channel-bookmark-save");
     }
@@ -2702,7 +2604,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
         private final SimpleStringProperty channelName;
         private final SimpleStringProperty channelId;
         private final SimpleStringProperty cmd;
-        private final SimpleBooleanProperty bookmarked;
+        private boolean bookmarked;
         private final SimpleStringProperty logo;
         private final Channel channel;
 
@@ -2710,13 +2612,9 @@ public class ChannelListUI extends HBox implements SearchTarget {
             this.channelName = channelName;
             this.channelId = channelId;
             this.cmd = cmd;
-            this.bookmarked = new SimpleBooleanProperty(isBookmarked);
+            this.bookmarked = isBookmarked;
             this.logo = logo;
             this.channel = channel;
-        }
-
-        public static Callback<ChannelItem, Observable[]> extractor() {
-            return item -> new Observable[]{item.bookmarkedProperty()};
         }
 
         public String getChannelName() {
@@ -2744,11 +2642,11 @@ public class ChannelListUI extends HBox implements SearchTarget {
         }
 
         public boolean isBookmarked() {
-            return bookmarked.get();
+            return bookmarked;
         }
 
         public void setBookmarked(boolean bookmarked) {
-            this.bookmarked.set(bookmarked);
+            this.bookmarked = bookmarked;
         }
 
         public String getLogo() {
@@ -2761,10 +2659,6 @@ public class ChannelListUI extends HBox implements SearchTarget {
 
         public SimpleStringProperty logoProperty() {
             return logo;
-        }
-
-        public SimpleBooleanProperty bookmarkedProperty() {
-            return bookmarked;
         }
 
         public SimpleStringProperty cmdProperty() {

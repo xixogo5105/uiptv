@@ -8,18 +8,25 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static com.uiptv.db.DatabaseUtils.DbTable.*;
 import static com.uiptv.db.DatabaseUtils.insertTableSql;
+import static com.uiptv.db.DatabaseUtils.updateTableSql;
 import static com.uiptv.db.SQLConnection.connect;
 import static com.uiptv.util.StringUtils.isNotBlank;
 
 public class BookmarkDb extends BaseDb {
     private static BookmarkDb instance;
+    private static final int BULK_ID_BATCH_SIZE = 500;
     private static final String DELETE_FROM = "DELETE FROM ";
     private static final String WHERE_BOOKMARK_DB_ID = " WHERE bookmark_db_id = ?";
     private static final String AND_NULLABLE_CATEGORY_ID = " AND (category_id = ? OR (category_id IS NULL AND ? IS NULL))";
@@ -179,6 +186,127 @@ public class BookmarkDb extends BaseDb {
         }
     }
 
+    public int saveAll(Collection<Bookmark> bookmarks) {
+        List<Bookmark> items = bookmarks == null ? List.of() : bookmarks.stream()
+                .filter(Objects::nonNull)
+                .toList();
+        if (items.isEmpty()) {
+            return 0;
+        }
+
+        List<String> savedIds = new ArrayList<>(items.size());
+        try (Connection conn = connect()) {
+            conn.setAutoCommit(false);
+            try {
+                int nextDisplayOrder = getNextDisplayOrder(conn);
+                String findSql = "SELECT id FROM Bookmark WHERE accountName=? AND categoryTitle=? AND channelId=? AND channelName=?";
+                String insertOrderSql = "INSERT INTO BookmarkOrder (bookmark_db_id, category_id, display_order) VALUES (?, NULL, ?)";
+                try (PreparedStatement findStatement = conn.prepareStatement(findSql);
+                     PreparedStatement insertStatement = conn.prepareStatement(insertTableSql(BOOKMARK_TABLE), Statement.RETURN_GENERATED_KEYS);
+                     PreparedStatement updateStatement = conn.prepareStatement(updateTableSql(BOOKMARK_TABLE));
+                     PreparedStatement orderStatement = conn.prepareStatement(insertOrderSql)) {
+                    for (Bookmark bookmark : items) {
+                        findStatement.setString(1, bookmark.getAccountName());
+                        findStatement.setString(2, bookmark.getCategoryTitle());
+                        findStatement.setString(3, bookmark.getChannelId());
+                        findStatement.setString(4, bookmark.getChannelName());
+                        String existingId = null;
+                        try (ResultSet resultSet = findStatement.executeQuery()) {
+                            if (resultSet.next()) {
+                                existingId = resultSet.getString(1);
+                            }
+                        }
+
+                        if (existingId != null) {
+                            int nextIndex = bindBookmark(updateStatement, bookmark);
+                            updateStatement.setString(nextIndex, existingId);
+                            updateStatement.executeUpdate();
+                            savedIds.add(existingId);
+                        } else {
+                            bindBookmark(insertStatement, bookmark);
+                            insertStatement.executeUpdate();
+                            String newId;
+                            try (ResultSet generatedKeys = insertStatement.getGeneratedKeys()) {
+                                if (!generatedKeys.next()) {
+                                    throw new SQLException("Unable to retrieve the inserted bookmark ID");
+                                }
+                                newId = generatedKeys.getString(1);
+                            }
+                            orderStatement.setString(1, newId);
+                            orderStatement.setInt(2, nextDisplayOrder++);
+                            orderStatement.executeUpdate();
+                            savedIds.add(newId);
+                        }
+                    }
+                }
+                conn.commit();
+            } catch (SQLException | RuntimeException error) {
+                try {
+                    conn.rollback();
+                } catch (SQLException rollbackError) {
+                    error.addSuppressed(rollbackError);
+                }
+                if (error instanceof SQLException sqlError) {
+                    throw new DatabaseAccessException("Unable to save bookmarks in bulk", sqlError);
+                }
+                throw error;
+            }
+        } catch (SQLException error) {
+            throw new DatabaseAccessException("Unable to save bookmarks in bulk", error);
+        }
+
+        for (int index = 0; index < items.size(); index++) {
+            items.get(index).setDbId(savedIds.get(index));
+        }
+        return items.size();
+    }
+
+    public List<Bookmark> getByIds(Collection<String> bookmarkDbIds) {
+        LinkedHashSet<String> requestedIds = new LinkedHashSet<>();
+        if (bookmarkDbIds != null) {
+            bookmarkDbIds.stream().filter(id -> isNotBlank(id)).forEach(requestedIds::add);
+        }
+        if (requestedIds.isEmpty()) {
+            return List.of();
+        }
+
+        try (Connection conn = connect()) {
+            return loadBookmarksByIds(conn, new ArrayList<>(requestedIds));
+        } catch (SQLException error) {
+            throw new DatabaseAccessException("Unable to load bookmarks in bulk", error);
+        }
+    }
+
+    private int bindBookmark(PreparedStatement statement, Bookmark bookmark) throws SQLException {
+        int i = 1;
+        statement.setString(i++, bookmark.getAccountName());
+        statement.setString(i++, bookmark.getCategoryTitle());
+        statement.setString(i++, bookmark.getChannelId());
+        statement.setString(i++, bookmark.getChannelName());
+        statement.setString(i++, bookmark.getLogo());
+        statement.setString(i++, bookmark.getCmd());
+        statement.setString(i++, bookmark.getServerPortalUrl());
+        statement.setString(i++, bookmark.getCategoryId());
+        statement.setString(i++, bookmark.getAccountAction() != null ? bookmark.getAccountAction().name() : null);
+        statement.setString(i++, bookmark.getDrmType());
+        statement.setString(i++, bookmark.getDrmLicenseUrl());
+        statement.setString(i++, bookmark.getClearKeysJson());
+        statement.setString(i++, bookmark.getInputstreamaddon());
+        statement.setString(i++, bookmark.getManifestType());
+        statement.setString(i++, bookmark.getCategoryJson());
+        statement.setString(i++, bookmark.getChannelJson());
+        statement.setString(i++, bookmark.getVodJson());
+        statement.setString(i++, bookmark.getSeriesJson());
+        return i;
+    }
+
+    private int getNextDisplayOrder(Connection conn) throws SQLException {
+        String sql = "SELECT COALESCE(MAX(display_order), 0) + 1 FROM " + BOOKMARK_ORDER_TABLE.getTableName();
+        try (PreparedStatement statement = conn.prepareStatement(sql); ResultSet resultSet = statement.executeQuery()) {
+            return resultSet.next() ? resultSet.getInt(1) : 1;
+        }
+    }
+
     private void insert(Bookmark bookmark) {
         String sql = insertTableSql(BOOKMARK_TABLE);
         try (Connection conn = connect(); PreparedStatement statement = conn.prepareStatement(sql)) {
@@ -253,6 +381,85 @@ public class BookmarkDb extends BaseDb {
     @Override
     public void delete(String id) {
         deleteMatchingBookmarks("id=?", id);
+    }
+
+    public List<String> deleteByIds(Collection<String> bookmarkDbIds) {
+        LinkedHashSet<String> requestedIds = new LinkedHashSet<>();
+        if (bookmarkDbIds != null) {
+            bookmarkDbIds.stream().filter(id -> isNotBlank(id)).forEach(requestedIds::add);
+        }
+        if (requestedIds.isEmpty()) {
+            return List.of();
+        }
+
+        try (Connection conn = connect()) {
+            conn.setAutoCommit(false);
+            try {
+                List<String> requested = new ArrayList<>(requestedIds);
+                List<Bookmark> bookmarks = loadBookmarksByIds(conn, requested);
+                if (bookmarks.isEmpty()) {
+                    conn.rollback();
+                    return List.of();
+                }
+
+                BookmarkPlayHistoryDb.preserveSnapshots(conn, bookmarks);
+                List<String> deletedIds = bookmarks.stream()
+                        .map(Bookmark::getDbId)
+                        .filter(Objects::nonNull)
+                        .toList();
+                deleteRowsByIds(conn, "DELETE FROM BookmarkOrder WHERE bookmark_db_id IN (%s)", deletedIds);
+                deleteRowsByIds(conn, "DELETE FROM Bookmark WHERE id IN (%s)", deletedIds);
+                conn.commit();
+                return deletedIds;
+            } catch (SQLException | RuntimeException error) {
+                try {
+                    conn.rollback();
+                } catch (SQLException rollbackError) {
+                    error.addSuppressed(rollbackError);
+                }
+                if (error instanceof SQLException sqlError) {
+                    throw new DatabaseAccessException("Unable to remove bookmarks in bulk", sqlError);
+                }
+                throw error;
+            }
+        } catch (SQLException error) {
+            throw new DatabaseAccessException("Unable to remove bookmarks in bulk", error);
+        }
+    }
+
+    private List<Bookmark> loadBookmarksByIds(Connection conn, List<String> bookmarkDbIds) throws SQLException {
+        Map<String, Bookmark> bookmarksById = new HashMap<>();
+        for (int start = 0; start < bookmarkDbIds.size(); start += BULK_ID_BATCH_SIZE) {
+            List<String> batch = bookmarkDbIds.subList(start, Math.min(start + BULK_ID_BATCH_SIZE, bookmarkDbIds.size()));
+            String sql = "SELECT * FROM Bookmark WHERE id IN (" + placeholders(batch.size()) + ")";
+            try (PreparedStatement statement = conn.prepareStatement(sql)) {
+                for (int index = 0; index < batch.size(); index++) {
+                    statement.setString(index + 1, batch.get(index));
+                }
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    while (resultSet.next()) {
+                        Bookmark bookmark = populate(resultSet);
+                        bookmarksById.put(bookmark.getDbId(), bookmark);
+                    }
+                }
+            }
+        }
+        return bookmarkDbIds.stream()
+                .map(bookmarksById::get)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private void deleteRowsByIds(Connection conn, String sqlTemplate, List<String> bookmarkDbIds) throws SQLException {
+        for (int start = 0; start < bookmarkDbIds.size(); start += BULK_ID_BATCH_SIZE) {
+            List<String> batch = bookmarkDbIds.subList(start, Math.min(start + BULK_ID_BATCH_SIZE, bookmarkDbIds.size()));
+            String sql = sqlTemplate.formatted(placeholders(batch.size()));
+            executeParameterizedUpdate(conn, sql, batch.toArray(String[]::new));
+        }
+    }
+
+    private String placeholders(int count) {
+        return String.join(",", java.util.Collections.nCopies(count, "?"));
     }
 
     private void deleteBookmark(Bookmark b) {

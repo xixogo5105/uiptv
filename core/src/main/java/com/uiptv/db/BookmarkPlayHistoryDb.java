@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.ResultSet;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 import static com.uiptv.db.SQLConnection.connect;
@@ -65,6 +66,23 @@ public final class BookmarkPlayHistoryDb {
             statement.executeUpdate();
         } catch (SQLException error) {
             throw new DatabaseAccessException("Unable to preserve recent playback", error);
+        }
+    }
+
+    public static void preserveSnapshots(Connection conn, Collection<Bookmark> bookmarks) throws SQLException {
+        try (PreparedStatement statement = conn.prepareStatement(
+                "UPDATE BookmarkPlayHistory SET snapshotJson = ? WHERE accountName = ? AND accountAction = ? AND channelId = ?")) {
+            for (Bookmark bookmark : bookmarks) {
+                if (bookmark == null) {
+                    continue;
+                }
+                statement.setString(1, bookmark.toJson());
+                statement.setString(2, bookmark.getAccountName());
+                statement.setString(3, bookmark.getAccountAction() == null ? "itv" : bookmark.getAccountAction().name());
+                statement.setString(4, bookmark.getChannelId());
+                statement.addBatch();
+            }
+            statement.executeBatch();
         }
     }
 

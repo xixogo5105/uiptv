@@ -490,16 +490,17 @@ class BookmarkCrudFlowTest extends DbBackedTest {
                                     String sourceCategoryId,
                                     String bookmarkCategoryId,
                                     List<Channel> selectedChannels) {
-        for (Channel channel : selectedChannels) {
-            bookmarkService.save(selectionBookmark(
-                    accountName,
-                    sourceCategoryTitle,
-                    sourceCategoryId,
-                    channel,
-                    bookmarkCategoryId,
-                    serverPortalUrl
-            ));
-        }
+        List<Bookmark> bookmarks = selectedChannels.stream()
+                .map(channel -> selectionBookmark(
+                        accountName,
+                        sourceCategoryTitle,
+                        sourceCategoryId,
+                        channel,
+                        bookmarkCategoryId,
+                        serverPortalUrl
+                ))
+                .toList();
+        bookmarkService.saveAll(bookmarks);
     }
 
     private void batchRemoveSelection(BookmarkService bookmarkService, List<Bookmark> existingBookmarksFromSelection) {

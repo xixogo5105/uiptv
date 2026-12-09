@@ -10,6 +10,8 @@ import com.uiptv.widget.ResponsiveCardGrid;
 import com.uiptv.widget.PlayingCardIndicator;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
+import javafx.collections.ObservableList;
 import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.scene.Node;
@@ -35,6 +37,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.uiptv.testsupport.FxTestSupport.runOnFxThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,6 +70,94 @@ class ChannelListUIContextMenuTest extends DbBackedUiTest {
             assertTrue(((java.util.concurrent.ExecutorService) executorField.get(ui)).isShutdown());
             return null;
         });
+    }
+
+    @Test
+    void bookmarkStateRefreshPublishesOneListUpdateForBatch() throws Exception {
+        runOnFxThread(() -> {
+            ChannelListUI ui = new ChannelListUI(new Account(), "Sports", "sports", Account.AccountAction.itv);
+            try {
+                Field itemsField = ChannelListUI.class.getDeclaredField("channelItems");
+                itemsField.setAccessible(true);
+                @SuppressWarnings("unchecked")
+                ObservableList<ChannelListUI.ChannelItem> items =
+                        (ObservableList<ChannelListUI.ChannelItem>) itemsField.get(ui);
+                ChannelListUI.ChannelItem second = channelItem("Second");
+                ChannelListUI.ChannelItem first = channelItem("First");
+                ChannelListUI.ChannelItem third = channelItem("Third");
+                items.addAll(second, first, third);
+                Field lastRefreshField = ChannelListUI.class.getDeclaredField("lastRefreshMs");
+                lastRefreshField.setAccessible(true);
+                lastRefreshField.setLong(ui, 0);
+
+                AtomicInteger changes = new AtomicInteger();
+                items.addListener((ListChangeListener<ChannelListUI.ChannelItem>) change -> {
+                    while (change.next()) {
+                        changes.incrementAndGet();
+                    }
+                });
+                first.setBookmarked(true);
+                third.setBookmarked(true);
+                invokeNoArg(ui, "refreshChannelViews");
+
+                assertEquals(1, changes.get(),
+                        "A batch of bookmark-state changes should trigger one observable list update.");
+                Field tableField = ChannelListUI.class.getDeclaredField("table");
+                tableField.setAccessible(true);
+                javafx.scene.control.TableView<?> table = (javafx.scene.control.TableView<?>) tableField.get(ui);
+                assertSame(first, table.getItems().getFirst(),
+                        "Bookmark-first table ordering should be preserved after the batch update.");
+            } finally {
+                ui.dispose();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void throttledBookmarkStateRefreshIsDeferredRatherThanDropped() throws Exception {
+        AtomicReference<ChannelListUI> uiReference = new AtomicReference<>();
+        AtomicInteger changes = new AtomicInteger();
+        CountDownLatch refreshed = new CountDownLatch(1);
+
+        runOnFxThread(() -> {
+            ChannelListUI ui = new ChannelListUI(new Account(), "Sports", "sports", Account.AccountAction.itv);
+            uiReference.set(ui);
+            Field itemsField = ChannelListUI.class.getDeclaredField("channelItems");
+            itemsField.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            ObservableList<ChannelListUI.ChannelItem> items =
+                    (ObservableList<ChannelListUI.ChannelItem>) itemsField.get(ui);
+            ChannelListUI.ChannelItem item = channelItem("First");
+            items.add(item);
+            items.addListener((ListChangeListener<ChannelListUI.ChannelItem>) change -> {
+                while (change.next()) {
+                    changes.incrementAndGet();
+                }
+                refreshed.countDown();
+            });
+            item.setBookmarked(true);
+
+            Field lastRefreshField = ChannelListUI.class.getDeclaredField("lastRefreshMs");
+            lastRefreshField.setAccessible(true);
+            lastRefreshField.setLong(ui, System.currentTimeMillis());
+            invokeNoArg(ui, "refreshChannelViews");
+            return null;
+        });
+
+        try {
+            assertTrue(refreshed.await(2, TimeUnit.SECONDS),
+                    "A refresh requested inside the throttle window should run after the window expires.");
+            assertEquals(1, changes.get());
+        } finally {
+            ChannelListUI ui = uiReference.get();
+            if (ui != null) {
+                runOnFxThread(() -> {
+                    ui.dispose();
+                    return null;
+                });
+            }
+        }
     }
 
     @Test

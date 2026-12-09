@@ -1407,15 +1407,31 @@ public class BookmarkChannelListUI extends HBox implements SearchTarget {
 
     private void moveSelectedBookmarksToCategory(BookmarkCategory category, List<BookmarkItem> selectedItems) {
         List<String> identities = selectedItems.stream().map(BookmarkItem::getBookmarkId).toList();
+        suppressAutoReloadOnBookmarkChange = true;
         Thread worker = new Thread(() -> {
-            for (String id : identities) {
-                Bookmark bookmark = BookmarkService.getInstance().getBookmark(id);
-                if (bookmark != null) {
-                    bookmark.setCategoryId(category.getId());
-                    BookmarkService.getInstance().save(bookmark);
-                }
+            try {
+                BookmarkService service = BookmarkService.getInstance();
+                List<String> savedBookmarkIds = identities.stream()
+                        .filter(id -> !com.uiptv.db.BookmarkPlayHistoryDb.isRecentId(id))
+                        .toList();
+                List<Bookmark> bookmarks = new ArrayList<>(service.getBookmarksByIds(savedBookmarkIds));
+                identities.stream()
+                        .filter(com.uiptv.db.BookmarkPlayHistoryDb::isRecentId)
+                        .map(service::getBookmark)
+                        .filter(Objects::nonNull)
+                        .forEach(bookmarks::add);
+                bookmarks.forEach(bookmark -> bookmark.setCategoryId(category.getId()));
+                service.saveAll(bookmarks);
+                runLater(() -> {
+                    suppressAutoReloadOnBookmarkChange = false;
+                    forceReload();
+                });
+            } catch (Exception _) {
+                runLater(() -> {
+                    suppressAutoReloadOnBookmarkChange = false;
+                    showErrorAlert(I18n.tr(I18N_AUTO_UNABLE_TO_LOAD_BOOKMARKS));
+                });
             }
-            runLater(this::forceReload);
         }, "bookmark-category-move");
         worker.setDaemon(true);
         worker.start();
@@ -1480,30 +1496,49 @@ public class BookmarkChannelListUI extends HBox implements SearchTarget {
         suppressAutoReloadOnBookmarkChange = true;
         new Thread(() -> {
             List<String> removedBookmarkIds = new ArrayList<>();
-            for (BookmarkItem selectedItem : selectedItems) {
-                try {
-                    BookmarkService.getInstance().remove(selectedItem.getBookmarkId());
-                    removedBookmarkIds.add(selectedItem.getBookmarkId());
-                } catch (Exception _) {
-                    // Best-effort batch delete: continue removing the remaining bookmarks.
+            try {
+                List<String> savedBookmarkIds = selectedItems.stream()
+                        .map(BookmarkItem::getBookmarkId)
+                        .filter(id -> !com.uiptv.db.BookmarkPlayHistoryDb.isRecentId(id))
+                        .distinct()
+                        .toList();
+                removedBookmarkIds.addAll(BookmarkService.getInstance().removeSavedBookmarks(savedBookmarkIds));
+
+                for (BookmarkItem selectedItem : selectedItems) {
+                    if (com.uiptv.db.BookmarkPlayHistoryDb.isRecentId(selectedItem.getBookmarkId())) {
+                        BookmarkService.getInstance().remove(selectedItem.getBookmarkId());
+                        removedBookmarkIds.add(selectedItem.getBookmarkId());
+                    }
                 }
+            } catch (Exception _) {
+                runLater(() -> {
+                    suppressAutoReloadOnBookmarkChange = false;
+                    showErrorAlert(I18n.tr(I18N_AUTO_UNABLE_TO_LOAD_BOOKMARKS));
+                });
+                return;
             }
             runLater(() -> {
                 try {
-                    if (!removedBookmarkIds.isEmpty()) {
-                        allBookmarkItems.removeIf(item -> removedBookmarkIds.contains(item.getBookmarkId()));
-                        filterView();
-                        bookmarkGrid.clearSelection();
-                        if (allBookmarkItems.isEmpty()) {
-                            bookmarkGrid.setPlaceholderText(I18n.tr(I18N_AUTO_NO_BOOKMARKS_FOUND));
-                        }
-                    }
+                    applyRemovedBookmarks(removedBookmarkIds);
                     lastKnownBookmarkRevision = BookmarkService.getInstance().getChangeRevision();
                 } finally {
                     suppressAutoReloadOnBookmarkChange = false;
                 }
             });
         }, "bookmark-delete").start();
+    }
+
+    private void applyRemovedBookmarks(Collection<String> removedBookmarkIds) {
+        if (removedBookmarkIds.isEmpty()) {
+            return;
+        }
+        Set<String> removedIds = new HashSet<>(removedBookmarkIds);
+        allBookmarkItems.removeIf(item -> removedIds.contains(item.getBookmarkId()));
+        filterView();
+        bookmarkGrid.clearSelection();
+        if (allBookmarkItems.isEmpty()) {
+            bookmarkGrid.setPlaceholderText(I18n.tr(I18N_AUTO_NO_BOOKMARKS_FOUND));
+        }
     }
 
     private void play(BookmarkItem item, String playerPath) {
