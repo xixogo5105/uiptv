@@ -171,9 +171,6 @@ import com.uiptv.mobile.shared.playback.PlaybackLaunchResult
 import com.uiptv.mobile.shared.playback.MobilePlaybackIndicator
 import com.uiptv.mobile.shared.playback.PlayerChoice
 import com.uiptv.mobile.shared.settings.AndroidPlayerPreference
-import com.uiptv.mobile.shared.settings.EmbeddedPlayerBackendPreference
-import com.uiptv.mobile.shared.settings.EmbeddedPlayerBufferSettings
-import com.uiptv.mobile.shared.settings.EmbeddedPlayerHlsQuality
 import com.uiptv.mobile.shared.settings.EmbeddedPlayerRenderProfile
 import com.uiptv.mobile.shared.settings.AndroidPreferenceSnapshot
 import com.uiptv.mobile.shared.settings.AndroidFilterSettings
@@ -3204,11 +3201,7 @@ private fun RemoteSyncScreen(
     var selectedPlayer by remember { mutableStateOf(AndroidPlayerPreference.EMBEDDED_PLAYER) }
     var playerChoices by remember { mutableStateOf<List<PlayerChoice>>(emptyList()) }
     var playerSelectorVisible by remember { mutableStateOf(false) }
-    var embeddedBackendPreference by remember { mutableStateOf(EmbeddedPlayerBackendPreference.AUTO) }
     var embeddedRenderProfile by remember { mutableStateOf(EmbeddedPlayerRenderProfile.DIRECT_MEDIACODEC) }
-    var mpvBufferSettings by remember { mutableStateOf(EmbeddedPlayerBufferSettings()) }
-    var mpvBufferSaveError by remember { mutableStateOf(false) }
-    var confirmMpvBufferReset by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(AndroidFilterSettings()) }
     var categoryFilterText by remember { mutableStateOf("") }
@@ -3262,9 +3255,7 @@ private fun RemoteSyncScreen(
         selectedPlayer = snapshot.playerPreference.selectedPlayer
         playerText = "Player: ${snapshot.playerPreference.selectedPlayer.playerLabel()}"
         playerChoices = playbackActions.playerChoices()
-        embeddedBackendPreference = snapshot.embeddedPlayerPreference.backendPreference
         embeddedRenderProfile = snapshot.embeddedPlayerPreference.renderProfile
-        mpvBufferSettings = snapshot.embeddedPlayerPreference.bufferSettings.normalized()
         val loadedFilters = filterActions.load()
         filters = loadedFilters
         onThumbnailSettingChanged(loadedFilters.enableThumbnails)
@@ -3372,35 +3363,6 @@ private fun RemoteSyncScreen(
             running = false
         }
     }
-
-    fun selectEmbeddedBackendPreference(preference: EmbeddedPlayerBackendPreference) {
-        if (running || preference == embeddedBackendPreference) return
-        scope.launch {
-            running = true
-            runCatching { playbackActions.saveEmbeddedBackendPreference(preference) }
-                .onSuccess { embeddedBackendPreference = preference }
-                .onFailure { statusText = MobileMessages.text("mobileEmbeddedBackendSaveFailed") }
-            running = false
-        }
-    }
-
-    fun saveMpvBufferSettings(settings: EmbeddedPlayerBufferSettings) {
-        if (running) return
-        val normalized = settings.normalized()
-        val previous = mpvBufferSettings
-        mpvBufferSettings = normalized
-        mpvBufferSaveError = false
-        running = true
-        scope.launch {
-            runCatching { playbackActions.saveEmbeddedBufferSettings(normalized) }
-                .onFailure {
-                    mpvBufferSettings = previous
-                    mpvBufferSaveError = true
-                }
-            running = false
-        }
-    }
-
 
     Column(modifier.fillMaxSize()) {
         if (activeSettingsDestination == null) {
@@ -3649,49 +3611,7 @@ private fun RemoteSyncScreen(
         }
         }
         if (settingsPage == "playback") {
-        SettingsPanel {
-            Text(
-                MobileMessages.text("mobileEmbeddedBackendTitle"),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Column {
-                listOf(
-                    EmbeddedPlayerBackendPreference.AUTO to "mobileEmbeddedBackendAuto",
-                    EmbeddedPlayerBackendPreference.MPV to "mobileEmbeddedBackendMpv",
-                    EmbeddedPlayerBackendPreference.EXO to "mobileEmbeddedBackendExo"
-                ).forEach { (preference, labelKey) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !running) { selectEmbeddedBackendPreference(preference) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = embeddedBackendPreference == preference,
-                            onClick = if (running) null else { { selectEmbeddedBackendPreference(preference) } },
-                            enabled = !running
-                        )
-                        Text(
-                            MobileMessages.text(labelKey),
-                            modifier = Modifier.padding(start = 8.dp),
-                            color = if (running) {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    }
-                }
-            }
-            Text(
-                MobileMessages.text("mobileEmbeddedOutputNextStream"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3779,128 +3699,7 @@ private fun RemoteSyncScreen(
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        SettingsPanel {
-            Text(
-                MobileMessages.text("mobileMpvBufferTitle"),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                MobileMessages.text("mobileMpvBufferNotice"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            BufferSettingSwitch(
-                messageKey = "mobileMpvCacheEnabled",
-                checked = mpvBufferSettings.networkCacheEnabled,
-                enabled = !running,
-                onCheckedChange = { enabled ->
-                    saveMpvBufferSettings(mpvBufferSettings.copy(networkCacheEnabled = enabled))
-                }
-            )
-            BufferSettingChoice(
-                messageKey = "mobileMpvCacheSeconds",
-                value = mpvBufferSettings.cacheSeconds,
-                values = listOf(1, 2, 3, 5, 8, 10, 15, 20, 30),
-                unit = "s",
-                enabled = !running,
-                onValueChange = { seconds -> saveMpvBufferSettings(mpvBufferSettings.copy(cacheSeconds = seconds)) }
-            )
-            BufferSettingChoice(
-                messageKey = "mobileMpvReadAheadSeconds",
-                value = mpvBufferSettings.readAheadSeconds,
-                values = listOf(1, 2, 3, 5, 8, 10, 15, 20, 30),
-                unit = "s",
-                enabled = !running,
-                onValueChange = { seconds -> saveMpvBufferSettings(mpvBufferSettings.copy(readAheadSeconds = seconds)) }
-            )
-            BufferSettingSwitch(
-                messageKey = "mobileMpvPauseOnUnderrun",
-                checked = mpvBufferSettings.pauseOnUnderrun,
-                enabled = !running,
-                onCheckedChange = { enabled ->
-                    saveMpvBufferSettings(mpvBufferSettings.copy(pauseOnUnderrun = enabled))
-                }
-            )
-            BufferSettingSwitch(
-                messageKey = "mobileMpvPrebufferAtStart",
-                checked = mpvBufferSettings.prebufferAtStart,
-                enabled = !running,
-                onCheckedChange = { enabled ->
-                    saveMpvBufferSettings(mpvBufferSettings.copy(prebufferAtStart = enabled))
-                }
-            )
-            BufferSettingChoice(
-                messageKey = "mobileMpvRecoverySeconds",
-                value = mpvBufferSettings.recoverySeconds,
-                values = listOf(0, 1, 2, 3, 5, 8, 10, 15, 20, 30),
-                unit = "s",
-                enabled = !running,
-                onValueChange = { seconds -> saveMpvBufferSettings(mpvBufferSettings.copy(recoverySeconds = seconds)) }
-            )
-            BufferSettingChoice(
-                messageKey = "mobileMpvForwardMemory",
-                value = mpvBufferSettings.forwardCacheMiB,
-                values = listOf(16, 32, 64, 128, 256),
-                unit = "MiB",
-                enabled = !running,
-                onValueChange = { size -> saveMpvBufferSettings(mpvBufferSettings.copy(forwardCacheMiB = size)) }
-            )
-            BufferSettingChoice(
-                messageKey = "mobileMpvBackMemory",
-                value = mpvBufferSettings.backBufferMiB,
-                values = listOf(0, 16, 32, 64, 128),
-                unit = "MiB",
-                enabled = !running,
-                onValueChange = { size -> saveMpvBufferSettings(mpvBufferSettings.copy(backBufferMiB = size)) }
-            )
-            BufferSettingChoice(
-                messageKey = "mobileMpvStreamBuffer",
-                value = mpvBufferSettings.streamBufferKiB,
-                values = listOf(32, 64, 128, 256, 512),
-                unit = "KiB",
-                enabled = !running,
-                onValueChange = { size -> saveMpvBufferSettings(mpvBufferSettings.copy(streamBufferKiB = size)) }
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    MobileMessages.text("mobileMpvHlsQuality"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        EmbeddedPlayerHlsQuality.MAX to "mobileMpvHlsQualityMax",
-                        EmbeddedPlayerHlsQuality.DEFAULT to "mobileMpvHlsQualityDefault",
-                        EmbeddedPlayerHlsQuality.MIN to "mobileMpvHlsQualityMin"
-                    ).forEach { (option, key) ->
-                        FilterChip(
-                            selected = mpvBufferSettings.hlsQuality == option,
-                            onClick = { saveMpvBufferSettings(mpvBufferSettings.copy(hlsQuality = option)) },
-                            enabled = !running,
-                            label = { Text(MobileMessages.text(key)) }
-                        )
-                    }
-                }
-            }
-            if (mpvBufferSaveError) {
-                Text(
-                    MobileMessages.text("mobileMpvBufferSaveFailed"),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            OutlinedButton(
-                onClick = { confirmMpvBufferReset = true }
-            ) {
-                Text(MobileMessages.text("configVlcResetDefaults"))
-            }
-            Text(
-                MobileMessages.text("mobileEmbeddedOutputNextStream"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
+
         }
         if (settingsPage == "guide") {
         SettingsPanel { MobileEpgSettings() }
@@ -4152,29 +3951,7 @@ private fun RemoteSyncScreen(
         )
     }
 
-    if (confirmMpvBufferReset) {
-        AlertDialog(
-            onDismissRequest = { confirmMpvBufferReset = false },
-            title = { Text(MobileMessages.text("mobileMpvBufferResetConfirmTitle")) },
-            text = { Text(MobileMessages.text("mobileMpvBufferResetConfirmBody")) },
-            confirmButton = {
-                Button(
-                    enabled = !running,
-                    onClick = {
-                        confirmMpvBufferReset = false
-                        saveMpvBufferSettings(EmbeddedPlayerBufferSettings())
-                    }
-                ) {
-                    Text(MobileMessages.text("configVlcResetDefaults"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmMpvBufferReset = false }) {
-                    Text(MobileMessages.text("autoCancel"))
-                }
-            }
-        )
-    }
+
 
     if (confirmRestore) {
         AlertDialog(
@@ -6333,9 +6110,7 @@ data class PlaybackUiActions(
     val playBingeWatchSeason: suspend (MobileWatchingNowItem, List<MobileWatchingNowEpisode>, String, AndroidPlayerPreference, Boolean) -> PlaybackLaunchResult,
     val openPlayerInstall: suspend (PlayerChoice) -> Unit,
     val savePlayerPreference: suspend (AndroidPlayerPreference) -> Unit,
-    val saveEmbeddedBackendPreference: suspend (EmbeddedPlayerBackendPreference) -> Unit,
     val saveEmbeddedRenderProfile: suspend (EmbeddedPlayerRenderProfile) -> Unit,
-    val saveEmbeddedBufferSettings: suspend (EmbeddedPlayerBufferSettings) -> Unit,
     val clearPlayerPreference: suspend () -> Unit
 ) {
     companion object {
@@ -6344,8 +6119,7 @@ data class PlaybackUiActions(
                 loadPlayerPreference = { PlayerPreference() },
                 playerChoices = {
                     listOf(
-                        PlayerChoice(AndroidPlayerPreference.EMBEDDED_PLAYER, "Embedded"),
-                        PlayerChoice(AndroidPlayerPreference.NATIVE, "Android Media")
+                        PlayerChoice(AndroidPlayerPreference.EMBEDDED_PLAYER, "Embedded")
                     )
                 },
                 playBrowseItem = { item, _, _, _ -> PlaybackLaunchResult(true, "Opening ${item.name}") },
@@ -6355,9 +6129,7 @@ data class PlaybackUiActions(
                 playBingeWatchSeason = { series, _, _, _, _ -> PlaybackLaunchResult(true, "Starting ${series.title}") },
                 openPlayerInstall = {},
                 savePlayerPreference = {},
-                saveEmbeddedBackendPreference = {},
                 saveEmbeddedRenderProfile = {},
-                saveEmbeddedBufferSettings = {},
                 clearPlayerPreference = {}
             )
     }

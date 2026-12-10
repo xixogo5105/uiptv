@@ -399,7 +399,7 @@ class NativePlayerActivity : Activity() {
     }
 }
 
-private fun PlaybackTarget.mimeType(): String =
+internal fun PlaybackTarget.mimeType(): String =
     when {
         manifestType.equals("mpd", ignoreCase = true) -> "application/dash+xml"
         manifestType.equals("hls", ignoreCase = true) -> "application/x-mpegURL"
@@ -414,7 +414,7 @@ private fun String.isPlayableNetworkUrl(): Boolean {
     return (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
 }
 
-private fun PlaybackTarget.drmSchemeUuid(): UUID? =
+internal fun PlaybackTarget.drmSchemeUuid(): UUID? =
     when {
         drmType.equals("widevine", ignoreCase = true) ||
             drmType.equals("com.widevine.alpha", ignoreCase = true) -> C.WIDEVINE_UUID
@@ -425,7 +425,7 @@ private fun PlaybackTarget.drmSchemeUuid(): UUID? =
         else -> null
     }
 
-private class TargetDrmSessionManagerProvider(
+internal class TargetDrmSessionManagerProvider(
     private val targetProvider: () -> PlaybackTarget?
 ) : DrmSessionManagerProvider {
     private val defaultProvider = DefaultDrmSessionManagerProvider()

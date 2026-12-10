@@ -99,7 +99,6 @@ class AndroidPlaybackCoordinator(
         }
         listOf(
             PlayerChoice(AndroidPlayerPreference.EMBEDDED_PLAYER, "Embedded", true),
-            PlayerChoice(AndroidPlayerPreference.NATIVE, "Android Media", true),
             PlayerChoice(AndroidPlayerPreference.VLC, "VLC", isInstalled(VLC_PACKAGE), VLC_PACKAGE, VLC_STORE_URL),
             PlayerChoice(mxPlayer, "MX Player", mxInstalled, mxPackage, MX_PLAYER_STORE_URL),
             PlayerChoice(AndroidPlayerPreference.JUST_PLAYER, "Just Player", isInstalled(JUST_PLAYER_PACKAGE), JUST_PLAYER_PACKAGE, JUST_PLAYER_STORE_URL),
@@ -263,7 +262,7 @@ class AndroidPlaybackCoordinator(
         val intent = when (playbackPlayer) {
             AndroidPlayerPreference.EMBEDDED_PLAYER -> embeddedPlayerIntent(playableTarget, surfQueue)
             AndroidPlayerPreference.NATIVE,
-            AndroidPlayerPreference.ASK_EVERY_TIME -> nativePlayerIntent(playableTarget)
+            AndroidPlayerPreference.ASK_EVERY_TIME -> embeddedPlayerIntent(playableTarget, surfQueue)
             AndroidPlayerPreference.SYSTEM_CHOOSER -> Intent.createChooser(viewIntent(playableTarget, null), "Open stream")
             AndroidPlayerPreference.VLC,
             AndroidPlayerPreference.MX_PLAYER_PRO,
@@ -303,7 +302,7 @@ class AndroidPlaybackCoordinator(
         val intent = when (playbackPlayer) {
             AndroidPlayerPreference.EMBEDDED_PLAYER -> embeddedPlayerIntent(target)
             AndroidPlayerPreference.NATIVE,
-            AndroidPlayerPreference.ASK_EVERY_TIME -> nativePlayerIntent(target)
+            AndroidPlayerPreference.ASK_EVERY_TIME -> embeddedPlayerIntent(target)
             AndroidPlayerPreference.SYSTEM_CHOOSER,
             AndroidPlayerPreference.VLC,
             AndroidPlayerPreference.MX_PLAYER_PRO,
@@ -735,10 +734,15 @@ class AndroidPlaybackCoordinator(
         this == AndroidPlayerPreference.NATIVE || this == AndroidPlayerPreference.ASK_EVERY_TIME
 
     private fun AndroidPlayerPreference.inAppDrmCapablePlayer(target: PlaybackTarget): AndroidPlayerPreference =
-        if (this == AndroidPlayerPreference.EMBEDDED_PLAYER && target.hasMediaDrmMetadata()) {
-            AndroidPlayerPreference.NATIVE
-        } else {
-            this
+        when (this) {
+            AndroidPlayerPreference.EMBEDDED_PLAYER,
+            AndroidPlayerPreference.NATIVE,
+            AndroidPlayerPreference.ASK_EVERY_TIME -> if (target.hasMediaDrmMetadata()) {
+                AndroidPlayerPreference.NATIVE
+            } else {
+                AndroidPlayerPreference.EMBEDDED_PLAYER
+            }
+            else -> this
         }
 
     private fun AndroidPlayerPreference.displayLabel(): String =

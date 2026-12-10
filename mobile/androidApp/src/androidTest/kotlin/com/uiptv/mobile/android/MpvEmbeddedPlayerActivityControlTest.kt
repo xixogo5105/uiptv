@@ -11,6 +11,7 @@ import com.uiptv.mobile.shared.browse.BrowseMode
 import com.uiptv.mobile.shared.playback.PlaybackSurfQueue
 import com.uiptv.mobile.shared.playback.PlaybackTarget
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -24,14 +25,45 @@ class MpvEmbeddedPlayerActivityControlTest {
 
     /** Explicit device smoke test: model the native wait captured in the real ANR. */
     @Test
+    fun playbackIntentRestoresDrmMetadataForBackendSelection() {
+        val player = launchPlayer("LIVE")
+        val drmIntent = Intent(player, MpvEmbeddedPlayerActivity::class.java)
+            .putExtra(NativePlayerActivity.EXTRA_MODE, BrowseMode.LIVE.name)
+            .putExtra(NativePlayerActivity.EXTRA_DRM_TYPE, "org.w3.clearkey")
+            .putExtra(NativePlayerActivity.EXTRA_DRM_LICENSE_URL, "https://license.test/drm")
+            .putExtra(NativePlayerActivity.EXTRA_CLEAR_KEYS_JSON, "{\"keys\":[]}")
+            .putExtra(NativePlayerActivity.EXTRA_INPUTSTREAM_ADDON, "inputstream.adaptive")
+            .putExtra(NativePlayerActivity.EXTRA_MANIFEST_TYPE, "mpd")
+        instrumentation.runOnMainSync { player.setIntent(drmIntent) }
+
+        val restoredTarget = java.util.concurrent.atomic.AtomicReference<PlaybackTarget?>()
+        instrumentation.runOnMainSync {
+            restoredTarget.set(
+                player.javaClass.getDeclaredMethod("targetFromIntent").apply { isAccessible = true }
+                    .invoke(player) as? PlaybackTarget
+            )
+        }
+        val target = requireNotNull(restoredTarget.get())
+
+        assertEquals("org.w3.clearkey", target.drmType)
+        assertEquals("https://license.test/drm", target.drmLicenseUrl)
+        assertEquals("{\"keys\":[]}", target.clearKeysJson)
+        assertEquals("inputstream.adaptive", target.inputstreamAddon)
+        assertEquals("mpd", target.manifestType)
+    }
+
+    @Test
     fun stalledBackendKeepsReloadAndPlayerControlsResponsive() {
         org.junit.Assume.assumeTrue(
             "Supply a local test video URL for this device smoke test",
             InstrumentationRegistry.getArguments().containsKey("stabilityStreamUrl")
         )
-        savedPlayerPreference = kotlinx.coroutines.runBlocking {
-            com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository(instrumentation.targetContext)
-                .load().embeddedPlayerPreference
+        kotlinx.coroutines.runBlocking {
+            val repository = com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository(
+                instrumentation.targetContext
+            )
+            val original = repository.load().embeddedPlayerPreference
+            savedPlayerPreference = original
         }
         val player = launchPlayer("VOD")
         waitForPlaybackTime(player)
@@ -69,30 +101,8 @@ class MpvEmbeddedPlayerActivityControlTest {
             waitForPlaybackTime(player)
         }
         val mpv = player.javaClass.getDeclaredField("mpv").apply { isAccessible = true }.get(player) as dev.jdtech.mpv.MPVLib
-        val bufferSettings = kotlinx.coroutines.runBlocking {
-            com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository(instrumentation.targetContext)
-                .load().embeddedPlayerPreference.bufferSettings
-        }
-        org.junit.Assert.assertEquals("Stream caching must stay in memory", "no", mpv.getPropertyString("cache-on-disk"))
-        org.junit.Assert.assertEquals(
-            "Network cache selection must be applied",
-            if (bufferSettings.networkCacheEnabled) "yes" else "no",
-            mpv.getPropertyString("cache")
-        )
-        org.junit.Assert.assertEquals("Cache duration must be applied", bufferSettings.cacheSeconds.toString(), mpv.getPropertyString("cache-secs"))
-        org.junit.Assert.assertEquals("Read-ahead duration must be applied", bufferSettings.readAheadSeconds.toString(), mpv.getPropertyString("demuxer-readahead-secs"))
-        org.junit.Assert.assertEquals(
-            "Underrun pause selection must be applied",
-            if (bufferSettings.pauseOnUnderrun) "yes" else "no",
-            mpv.getPropertyString("cache-pause")
-        )
-        org.junit.Assert.assertEquals(
-            "Startup prebuffer selection must be applied",
-            if (bufferSettings.prebufferAtStart) "yes" else "no",
-            mpv.getPropertyString("cache-pause-initial")
-        )
-        org.junit.Assert.assertEquals("Recovery target must be applied", bufferSettings.recoverySeconds.toString(), mpv.getPropertyString("cache-pause-wait"))
-        org.junit.Assert.assertEquals("HLS quality must default to max", "max", mpv.getPropertyString("hls-bitrate"))
+        org.junit.Assert.assertEquals("HLS should retain the highest-rendition behavior", "max", mpv.getPropertyString("hls-bitrate"))
+        org.junit.Assert.assertEquals("Disk caching must remain disabled", "no", mpv.getPropertyString("cache-on-disk"))
     }
 
     @Test

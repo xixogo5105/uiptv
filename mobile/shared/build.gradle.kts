@@ -142,11 +142,6 @@ val mobileMessageKeys = listOf(
     "mobileEmbeddedOutputTitle", "mobileEmbeddedOutputDescription", "mobileEmbeddedOutputDirect",
     "mobileEmbeddedOutputDirectDescription", "mobileEmbeddedOutputGpu", "mobileEmbeddedOutputGpuDescription",
     "mobileEmbeddedOutputNextStream", "mobileEmbeddedOutputSaveFailed", "mobileChooseFavoriteCategory",
-    "mobileMpvBufferTitle", "mobileMpvBufferNotice", "mobileMpvCacheEnabled", "mobileMpvCacheSeconds",
-    "mobileMpvReadAheadSeconds", "mobileMpvPauseOnUnderrun", "mobileMpvPrebufferAtStart", "mobileMpvRecoverySeconds",
-    "mobileMpvForwardMemory", "mobileMpvBackMemory", "mobileMpvStreamBuffer", "mobileMpvBufferSaveFailed",
-    "mobileMpvHlsQuality", "mobileMpvHlsQualityDefault", "mobileMpvHlsQualityMax", "mobileMpvHlsQualityMin",
-    "configVlcResetDefaults", "autoCancel", "mobileMpvBufferResetConfirmTitle", "mobileMpvBufferResetConfirmBody",
     "autoFavoritesTitle", "autoFavoritesEmptyDetail", "autoRecentItemsEmptyDetail", "autoFavoriteRemoved",
     "autoUnableToUpdateFavorite", "autoUnableToRemoveFavorite", "autoUnableToOpenItem",
     "autoAddFavoriteDescription", "autoRemoveFavoriteDescription", "autoNoBookmarksFound", "autoRemoveBookmark",
@@ -164,8 +159,6 @@ val mobileMessageKeys = listOf(
     "configAccentBlue", "configAccentPurple", "configAccentPink", "configAccentRed",
     "configAccentOrange", "configAccentYellow", "configAccentGreen", "configAccentGraphite",
     "configImportDatabaseSuccess", "configImportDatabaseFailed",
-    "mobileEmbeddedBackendTitle", "mobileEmbeddedBackendAuto", "mobileEmbeddedBackendMpv",
-    "mobileEmbeddedBackendExo", "mobileEmbeddedBackendSaveFailed"
 )
 
 val generateUiptvSchemaMirror = tasks.register("generateUiptvSchemaMirror") {

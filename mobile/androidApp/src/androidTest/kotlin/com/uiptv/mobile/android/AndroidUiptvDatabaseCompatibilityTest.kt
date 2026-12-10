@@ -1111,6 +1111,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
             epochSeconds = { 1234 },
             activityStarter = { startedIntents += it }
         )
+        assertFalse(coordinator.playerChoices().any { it.player == AndroidPlayerPreference.NATIVE })
 
         val vodResult = coordinator.playBrowseItem(
             playbackItem(accountId, BrowseMode.VOD, "vod-cat", "vod-1", "Movie One"),
@@ -1149,9 +1150,8 @@ class AndroidUiptvDatabaseCompatibilityTest {
         assertTrue(nativeResult.launched)
         assertEquals(0, helper.writableDatabase.countRows("VodWatchState", "accountId = '$accountId' AND vodId = 'vod-native'"))
         val nativeIntent = startedIntents.last()
-        assertEquals(accountId, nativeIntent.getLongExtra(NativePlayerActivity.EXTRA_ACCOUNT_ID, 0L))
-        assertEquals(BrowseMode.VOD.name, nativeIntent.getStringExtra(NativePlayerActivity.EXTRA_MODE))
-        assertEquals("vod-native", nativeIntent.getStringExtra(NativePlayerActivity.EXTRA_CHANNEL_ID))
+        assertEquals(MpvEmbeddedPlayerActivity::class.java.name, nativeIntent.component?.className)
+        assertEquals("https://stream.test/vod-native.m3u8", nativeIntent.getStringExtra(NativePlayerActivity.EXTRA_URL))
 
         AndroidPlaybackWatchStateStore(helper, epochSeconds = { 4321 }).markOpened(
             PlaybackTarget(
@@ -1196,6 +1196,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
 
         assertTrue(licensedDrmResult.launched)
         assertEquals(0, helper.writableDatabase.countRows("VodWatchState", "accountId = '$accountId' AND vodId = 'vod-3'"))
+        assertEquals(MpvEmbeddedPlayerActivity::class.java.name, startedIntents.last().component?.className)
         assertEquals("widevine", startedIntents.last().getStringExtra(NativePlayerActivity.EXTRA_DRM_TYPE))
         assertEquals("https://license.test/widevine", startedIntents.last().getStringExtra(NativePlayerActivity.EXTRA_DRM_LICENSE_URL))
         assertEquals("inputstream.adaptive", startedIntents.last().getStringExtra(NativePlayerActivity.EXTRA_INPUTSTREAM_ADDON))
@@ -1239,7 +1240,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
         )
 
         assertTrue(embeddedDrmResult.launched)
-        assertEquals(NativePlayerActivity::class.java.name, startedIntents.last().component?.className)
+        assertEquals(MpvEmbeddedPlayerActivity::class.java.name, startedIntents.last().component?.className)
 
         coordinator.clearPlayerPreference()
 

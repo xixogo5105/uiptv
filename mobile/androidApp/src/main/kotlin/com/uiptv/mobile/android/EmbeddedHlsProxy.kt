@@ -1,5 +1,6 @@
 package com.uiptv.mobile.android
 
+import com.uiptv.mobile.shared.logging.AndroidAppLog
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -88,8 +89,11 @@ internal class EmbeddedHlsProxy : Closeable {
     }
 
     private fun serve(socket: Socket) {
+        val requestStartedAtNanos = System.nanoTime()
         var started = false
         var call: Call? = null
+        var resourceId = "unknown"
+        var isPlaylist = false
         try {
             socket.soTimeout = 10_000
             val input = socket.getInputStream().buffered()
@@ -115,6 +119,8 @@ internal class EmbeddedHlsProxy : Closeable {
                 writeHeaders(socket.getOutputStream(), 404, emptyMap())
                 return
             }
+            resourceId = path[2]
+            isPlaylist = resource.playlist
             val upstream = Request.Builder().url(resource.url)
                 .header("User-Agent", StreamProbeUserAgent)
                 .header("Accept-Encoding", "identity")
@@ -129,6 +135,10 @@ internal class EmbeddedHlsProxy : Closeable {
             }
             upstreamCall.execute().use { response ->
                 if (!response.isSuccessful) {
+                    AndroidAppLog.w(
+                        "UIPTV-HLSProxy",
+                        "request id=$resourceId playlist=$isPlaylist status=${elapsedMsSince(requestStartedAtNanos)}"
+                    )
                     writeHeaders(socket.getOutputStream(), response.code, emptyMap())
                     return
                 }
@@ -141,6 +151,10 @@ internal class EmbeddedHlsProxy : Closeable {
                     writeHeaders(output, 200, mapOf("Content-Type" to "application/vnd.apple.mpegurl", "Content-Length" to rewritten.size.toString()))
                     started = true
                     if (request[0] != "HEAD") output.write(rewritten)
+                    AndroidAppLog.i(
+                        "UIPTV-HLSProxy",
+                        "request id=$resourceId playlist=true status=${response.code} bytes=${rewritten.size} elapsedMs=${elapsedMsSince(requestStartedAtNanos)}"
+                    )
                 } else {
                     val responseHeaders = linkedMapOf("Content-Type" to (response.header("Content-Type") ?: "application/octet-stream"))
                     for (name in listOf("Content-Length", "Content-Range", "Accept-Ranges")) {
@@ -148,15 +162,33 @@ internal class EmbeddedHlsProxy : Closeable {
                     }
                     writeHeaders(output, response.code, responseHeaders)
                     started = true
-                    if (request[0] != "HEAD") response.body.byteStream().use { it.copyTo(output, 64 * 1024) }
+                    var transferred = 0L
+                    if (request[0] != "HEAD") {
+                        response.body.byteStream().use { body ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = body.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                transferred += read
+                            }
+                        }
+                    }
+                    AndroidAppLog.i(
+                        "UIPTV-HLSProxy",
+                        "request id=$resourceId playlist=false status=${response.code} expectedBytes=${response.header("Content-Length") ?: "unknown"} bytes=$transferred elapsedMs=${elapsedMsSince(requestStartedAtNanos)}"
+                    )
                 }
                 output.flush()
             }
         } catch (_: IOException) {
+            AndroidAppLog.w("UIPTV-HLSProxy", "request failed id=$resourceId playlist=$isPlaylist type=io elapsedMs=${elapsedMsSince(requestStartedAtNanos)}")
             if (!started && !closed.get()) { val _ = runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) } }
         } catch (_: IllegalArgumentException) {
+            AndroidAppLog.w("UIPTV-HLSProxy", "request failed id=$resourceId playlist=$isPlaylist type=argument elapsedMs=${elapsedMsSince(requestStartedAtNanos)}")
             if (!started && !closed.get()) { val _ = runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) } }
         } catch (_: IllegalStateException) {
+            AndroidAppLog.w("UIPTV-HLSProxy", "request failed id=$resourceId playlist=$isPlaylist type=state elapsedMs=${elapsedMsSince(requestStartedAtNanos)}")
             if (!started && !closed.get()) { val _ = runCatching { writeHeaders(socket.getOutputStream(), 502, emptyMap()) } }
         } finally {
             synchronized(lifecycleLock) { calls.remove(call) }
@@ -225,6 +257,9 @@ internal class EmbeddedHlsProxy : Closeable {
         }
         throw IOException("HTTP line too long")
     }
+
+    private fun elapsedMsSince(startNanos: Long): Long =
+        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
 
     private fun writeHeaders(output: OutputStream, status: Int, headers: Map<String, String>) {
         val text = buildString {
