@@ -88,6 +88,15 @@ class AndroidStreamTargetResolverTest {
         }
     }
 
+    @Test fun onlyMediaDrmMetadataSelectsExo() {
+        val dash = target("/stream.mpd").copy(manifestType = "mpd", inputstreamAddon = "inputstream.adaptive")
+        assertEquals(false, dash.hasMediaDrmMetadata())
+        assertEquals(false, target("/stream.m3u8").hasMediaDrmMetadata())
+        assertEquals(true, dash.copy(drmType = "com.widevine.alpha").hasMediaDrmMetadata())
+        assertEquals(true, dash.copy(drmLicenseUrl = "$baseUrl/license").hasMediaDrmMetadata())
+        assertEquals(true, dash.copy(clearKeysJson = """{"keys":[]}""").hasMediaDrmMetadata())
+    }
+
     private fun target(path: String) = PlaybackTarget(
         accountId = 41, accountName = "Playlist", mode = BrowseMode.LIVE,
         categoryProviderId = "movies", categoryRowId = 17, channelId = "provider-channel",

@@ -44,6 +44,9 @@ import java.net.URLEncoder
 import java.net.URL
 import java.util.UUID
 
+internal fun PlaybackTarget.hasMediaDrmMetadata(): Boolean =
+    drmType.isNotBlank() || drmLicenseUrl.isNotBlank() || clearKeysJson.isNotBlank()
+
 class AndroidPlaybackCoordinator(
     private val context: Context,
     private val preferences: AndroidPreferencesRepository,
@@ -1056,9 +1059,6 @@ class AndroidPlaybackCoordinator(
             drmType.isNotBlank() -> false
             else -> true
         }
-
-    private fun PlaybackTarget.hasMediaDrmMetadata(): Boolean =
-        drmType.isNotBlank() || drmLicenseUrl.isNotBlank() || clearKeysJson.isNotBlank()
 
     private fun String.isLicenseUrlDrmType(): Boolean =
         equals("widevine", ignoreCase = true) ||

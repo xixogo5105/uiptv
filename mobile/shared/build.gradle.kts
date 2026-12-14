@@ -112,6 +112,7 @@ val generateMetadataPolicy = tasks.register("generateChannelMetadataPolicy") {
     }
 }
 val mobileMessageKeys = listOf(
+    "mobileVideoFps",
     "mobileAccountsTitle", "mobileAccountsSubtitle", "mobileAccountTypeStalkerPortal",
     "mobileAccountStalkerDescription", "mobileAccountTypeXtremeApi", "mobileAccountXtremeDescription",
     "mobileAccountTypeM3uPlaylist", "mobileAccountM3uDescription", "mobileAccountNoCatalogue",

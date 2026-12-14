@@ -1731,7 +1731,12 @@ private fun BookmarksScreen(
             running = true
             runCatching {
                 categories = browseActions.listBookmarkCategories()
-                browseActions.listBookmarks(search, categoryId)
+                // A restored database may no longer contain the previously selected group.
+                val effectiveId = if (categoryId != null && categories.none { it.id == categoryId }) {
+                    RECENTLY_PLAYED_BOOKMARKS_CATEGORY_ID
+                } else categoryId
+                selectedCategoryId = effectiveId
+                browseActions.listBookmarks(search, effectiveId)
             }
                 .onSuccess {
                     bookmarks = it

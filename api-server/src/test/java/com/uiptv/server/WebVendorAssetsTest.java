@@ -6,12 +6,29 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebVendorAssetsTest {
+    @Test
+    void videoJsStaticAndLazyImportsArePackaged() throws Exception {
+        Path root = resourcePath("/web/javascript/vendor/videojs/video.js").getParent();
+        var imports = Pattern.compile("(?:from|import\\s*\\(?)\\s*[\"'`](\\.\\.?/[^\"'`]+)[\"'`]");
+        try (var files = Files.walk(root)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".js")).toList()) {
+                var matches = imports.matcher(Files.readString(file));
+                while (matches.find()) {
+                    Path dependency = file.resolveSibling(matches.group(1)).normalize();
+                    assertTrue(dependency.startsWith(root) && Files.isRegularFile(dependency),
+                            file.getFileName() + " imports missing module " + dependency);
+                }
+            }
+        }
+    }
+
     @Test
     void webRuntimeHasNoThirdPartyCdnReferences() throws Exception {
         Path index = resourcePath("/web/index.html");

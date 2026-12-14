@@ -281,7 +281,7 @@ class AndroidSQLiteBrowseRepository(
 
     override suspend fun listBookmarkCategories(): List<MobileBookmarkCategory> = withContext(Dispatchers.IO) {
         val db = databaseHelper.writableDatabase
-        val cache = loadBookmarkCache(db)
+        val cache = loadBookmarkCache(db, enrich = false)
         cache.categories.withRecentlyPlayedCategory(
             AndroidBookmarkPlayHistoryStore(db).currentBookmarkCount(cache.bookmarks)
         )
@@ -297,19 +297,19 @@ class AndroidSQLiteBrowseRepository(
         }
     }
 
-    private fun loadBookmarkCache(db: SQLiteDatabase): BookmarkCache {
-        bookmarkCache?.let { return it }
-
+    private fun loadBookmarkCache(db: SQLiteDatabase, enrich: Boolean = true): BookmarkCache {
+        bookmarkCache?.takeIf { !enrich || it.enriched }?.let { return it }
         return synchronized(bookmarkCacheLock) {
-            bookmarkCache ?: run {
-                ensureBookmarkIndexes(db)
-                val categories = loadBookmarkCategoriesUncached(db)
-                val bookmarks = loadBookmarksUncached(db)
-                BookmarkCache(
-                    categories = categories,
-                    bookmarks = bookmarks
-                ).also { bookmarkCache = it }
-            }
+            // Category counts only need saved identities. Defer catalogue lookups until cards are requested.
+            val cache = bookmarkCache ?: BookmarkCache(
+                categories = loadBookmarkCategoriesUncached(db),
+                bookmarks = loadBookmarksUncached(db)
+            ).also { bookmarkCache = it }
+            if (!enrich || cache.enriched) cache
+            else cache.copy(
+                bookmarks = cache.bookmarks.withCachedBookmarkFallbacks(db),
+                enriched = true
+            ).also { bookmarkCache = it }
         }
     }
 
@@ -417,7 +417,7 @@ class AndroidSQLiteBrowseRepository(
                 }
             }
         }
-        return bookmarks.withCachedBookmarkFallbacks(db)
+        return bookmarks
     }
 
     private fun List<MobileBookmark>.withCachedBookmarkFallbacks(db: SQLiteDatabase): List<MobileBookmark> {
@@ -431,6 +431,7 @@ class AndroidSQLiteBrowseRepository(
             return this
         }
 
+        ensureBookmarkIndexes(db)
         val fallbacks = mutableMapOf<BookmarkFallbackKey, BookmarkRenderData>()
         listOf(BrowseMode.LIVE, BrowseMode.VOD, BrowseMode.SERIES).forEach { mode ->
             fallbacks += loadCachedBookmarkFallbacks(db, mode, targets.filter { it.mode == mode })
@@ -2374,7 +2375,8 @@ class AndroidSQLiteBrowseRepository(
 
     private data class BookmarkCache(
         val categories: List<MobileBookmarkCategory>,
-        val bookmarks: List<MobileBookmark>
+        val bookmarks: List<MobileBookmark>,
+        val enriched: Boolean = false
     )
 
     private data class BookmarkFallbackKey(

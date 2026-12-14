@@ -487,6 +487,7 @@ internal fun BookmarkLibrary(
     onChangeCategory: (com.uiptv.mobile.shared.browse.MobileBookmark) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val hasPosters = androidx.compose.runtime.remember(bookmarks) { bookmarks.any { it.mode != BrowseMode.LIVE } }
     val recent = selectedCategoryId == com.uiptv.mobile.shared.browse.RECENTLY_PLAYED_BOOKMARKS_CATEGORY_ID
     Column(modifier.fillMaxSize()) {
         MobileScreenHeader(MobileMessages.text("autoFavoritesTitle"), "Your saved channels and titles", searchVisible = searchVisible,
@@ -515,7 +516,7 @@ internal fun BookmarkLibrary(
               LazyVerticalGrid(columns = GridCells.Fixed(mobileGridColumnCount(maxWidth, MobileVirtualCardMinimumWidth)), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(bookmarks, key = { "${it.accountId}:${it.rowId}" },
-                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(if (it.mode == BrowseMode.LIVE && bookmarks.any { item -> item.mode != BrowseMode.LIVE }) maxLineSpan else 1) },
+                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(if (it.mode == BrowseMode.LIVE && hasPosters) maxLineSpan else 1) },
                     contentType = { it.mode }) { bookmark ->
                     if (bookmark.mode == BrowseMode.LIVE) BookmarkRow(bookmark, recent, showThumbnails, logoRenderer,
                         { onPlay(bookmark) }, { onChoosePlayer(bookmark) }, { onRemove(bookmark) }, if (bookmark.rowId > 0) ({ onChangeCategory(bookmark) }) else null)

@@ -13,6 +13,7 @@ import com.uiptv.mobile.shared.playback.PlaybackTarget
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,15 +27,16 @@ class MpvEmbeddedPlayerActivityControlTest {
     /** Explicit device smoke test: model the native wait captured in the real ANR. */
     @Test
     fun playbackIntentRestoresDrmMetadataForBackendSelection() {
-        val player = launchPlayer("LIVE")
-        val drmIntent = Intent(player, MpvEmbeddedPlayerActivity::class.java)
+        val drmIntent = Intent(instrumentation.targetContext, MpvEmbeddedPlayerActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(NativePlayerActivity.EXTRA_URL, "http://127.0.0.1:1/test.mpd")
             .putExtra(NativePlayerActivity.EXTRA_MODE, BrowseMode.LIVE.name)
             .putExtra(NativePlayerActivity.EXTRA_DRM_TYPE, "org.w3.clearkey")
             .putExtra(NativePlayerActivity.EXTRA_DRM_LICENSE_URL, "https://license.test/drm")
             .putExtra(NativePlayerActivity.EXTRA_CLEAR_KEYS_JSON, "{\"keys\":[]}")
             .putExtra(NativePlayerActivity.EXTRA_INPUTSTREAM_ADDON, "inputstream.adaptive")
             .putExtra(NativePlayerActivity.EXTRA_MANIFEST_TYPE, "mpd")
-        instrumentation.runOnMainSync { player.setIntent(drmIntent) }
+        val player = instrumentation.startActivitySync(drmIntent).also { activity = it }
 
         val restoredTarget = java.util.concurrent.atomic.AtomicReference<PlaybackTarget?>()
         instrumentation.runOnMainSync {
@@ -50,6 +52,28 @@ class MpvEmbeddedPlayerActivityControlTest {
         assertEquals("{\"keys\":[]}", target.clearKeysJson)
         assertEquals("inputstream.adaptive", target.inputstreamAddon)
         assertEquals("mpd", target.manifestType)
+
+        fun field(name: String) = player.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        instrumentation.runOnMainSync {
+            assertTrue(field("usingExoPlayerBackend").getBoolean(player))
+            assertTrue(player.window.attributes.flags and secure != 0)
+            field("currentTarget").set(player, target.copy(
+                url = "http://127.0.0.1:1/test.m3u8", drmType = "", drmLicenseUrl = "",
+                clearKeysJson = "", manifestType = "hls", inputstreamAddon = ""
+            ))
+            player.javaClass.getDeclaredMethod("startPlayback").apply { isAccessible = true }.invoke(player)
+            assertFalse(field("usingExoPlayerBackend").getBoolean(player))
+            assertEquals(0, player.window.attributes.flags and secure)
+            assertEquals(null, field("exoPlayer").get(player))
+        }
+        val deadline = System.currentTimeMillis() + ControlWaitMs
+        var initialized = false
+        while (!initialized && System.currentTimeMillis() < deadline) {
+            instrumentation.runOnMainSync { initialized = field("mpv").get(player) != null }
+            if (!initialized) Thread.sleep(25)
+        }
+        assertTrue("MPV must initialize after a DRM-first launch", initialized)
     }
 
     @Test

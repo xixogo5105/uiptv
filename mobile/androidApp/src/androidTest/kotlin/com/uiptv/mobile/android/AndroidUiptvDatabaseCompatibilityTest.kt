@@ -934,6 +934,8 @@ class AndroidUiptvDatabaseCompatibilityTest {
         assertTrue(repository.toggleBookmark(snapshot.items.single(), "1701"))
         val bookmarkedSnapshot = repository.loadBrowse(accountId, BrowseMode.LIVE, 1102, "News")
         assertTrue(bookmarkedSnapshot.items.single().isBookmarked)
+        assertTrue(repository.listBookmarkCategories().any { it.id == "1701" && it.name == "Sports" })
+        assertEquals(0, db.countRows("sqlite_master", "name = 'idx_android_channel_category_channel'"))
         val bookmarks = repository.listBookmarks("News", null)
         assertEquals(1, bookmarks.size)
         assertEquals("Browse Account", bookmarks.single().accountName)
