@@ -78,19 +78,47 @@ class ThemeStylesheetResolverTest {
 
         for (boolean darkTheme : new boolean[]{false, true}) {
             String css = ThemeStylesheetResolver.readDefaultStylesheetContent(getClass(), darkTheme);
-            String blue = ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.BLUE);
-            String green = ThemeStylesheetResolver.applyAccentHue(css, ThemeAccent.GREEN);
-
-            assertTrue(blue.contains("-uiptv-badge-blue: #0088ff;"));
-            assertTrue(green.contains("-uiptv-badge-blue: #34c759;"));
-            assertFalse(blue.contains("#0d6efd"));
-            assertFalse(green.contains("#dbeafe"));
-            for (String token : accentShadeTokens) {
-                String originalShade = rootVariableValue(css, token);
-                assertNotEquals(originalShade, rootVariableValue(blue, token), token + " should follow standard blue");
-                assertNotEquals(originalShade, rootVariableValue(green, token), token + " should follow standard green");
+            for (ThemeAccent accent : ThemeAccent.values()) {
+                String recoloured = ThemeStylesheetResolver.applyAccentHue(css, accent, darkTheme);
+                assertEquals(expectedAccent(accent, darkTheme), rootVariableValue(recoloured, "-uiptv-badge-blue"));
+                assertFalse(recoloured.contains("#dbeafe"));
+                for (String token : accentShadeTokens) {
+                    assertNotEquals(rootVariableValue(css, token), rootVariableValue(recoloured, token),
+                            token + " should follow " + accent);
+                }
+                if (!darkTheme) {
+                    assertTrue(contrastAgainstWhite(expectedAccent(accent, false)) >= 4.5,
+                            accent + " light-theme accent must meet WCAG AA for normal text");
+                }
             }
         }
+    }
+
+    private static String expectedAccent(ThemeAccent accent, boolean darkTheme) {
+        if (darkTheme) return accent.colorHex();
+        return switch (accent) {
+            case BLUE -> "#0066cc";
+            case GREEN -> "#14803c";
+            case PURPLE -> "#8e35b5";
+            case PINK -> "#c2185b";
+            case RED -> "#c62828";
+            case ORANGE -> "#b45309";
+            case YELLOW -> "#8a6500";
+            case GRAPHITE -> "#59595e";
+        };
+    }
+
+    private static double contrastAgainstWhite(String hex) {
+        int red = Integer.parseInt(hex.substring(1, 3), 16);
+        int green = Integer.parseInt(hex.substring(3, 5), 16);
+        int blue = Integer.parseInt(hex.substring(5, 7), 16);
+        double luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+        return 1.05 / (luminance + 0.05);
+    }
+
+    private static double linear(int channel) {
+        double value = channel / 255.0;
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
     }
 
     @Test

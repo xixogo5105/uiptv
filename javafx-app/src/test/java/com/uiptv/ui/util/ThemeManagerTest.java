@@ -9,6 +9,7 @@ import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -27,6 +28,14 @@ class ThemeManagerTest extends DbBackedUiTest {
     @BeforeAll
     static void setUpJavaFx() throws Exception {
         FxTestSupport.initJavaFx();
+    }
+
+    @BeforeEach
+    void resetAccent() throws Exception {
+        runOnFxThread(() -> {
+            ThemeManager.setThemeAccent(ThemeAccent.BLUE);
+            return null;
+        });
     }
 
     @Test
@@ -261,8 +270,8 @@ class ThemeManagerTest extends DbBackedUiTest {
         });
         String greenCss = decodeStylesheet(runOnFxThread(() -> singleStylesheet(scene)));
 
-        assertTrue(blueCss.contains(ThemeAccent.BLUE.colorHex()));
-        assertTrue(greenCss.contains(ThemeAccent.GREEN.colorHex()));
+        assertTrue(blueCss.contains("#0066cc"));
+        assertTrue(greenCss.contains("#14803c"));
         assertNotEquals(blueCss, greenCss);
         runOnFxThread(() -> {
             ThemeManager.setThemeAccent(ThemeAccent.BLUE);

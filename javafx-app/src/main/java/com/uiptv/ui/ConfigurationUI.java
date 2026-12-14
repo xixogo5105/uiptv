@@ -1139,7 +1139,9 @@ public class ConfigurationUI extends VBox {
             ToggleButton button = new ToggleButton();
             button.setToggleGroup(themeAccentToggleGroup);
             button.setUserData(accent);
-            button.setGraphic(new Circle(7, Color.web(accent.colorHex())));
+            Circle swatch = new Circle(7, Color.web(accent.colorHex()));
+            swatch.getStyleClass().add("theme-swatch-" + accent.persistedValue());
+            button.setGraphic(swatch);
             button.getStyleClass().add("theme-accent-swatch");
             String displayName = I18n.tr(accent.displayNameKey());
             button.setTooltip(new Tooltip(displayName));

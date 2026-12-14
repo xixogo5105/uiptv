@@ -41,7 +41,13 @@ public final class ThemeStylesheetResolver {
     public static String resolveStylesheetUrl(Class<?> resourceAnchor, boolean darkTheme, int zoomPercent,
                                               ThemeAccent accent) {
         String css = readDefaultStylesheetContentUnchecked(resourceAnchor, darkTheme);
-        return toDataUrl(applyAccentHue(css, accent) + "\n" + buildZoomOverrideCss(zoomPercent));
+        StringBuilder themed = new StringBuilder(applyAccentHue(css, accent, darkTheme));
+        // Append after recolouring so each Settings swatch keeps its own hue.
+        for (ThemeAccent option : ThemeAccent.values()) {
+            themed.append("\n.theme-swatch-").append(option.persistedValue())
+                    .append(" { -fx-fill: ").append(accentHex(option, darkTheme)).append("; }");
+        }
+        return toDataUrl(themed + "\n" + buildZoomOverrideCss(zoomPercent));
     }
 
     public static String getDefaultResourcePath(boolean darkTheme) {
@@ -89,8 +95,25 @@ public final class ThemeStylesheetResolver {
     }
 
     static String applyAccentHue(String cssContent, ThemeAccent requestedAccent) {
-        ThemeAccent accent = requestedAccent == null ? ThemeAccent.BLUE : requestedAccent;
-        Hsl target = hslFromHex(accent.colorHex());
+        return applyAccentHue(cssContent, requestedAccent, true);
+    }
+
+    private static String accentHex(ThemeAccent selected, boolean darkTheme) {
+        return darkTheme ? selected.colorHex() : switch (selected) {
+            case BLUE -> "#0066cc";
+            case GREEN -> "#14803c";
+            case PURPLE -> "#8e35b5";
+            case PINK -> "#c2185b";
+            case RED -> "#c62828";
+            case ORANGE -> "#b45309";
+            case YELLOW -> "#8a6500";
+            case GRAPHITE -> "#59595e";
+        };
+    }
+
+    static String applyAccentHue(String cssContent, ThemeAccent requestedAccent, boolean darkTheme) {
+        String accent = accentHex(requestedAccent == null ? ThemeAccent.BLUE : requestedAccent, darkTheme);
+        Hsl target = hslFromHex(accent);
         double hueShift = target.hue() - SOURCE_PALETTE_ACCENT.hue();
         double saturationScale = target.saturation() / SOURCE_PALETTE_ACCENT.saturation();
 
@@ -112,13 +135,13 @@ public final class ThemeStylesheetResolver {
         return result.toString();
     }
 
-    private static String recolourRgbFunction(Matcher matcher, ThemeAccent accent, double hueShift,
+    private static String recolourRgbFunction(Matcher matcher, String accent, double hueShift,
                                                double saturationScale) {
         int red = Integer.parseInt(matcher.group(1));
         int green = Integer.parseInt(matcher.group(2));
         int blue = Integer.parseInt(matcher.group(3));
         if (matchesDefaultAccent(red, green, blue)) {
-            int[] targetRgb = rgbFromHsl(hslFromHex(accent.colorHex()));
+            int[] targetRgb = rgbFromHsl(hslFromHex(accent));
             String alpha = matcher.group(4);
             return "rgba(" + targetRgb[0] + ", " + targetRgb[1] + ", " + targetRgb[2]
                     + (alpha == null ? ", 1" : alpha) + ")";
@@ -133,10 +156,10 @@ public final class ThemeStylesheetResolver {
                 + (alpha == null ? ", 1" : alpha) + ")";
     }
 
-    private static String recolour(String hexColour, ThemeAccent accent, double hueShift,
+    private static String recolour(String hexColour, String accent, double hueShift,
                                    double saturationScale) {
         if (DEFAULT_ACCENT_COLOR.equalsIgnoreCase(hexColour)) {
-            return accent.colorHex();
+            return accent;
         }
         int red = Integer.parseInt(hexColour.substring(1, 3), 16);
         int green = Integer.parseInt(hexColour.substring(3, 5), 16);
