@@ -5,7 +5,9 @@ import com.uiptv.model.AccountMediaContext;
 import com.uiptv.model.Category;
 import com.uiptv.testsupport.DbBackedUiTest;
 import com.uiptv.testsupport.FxTestSupport;
+import com.uiptv.util.I18n;
 import com.uiptv.widget.ResponsiveCardGrid;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.input.MouseButton;
@@ -30,6 +32,73 @@ class CategoryListUITest extends DbBackedUiTest {
     @BeforeAll
     static void setUpJavaFx() throws Exception {
         FxTestSupport.initJavaFx();
+    }
+
+    @Test
+    void refreshFeedbackShowsActivityFailureAndCompletionWithoutRequestingChannels() throws Exception {
+        runOnFxThread(() -> {
+            var list = new ChannelListUI(new Account(), "Sports", "42", Account.AccountAction.itv);
+            try {
+                list.configureCategoryRefresh("7");
+                Node card = list.lookup(".account-loading-progress-card");
+                var bar = (ProgressBar) card.lookup(".account-loading-progress-bar");
+                var title = (Label) card.lookup(".account-loading-progress-title");
+                assertTrue(!card.isVisible());
+                list.showRefreshProgress();
+                assertTrue(card.isVisible() && bar.isIndeterminate());
+                assertEquals(I18n.tr("autoReloading"), title.getText());
+                list.showRefreshFailure("offline");
+                assertTrue(!bar.isVisible());
+                assertEquals(I18n.tr("autoFailedRefreshChannels", "offline"), title.getText());
+                list.showRefreshProgress();
+                assertTrue(bar.isVisible() && bar.isIndeterminate());
+                list.finalizeLoadingProgress();
+                assertEquals(1.0, bar.getProgress());
+                assertEquals(I18n.tr("reloadDoneWithChannels", 0), title.getText());
+            } finally {
+                list.dispose();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void syntheticAllHasNoRefreshAction() throws Exception {
+        runOnFxThread(() -> {
+            var live = Account.AccountAction.itv;
+            var list = new ChannelListUI(AccountMediaContext.from(new Account(), live), "All", "all", live, true);
+            try {
+                list.configureCategoryRefresh("all");
+                List<Node> actions = new java.util.ArrayList<>();
+                list.setDetailHeaderActionsHandler(actions::addAll);
+                assertTrue(actions.isEmpty());
+            } finally {
+                list.dispose();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    void liveCategoryHostsPlayerRefreshIconWithoutFiringIt() throws Exception {
+        runOnFxThread(() -> {
+            Account account = new Account();
+            account.setType(com.uiptv.util.AccountType.STALKER_PORTAL);
+            ChannelListUI list = new ChannelListUI(account, "Sports", "42", Account.AccountAction.itv);
+            try {
+                list.configureCategoryRefresh("7");
+                list.setDetailHeaderActionsHandler(actions -> {
+                    assertEquals(1, actions.size());
+                    var button = (javafx.scene.control.Button) actions.getFirst();
+                    assertTrue(button.isDisabled());
+                    assertTrue(button.getGraphic() instanceof javafx.scene.shape.SVGPath);
+                    assertEquals(com.uiptv.util.I18n.tr("autoRefresh"), button.getAccessibleText());
+                });
+            } finally {
+                list.dispose();
+            }
+            return null;
+        });
     }
 
     @Test

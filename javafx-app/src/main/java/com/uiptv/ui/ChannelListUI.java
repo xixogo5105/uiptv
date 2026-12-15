@@ -1,5 +1,6 @@
 package com.uiptv.ui;
 
+import com.uiptv.application.CatalogApplicationService;
 import com.uiptv.model.*;
 import com.uiptv.player.PlayerChannelNavigation;
 import com.uiptv.service.*;
@@ -142,6 +143,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
     private long lastRefreshBookmarkStatesMs = 0;
 
     private final ThumbnailAwareUI.ThumbnailModeListener thumbnailModeListener = this::onThumbnailModeChanged;
+    private Button refreshCategory;
     private Consumer<List<Node>> detailHeaderActionsHandler;
     private boolean mediaDrawerMode = false;
     private final VBox listPane = new VBox(5);
@@ -252,9 +254,75 @@ public class ChannelListUI extends HBox implements SearchTarget {
         channelGrid.scrollFocusedItemIntoView();
     }
 
+    void configureCategoryRefresh(String dbCategoryId) {
+        if (allCategory || listAction != Account.AccountAction.itv || account == null
+                || !Account.CACHE_SUPPORTED.contains(account.getType())) {
+            return;
+        }
+        refreshCategory = MpvNowPlayingPanel.refreshButton(I18n.tr("autoRefresh"));
+        refreshCategory.setDisable(true);
+        refreshCategory.setOnAction(_ -> {
+            showRefreshProgress();
+            Thread.startVirtualThread(() -> refreshLiveChannels(dbCategoryId));
+        });
+    }
+
+    void showRefreshProgress() {
+        refreshCategory.setDisable(true);
+        loadingProgressTitle.setText(I18n.tr("autoReloading"));
+        loadingProgress.setManaged(true);
+        loadingProgress.setVisible(true);
+        loadingProgress.setProgress(ProgressIndicator.INDETERMINATE_PROGRESS);
+        updateLoadingProgressValue(ProgressIndicator.INDETERMINATE_PROGRESS);
+        showLoadingProgress();
+    }
+
+    void showRefreshFailure(String reason) {
+        refreshCategory.setDisable(false);
+        loadingProgressTitle.setText(I18n.tr("autoFailedRefreshChannels", reason));
+        loadingProgress.setVisible(false);
+        loadingProgress.setManaged(false);
+        scheduleLoadingProgressHide();
+    }
+
+    private void refreshLiveChannels(String dbCategoryId) {
+        try {
+            List<Channel> channels = CatalogApplicationService.getInstance().refreshLiveCategory(
+                    mediaContext.toAccount(), dbCategoryId, categoryId, disposed::get);
+            if (channels.isEmpty()) {
+                refreshFailed(I18n.tr("reloadNoChannelsLoaded"));
+                return;
+            }
+            runLater(() -> {
+                if (disposed.get()) return;
+                channelItems.clear();
+                channelList.clear();
+                seenChannelKeys.clear();
+                channelItemByKey.clear();
+                Thread.startVirtualThread(() -> {
+                    try {
+                        addItems(channels);
+                        setLoadingComplete();
+                    } catch (RuntimeException e) {
+                        refreshFailed(e.getMessage());
+                    }
+                });
+            });
+        } catch (Exception e) {
+            refreshFailed(e.getMessage());
+        }
+    }
+
+    private void refreshFailed(String reason) {
+        runLater(() -> {
+            if (disposed.get()) return;
+            showRefreshFailure(isBlank(reason) ? I18n.tr("reloadNoChannelsLoaded") : reason);
+        });
+    }
+
     public void setDetailHeaderActionsHandler(Consumer<List<Node>> detailHeaderActionsHandler) {
         this.detailHeaderActionsHandler = detailHeaderActionsHandler;
-        publishDetailHeaderActions(List.of());
+        publishDetailHeaderActions(refreshCategory == null ? List.of() : List.of(refreshCategory));
     }
 
     @Override
@@ -491,6 +559,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
         if (disposed.get() || !loadingCompletionRequested.compareAndSet(true, false)) {
             return;
         }
+        if (refreshCategory != null) refreshCategory.setDisable(false);
         setScrollingEnabled(true);
         if (!itemsLoaded.get()) {
             String emptyText = I18n.tr("autoNothingFoundFor", categoryTitle);
@@ -583,12 +652,10 @@ public class ChannelListUI extends HBox implements SearchTarget {
         return listAction == vod || listAction == series || (listAction == Account.AccountAction.itv && allCategory);
     }
 
-    private void finalizeLoadingProgress() {
-        if (!isProgressBarMode()) {
-            return;
-        }
-        if (!loadingProgressBox.isVisible()) {
-            return;
+    void finalizeLoadingProgress() {
+        if (!loadingProgressBox.isVisible()) return;
+        if (refreshCategory != null) {
+            loadingProgressTitle.setText(I18n.tr("reloadDoneWithChannels", channelItems.size()));
         }
         loadingProgress.setProgress(1.0);
         updateLoadingProgressValue(1.0);
@@ -835,7 +902,7 @@ public class ChannelListUI extends HBox implements SearchTarget {
     }
 
     private void showListView() {
-        publishDetailHeaderActions(List.of());
+        publishDetailHeaderActions(refreshCategory == null ? List.of() : List.of(refreshCategory));
         getChildren().setAll(listPane);
     }
 

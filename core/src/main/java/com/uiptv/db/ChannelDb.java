@@ -66,16 +66,6 @@ public class ChannelDb extends BaseDb {
         }
     }
 
-    private static void deleteAll(String categoryId) {
-        String sql = "DELETE FROM " + validatedTableName(CHANNEL_TABLE) + " WHERE categoryId=?";
-        try (Connection conn = connect(); PreparedStatement statement = conn.prepareStatement(sql)) {
-            statement.setString(1, categoryId);
-            statement.execute();
-        } catch (SQLException e) {
-            throw new DatabaseAccessException("Unable to execute delete all query", e);
-        }
-    }
-
     public List<Channel> getChannels(String dbId) {
         return getAll(" WHERE categoryId=?", new String[]{dbId});
     }
@@ -180,10 +170,14 @@ public class ChannelDb extends BaseDb {
         // A category can disappear during account cache reload, or be a synthetic All row.
         // Return fetched channels to the caller without persisting under an invalid identity.
         if (category == null) return;
-        deleteAll(category.getDbId());
         try (Connection conn = connect()) {
             conn.setAutoCommit(false);
             try {
+                String delete = "DELETE FROM " + validatedTableName(CHANNEL_TABLE) + " WHERE categoryId=?";
+                try (PreparedStatement statement = conn.prepareStatement(delete)) {
+                    statement.setString(1, category.getDbId());
+                    statement.executeUpdate();
+                }
                 insertBatch(conn, category.getDbId(), channels);
                 conn.commit();
             } catch (SQLException e) {

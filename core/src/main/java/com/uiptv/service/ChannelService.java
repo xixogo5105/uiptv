@@ -208,6 +208,18 @@ public class ChannelService {
         return providerAlreadyStreamed ? visible : publishChannels(visible, callback);
     }
 
+    public List<Channel> fetchFreshLiveChannels(String providerKey, Account account, Supplier<Boolean> cancelled) {
+        if (account.getType() != STALKER_PORTAL) {
+            return fetchLiveChannelsWithoutCache(providerKey, account, log::info, null, cancelled, null);
+        }
+        ensureStalkerSession(account, null);
+        // Compare the portal total against unfiltered rows before replacing a complete cache.
+        int[] expected = {0};
+        List<Channel> rows = getStalkerPortalChOrSeries(providerKey, account, null, "0", null,
+                cancelled, false, null, progress -> expected[0] = progress.totalItems());
+        return rows.size() < expected[0] ? List.of() : rows;
+    }
+
     private List<Channel> fetchLiveChannelsWithoutCache(String categoryId, Account account, LoggerCallback logger,
                                                          Consumer<List<Channel>> callback, Supplier<Boolean> isCancelled,
                                                          Consumer<PageProgress> progressCallback) {

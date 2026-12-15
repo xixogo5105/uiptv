@@ -309,6 +309,10 @@ final class MpvNowPlayingPanel {
         node.setManaged(shown);
     }
 
+    static Button refreshButton(String label) {
+        return iconButton(new Button(), REFRESH_ICON, label, 26);
+    }
+
     private static <T extends ButtonBase> T iconButton(T button, String icon, String label, double size) {
         button.getStyleClass().add("mpv-mini-button");
         button.setMinSize(size, size);
@@ -350,7 +354,7 @@ final class MpvNowPlayingPanel {
         private final Button fastForward = iconButton(new Button(), FORWARD_ICON, I18n.tr("mpvFastForward"), 26);
         private final Button next = iconButton(new Button(), NEXT_ICON, I18n.tr("playerNextItem"), 26);
         private final ToggleButton repeat = repeatButton();
-        private final Button refresh = iconButton(new Button(), REFRESH_ICON, I18n.tr("mpvRefreshStream"), 26);
+        private final Button refresh = refreshButton(I18n.tr("mpvRefreshStream"));
         private final Button guide = guideButton();
 
         private ControlStrip() {

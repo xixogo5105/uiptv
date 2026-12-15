@@ -77,6 +77,31 @@ public class CatalogApplicationService {
         return new CategoryResolver().resolveCategories(account, categories);
     }
 
+    public List<Channel> refreshLiveCategory(Account account, String dbCategoryId, String selectedKey,
+                                             java.util.function.Supplier<Boolean> cancelled) throws IOException {
+        if (account.getAction() != Account.AccountAction.itv || StringUtils.isBlank(selectedKey)
+                || CategoryType.isAll(dbCategoryId) || CategoryType.isAll(selectedKey)) {
+            return List.of();
+        }
+        ChannelService service = ChannelService.getInstance();
+        if (!account.isCacheEnabled()) {
+            return service.get(selectedKey, account, dbCategoryId, null, null, cancelled);
+        }
+        Category category = CategoryDb.get().getCategoryByDbId(dbCategoryId, account);
+        if (category == null) return List.of();
+        String providerKey = switch (account.getType()) {
+            case STALKER_PORTAL, XTREME_API -> category.getCategoryId();
+            case M3U8_LOCAL, M3U8_URL -> category.getTitle();
+            default -> null;
+        };
+        if (!selectedKey.equals(providerKey)) return List.of();
+        List<Channel> fresh = service.fetchFreshLiveChannels(providerKey, account, cancelled);
+        if (fresh.isEmpty() || cancelled.get() || Thread.currentThread().isInterrupted()) return List.of();
+        ChannelDb.get().saveAll(fresh, dbCategoryId, account);
+        // Apply the same visibility rules and local row identities as opening the category.
+        return service.get(providerKey, account, dbCategoryId, null, null, cancelled);
+    }
+
     public List<Channel> listChannels(CatalogChannelsQuery query) throws IOException {
         return listChannels(query, true);
     }

@@ -1084,6 +1084,7 @@ public class CategoryListUI extends HBox implements SearchTarget {
         String title = item.getCategoryTitle() != null ? item.getCategoryTitle() : "";
         ChannelListUI ui = new ChannelListUI(contextForMode(mode), title, selectedCategoryKey, mode,
                 isAllCategory(item), state.categories);
+        ui.configureCategoryRefresh(item.getId());
         ui.setMediaDrawerMode(mediaDrawerMode);
         disposeChannelListState(state);
         channelListUIHolder[0] = ui;

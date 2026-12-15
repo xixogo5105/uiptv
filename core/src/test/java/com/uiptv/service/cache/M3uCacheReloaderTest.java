@@ -5,6 +5,7 @@ import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
+import com.uiptv.application.CatalogApplicationService;
 import com.uiptv.db.CategoryDb;
 import com.uiptv.db.ChannelDb;
 import com.uiptv.model.Account;
@@ -27,6 +28,37 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class M3uCacheReloaderTest extends DbBackedTest {
+
+    @Test
+    void refreshOnlyReplacesSelectedLiveCategory(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        Account account = persistAccount("daily", AccountType.M3U8_LOCAL);
+        account.setAction(Account.AccountAction.itv);
+        var playlist = dir.resolve("daily.m3u");
+        account.setM3u8Path(playlist.toString());
+        java.nio.file.Files.writeString(playlist, """
+                #EXTM3U
+                #EXTINF:-1 group-title="Sports",Today
+                http://example.test/game
+                #EXTINF:-1 group-title="News",Changed
+                http://example.test/news
+                """);
+        CategoryDb.get().saveAll(List.of(new Category("10", "Sports", "", false, 0),
+                new Category("20", "News", "", false, 0)), account);
+        List<Category> categories = CategoryDb.get().getCategories(account);
+        String sports = categories.stream().filter(c -> "Sports".equals(c.getTitle())).findFirst().orElseThrow().getDbId();
+        String news = categories.stream().filter(c -> "News".equals(c.getTitle())).findFirst().orElseThrow().getDbId();
+        ChannelDb.get().saveAll(List.of(channel("old", "Yesterday"), channel("gone", "Removed")), sports, account);
+        ChannelDb.get().saveAll(List.of(channel("news", "Original")), news, account);
+
+        var catalog = CatalogApplicationService.getInstance();
+        assertTrue(catalog.refreshLiveCategory(account, news, "Sports", () -> false).isEmpty());
+        var refreshed = catalog.refreshLiveCategory(account, sports, "Sports", () -> false);
+        assertEquals(List.of("Today"), refreshed.stream().map(Channel::getName).toList());
+        java.nio.file.Files.writeString(playlist, "#EXTM3U\n");
+        assertTrue(catalog.refreshLiveCategory(account, sports, "Sports", () -> false).isEmpty());
+        assertEquals(List.of("Today"), ChannelDb.get().getChannels(sports).stream().map(Channel::getName).toList());
+        assertEquals("Original", ChannelDb.get().getChannels(news).getFirst().getName());
+    }
 
     @Test
     void m3uReloader_skipsPersistenceWhenCategoryFetchIsEmpty() {

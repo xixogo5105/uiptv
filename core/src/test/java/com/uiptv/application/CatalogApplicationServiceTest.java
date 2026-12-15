@@ -10,6 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import com.uiptv.db.CategoryDb;
+import com.uiptv.db.ChannelDb;
 import com.uiptv.db.SeriesCategoryDb;
 import com.uiptv.db.SeriesChannelDb;
 import com.uiptv.db.SQLConnection;
@@ -49,6 +51,56 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CatalogApplicationServiceTest extends DbBackedTest {
+
+    @Test
+    void syntheticAllCannotTriggerRefreshEvenWithoutCache() throws Exception {
+        Account account = new Account();
+        account.setAction(Account.AccountAction.itv);
+        account.setCacheEnabled(false);
+        try (MockedStatic<ChannelService> channels = mockStatic(ChannelService.class)) {
+            var catalog = CatalogApplicationService.getInstance();
+            assertTrue(catalog.refreshLiveCategory(account, "all", "42", () -> false).isEmpty());
+            assertTrue(catalog.refreshLiveCategory(account, "7", "All", () -> false).isEmpty());
+            channels.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void refreshUsesStalkerGenreAcrossPagesAndPreservesCacheOnShortRead() throws Exception {
+        Account account = new Account();
+        account.setDbId("123");
+        account.setAction(Account.AccountAction.itv);
+        account.setType(AccountType.STALKER_PORTAL);
+        account.setToken("test");
+        account.setServerPortalUrl("http://provider.test");
+        CategoryDb.get().insert(new Category("987", "Sports", "", false, 0), account);
+        String id = CategoryDb.get().getCategories(account).getFirst().getDbId();
+        var catalog = CatalogApplicationService.getInstance();
+        String first = """
+                {"js":{"total_items":2,"max_page_items":1,"data":[{"id":10,"name":"Game A"}]}}
+                """;
+        String second = first.replace("Game A", "Game B").replace("10", "11");
+        String empty = "{\"js\":{\"data\":[]}}";
+        try (MockedStatic<FetchAPI> api = mockStatic(FetchAPI.class)) {
+            api.when(() -> FetchAPI.nullSafeInteger(any(JSONObject.class), anyString())).thenCallRealMethod();
+            api.when(() -> FetchAPI.fetch(anyMap(), eq(account))).thenAnswer(call -> {
+                java.util.Map<String, String> params = call.getArgument(0);
+                assertEquals("987", params.get("genre"));
+                return switch (params.get("p")) {
+                    case "0" -> first;
+                    case "1" -> second;
+                    default -> empty;
+                };
+            });
+            var fresh = catalog.refreshLiveCategory(account, id, "987", () -> false);
+            assertEquals(List.of("Game A", "Game B"), fresh.stream().map(Channel::getName).toList());
+            api.reset();
+            api.when(() -> FetchAPI.nullSafeInteger(any(JSONObject.class), anyString())).thenCallRealMethod();
+            api.when(() -> FetchAPI.fetch(anyMap(), eq(account))).thenReturn(first, empty);
+            assertTrue(catalog.refreshLiveCategory(account, id, "987", () -> false).isEmpty());
+            assertEquals(2, ChannelDb.get().getChannels(id).size());
+        }
+    }
 
     @Test
     void listChannelsUsesLiveCategoryKeyWithoutFetchingCategoryListAgain() throws Exception {
