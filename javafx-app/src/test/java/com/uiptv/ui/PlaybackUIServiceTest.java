@@ -182,6 +182,32 @@ class PlaybackUIServiceTest {
     }
 
     @Test
+    void mpvLiveRecoveryRefreshesTokenBeforeResolvingProviderChannel() throws Exception {
+        Account account = sampleAccount();
+        account.setType(AccountType.STALKER_PORTAL);
+        account.setAction(Account.AccountAction.itv);
+        Channel channel = sampleChannel();
+        channel.setChannelId("live-provider-id");
+        var request = new PlaybackUIService.PlaybackRequest(account, channel, "mpv");
+        var handshake = mock(HandshakeService.class);
+        var service = mock(PlayerService.class);
+        String freshUrl = "https://provider.test/live?token=new";
+        doAnswer(invocation -> {
+            invocation.getArgument(0, Account.class).setToken("new");
+            return null;
+        }).when(handshake).hardTokenRefresh(any(Account.class));
+        when(service.get(any(Account.class), eq(channel), eq("live-provider-id"))).thenAnswer(invocation -> {
+            assertEquals("new", invocation.getArgument(0, Account.class).getToken());
+            return new PlayerResponse(freshUrl);
+        });
+        try (var handshakes = mockStatic(HandshakeService.class); var players = mockStatic(PlayerService.class)) {
+            handshakes.when(HandshakeService::getInstance).thenReturn(handshake);
+            players.when(PlayerService::getInstance).thenReturn(service);
+            assertEquals(freshUrl, PlaybackUIService.resolveMpvRecoveryUrl(request));
+        }
+    }
+
+    @Test
     void mpvRecoveryRefreshesStalkerTokenBeforeResolvingTheOriginalSeriesRequest() throws Exception {
         Account account = sampleAccount();
         account.setType(AccountType.STALKER_PORTAL);

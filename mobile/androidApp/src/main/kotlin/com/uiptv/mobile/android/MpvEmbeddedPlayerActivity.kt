@@ -187,6 +187,15 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                     mpvPaused = !player.isPlaying
                 }
             }
+            if (watchingLiveLoad && repeatEnabled && !stoppingForLifecycle && !reconnectScheduled) {
+                // ExoPlayer reports !isPlaying while buffering as well as during user pauses.
+                val paused = if (usingExoPlayerBackend) exoPlayer?.playWhenReady != true else mpvPaused
+                when (liveClock.sample(SystemClock.elapsedRealtime(), playbackTimeMs, paused)) {
+                    LivePlaybackClock.State.STALLED -> scheduleReconnectIfNeeded(stalled = true)
+                    LivePlaybackClock.State.STABLE -> reconnectAttempt = 0
+                    LivePlaybackClock.State.WAITING -> Unit
+                }
+            }
             updatePlaybackProgress()
             overlayHandler.postDelayed(this, ProgressUpdateMs)
         }
@@ -200,6 +209,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private var controlsVisible = false
     private var userSeeking = false
     private var repeatEnabled = false
+    private val liveClock = LivePlaybackClock()
+    private var watchingLiveLoad = false
+    private var refreshJob: kotlinx.coroutines.Job? = null
     private var reconnectScheduled = false
     private var suppressReconnectForNextEndFile = false
     private var stoppingForLifecycle = false
@@ -248,6 +260,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private var hlsProxy: EmbeddedHlsProxy? = null
     @Volatile private var streamLoadGeneration = 0L
     private var currentTarget: PlaybackTarget? = null
+    private var reloadSource: PlaybackTarget? = null
     private var currentBingeSession: AndroidBingeWatchSession? = null
     private var currentBingeIndex = -1
     private var currentSurfSession: AndroidPlaybackSurfSession? = null
@@ -373,6 +386,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 .coerceIn(session.targets.indices)
         } ?: -1
         currentTarget = targetFromIntent()
+        reloadSource = currentTarget?.reloadSource(intent.getStringExtra(EXTRA_STREAM_SOURCE))
         if (intent.getStringExtra(NativePlayerActivity.EXTRA_URL).orEmpty().isBlank() && currentBingeSession == null) {
             finish()
             return
@@ -500,7 +514,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             )
             addView(
                 messageView,
-                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                ).apply { topMargin = dp(24) }
             )
         }
         setContentView(rootLayout)
@@ -755,6 +771,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         stoppingForLifecycle = true
+        watchingLiveLoad = false
+        messageView.visibility = View.GONE
         epgPreferenceJob?.cancel()
         MobilePlaybackIndicator.clear(currentTarget)
         epgJob?.cancel()
@@ -1001,6 +1019,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 }
             }
             if (!activityDestroyed && generation == streamLoadGeneration) {
+                watchLiveLoad()
+                runMpvOperation(player) { it.setPropertyBoolean("pause", false) }
                 runMpvCommandAsync(player, "loadfile", playbackUrl, "replace")
             }
         }
@@ -1035,6 +1055,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                             Player.STATE_READY -> {
                                 completeStreamLoading()
                                 playbackStarted = true
+                                messageView.visibility = View.GONE
+                                cancelReconnect()
+                                if (!isLiveStream()) reconnectAttempt = 0
                                 mpvPaused = !created.isPlaying
                                 created.videoFormat?.let { format ->
                                     updateExoVideoInputFormat(format)
@@ -1047,7 +1070,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                             }
                             Player.STATE_BUFFERING -> beginStreamLoading()
                             Player.STATE_ENDED -> {
-                                if (repeatEnabled) {
+                                if (isLiveStream() && repeatEnabled) {
+                                    scheduleReconnectIfNeeded()
+                                } else if (repeatEnabled) {
                                     created.seekTo(0L)
                                     created.play()
                                 } else if (!playNextBingeIfNeeded()) {
@@ -1081,6 +1106,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
 
                     override fun onPlayerError(error: PlaybackException) {
                         if (exoPlayer !== created || !usingExoPlayerBackend || activityDestroyed) return
+                        if (isLiveStream() && repeatEnabled && scheduleReconnectIfNeeded()) return
                         val isLive404 = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode == 404
                         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
                             (isLive404 && exoLiveRetryCount < 2)
@@ -1122,6 +1148,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             if (target.drmLicenseUrl.isNotBlank()) drmBuilder.setLicenseUri(target.drmLicenseUrl)
             mediaBuilder.setDrmConfiguration(drmBuilder.build())
         }
+        watchLiveLoad()
         player.setMediaItem(mediaBuilder.build())
         player.prepare()
         player.playWhenReady = !stoppingForLifecycle
@@ -1212,6 +1239,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         stopForTargetChange()
         beginStreamLoading()
         val rawTarget = session.targets[index]
+        reloadSource = rawTarget
         playbackScope.launch {
             val resolved = resolveForPlayback(rawTarget)
             if (!resolved.url.isPlayableNetworkUrl()) {
@@ -1861,14 +1889,40 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         playbackStarted = false
         messageView.visibility = View.GONE
         hidePlaylistOverlay()
-        showFeedback("Reloading")
-        stopMpvPlayback()
+        val target = currentTarget
         val session = currentBingeSession
-        if (currentTarget == null && session != null) {
+        if (target != null) {
+            refreshAndPlay(target)
+        } else if (session != null) {
             playBingeIndex(if (currentBingeIndex >= 0) currentBingeIndex else session.startIndex)
         } else {
             startPlayback()
         }
+    }
+
+    private fun refreshAndPlay(target: PlaybackTarget) {
+        surfSwitchJob?.cancel()
+        val source = reloadSource ?: target
+        val generation = ++streamLoadGeneration
+        stopForTargetChange()
+        beginStreamLoading()
+        showMessage(MobileMessages.text("autoRetryingStream"))
+        refreshJob = playbackScope.launch {
+            val refreshed = runCatching { resolveForPlayback(source, forceStalkerRefresh = true) }
+                .getOrNull()?.takeIf { it.url.isNotBlank() } ?: target
+            if (activityDestroyed || stoppingForLifecycle || isFinishing ||
+                generation != streamLoadGeneration || currentTarget != target
+            ) return@launch
+            reconnectScheduled = false
+            refreshJob = null
+            currentTarget = refreshed
+            startPlayback()
+        }
+    }
+
+    private fun watchLiveLoad() {
+        liveClock.reset()
+        watchingLiveLoad = isLiveStream()
     }
 
     private fun toggleMute() {
@@ -1985,11 +2039,14 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         runCatching { getPropertyInt(property) }.getOrNull()?.takeIf { it > 0 }
 
     private fun toggleRepeat() {
+        liveClock.reset()
         repeatEnabled = !repeatEnabled
         reconnectAttempt = 0
         updateRepeatButton()
-        if (!repeatEnabled) {
+        if (!repeatEnabled && reconnectScheduled) {
             cancelReconnect()
+            completeStreamLoading()
+            messageView.visibility = View.GONE
         }
         saveEmbeddedPlayerPreference()
         showFeedback(if (repeatEnabled) "Repeat reconnect on" else "Repeat reconnect off")
@@ -2224,7 +2281,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             maxProgressTickDelayMs = maxOf(maxProgressTickDelayMs, (now - lastProgressTickMs - ProgressUpdateMs).coerceAtLeast(0L))
         }
         lastProgressTickMs = now
-        if (!usingExoPlayerBackend) {
+        if (!usingExoPlayerBackend && !reconnectScheduled && refreshJob == null) {
             samplePlaybackDiagnostics(now)
             completeStreamLoadingIfClockStarted(playbackTimeMs)
         }
@@ -2268,7 +2325,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         if (view.text.toString() != value) view.text = value
     }
 
-    private fun scheduleReconnectIfNeeded(reason: String): Boolean {
+    private fun scheduleReconnectIfNeeded(stalled: Boolean = false): Boolean {
         val retryingStartup = !playbackStarted
         if ((!retryingStartup && !repeatEnabled) || stoppingForLifecycle || isFinishing) {
             return false
@@ -2276,13 +2333,18 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         if (reconnectScheduled) {
             return true
         }
-        if (reconnectAttempt >= MaxReconnectAttempts) {
+        watchingLiveLoad = false
+        if (reconnectAttempt >= RecoveryDelaysMs.size) {
+            completeStreamLoading()
             showMessage(com.uiptv.mobile.shared.i18n.MobileMessages.text("autoFailedToReconnectAfter5Attempts"))
             return true
         }
         reconnectAttempt += 1
-        val delayMs = if (retryingStartup) {
-            StartupRetryDelaysMs[reconnectAttempt - 1]
+        val delayMs = if (stalled && reconnectAttempt == 1) {
+            // The clock has already waited at least the first retry delay.
+            0L
+        } else if (retryingStartup || isLiveStream()) {
+            RecoveryDelaysMs[reconnectAttempt - 1]
         } else if (reconnectAttempt == 1) {
             0L
         } else {
@@ -2292,51 +2354,16 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         val retryTarget = currentTarget
         reconnectScheduled = true
         beginStreamLoading()
-        if (retryingStartup) {
-            showMessage(com.uiptv.mobile.shared.i18n.MobileMessages.text("autoRetryingStream"))
-        } else {
-            showMessage(
-                if (delayMs == 0L) {
-                    "$reason. Reconnecting..."
-                } else {
-                    "$reason. Reconnecting in ${delayMs / 1_000L}s..."
-                }
-            )
-        }
+        showMessage(MobileMessages.text("autoRetryingStream"))
         val task = Runnable {
-            reconnectScheduled = false
             reconnectRunnable = null
-            if ((!retryingStartup && !repeatEnabled) || stoppingForLifecycle || isFinishing) {
-                completeStreamLoading()
+            if ((!retryingStartup && !repeatEnabled) || stoppingForLifecycle || isFinishing ||
+                retryGeneration != streamLoadGeneration || retryTarget == null || currentTarget != retryTarget
+            ) {
+                reconnectScheduled = false
                 return@Runnable
             }
-            if (retryGeneration != streamLoadGeneration) {
-                completeStreamLoading()
-                return@Runnable
-            }
-            messageView.visibility = View.GONE
-            if (!retryingStartup) {
-                startPlayback()
-                return@Runnable
-            }
-            val target = retryTarget ?: currentTarget
-            if (target == null) {
-                completeStreamLoading()
-                showMessage(com.uiptv.mobile.shared.i18n.MobileMessages.text("autoCouldNotPlayVideoUnsupportedFormatOrNetworkError"))
-                return@Runnable
-            }
-            playbackScope.launch {
-                val refreshed = runCatching { resolveForPlayback(target, forceStalkerRefresh = true) }
-                    .getOrDefault(target)
-                if (
-                    activityDestroyed || stoppingForLifecycle || isFinishing ||
-                    retryGeneration != streamLoadGeneration || currentTarget != target
-                ) {
-                    return@launch
-                }
-                currentTarget = refreshed
-                startPlayback()
-            }
+            refreshAndPlay(retryTarget)
         }
         reconnectRunnable = task
         overlayHandler.postDelayed(task, delayMs)
@@ -2344,6 +2371,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun cancelReconnect() {
+        refreshJob?.cancel()
+        refreshJob = null
         reconnectRunnable?.let(overlayHandler::removeCallbacks)
         reconnectRunnable = null
         reconnectScheduled = false
@@ -2837,6 +2866,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         val target = session.targets[index]
         MobilePlaybackIndicator.clear(currentTarget)
         currentTarget = target
+        reloadSource = target
         playbackStarted = false
         reconnectAttempt = 0
         reconnectScheduled = false
@@ -2943,6 +2973,11 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun handleMpvEvent(eventId: Int) {
+        if (refreshJob != null || stoppingForLifecycle) return
+        if (suppressReconnectForNextEndFile && eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
+            suppressReconnectForNextEndFile = false
+            return
+        }
         if (AndroidAppLog.isEnabled) {
             val eventName = when (eventId) {
                 MPVLib.MpvEvent.MPV_EVENT_START_FILE -> "start-file"
@@ -2971,7 +3006,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 playbackStarted = true
                 MobilePlaybackIndicator.set(currentTarget)
                 cancelReconnect()
-                reconnectAttempt = 0
+                if (!isLiveStream()) reconnectAttempt = 0
                 mpvPaused = false
                 currentTarget?.let(::markOpened)
                 messageView.visibility = View.GONE
@@ -2993,10 +3028,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
                 completeStreamLoading()
                 mpvPaused = false
                 updatePlayPauseButton()
-                if (suppressReconnectForNextEndFile) {
-                    suppressReconnectForNextEndFile = false
-                } else if (!playNextBingeIfNeeded()) {
-                    scheduleReconnectIfNeeded("Stream stopped")
+                if (!playNextBingeIfNeeded()) {
+                    scheduleReconnectIfNeeded()
                 }
             }
             MPVLib.MpvEvent.MPV_EVENT_SHUTDOWN -> {
@@ -3241,6 +3274,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun stopForTargetChange() {
+        messageView.visibility = View.GONE
+        watchingLiveLoad = false
         pendingPlayback = false
         if (usingExoPlayerBackend) {
             releaseExoPlayer()
@@ -3547,8 +3582,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         private const val GestureFeedbackMs = 1_800L
         private const val ProgressUpdateMs = 1_000L
         private const val ReconnectDelayMs = 10_000L
-        private const val MaxReconnectAttempts = 5
-        private val StartupRetryDelaysMs = longArrayOf(1_000L, 2_000L, 5_000L, 10_000L, 20_000L)
+        private val RecoveryDelaysMs = longArrayOf(1_000L, 2_000L, 5_000L, 10_000L, 20_000L)
         private const val LogTag = "UIPTV-MpvEmbedded"
         private const val DiagnosticLogTag = "UIPTV-Playback"
         private const val ChromeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"

@@ -37,6 +37,23 @@ class AndroidStreamTargetResolverTest {
         assertEquals(2, requests.get())
     }
 
+    @Test fun reloadFollowsFreshRedirectWithOriginalChannelIdentity() = runBlocking {
+        var destination = "/first"
+        server.createContext("/live") { exchange ->
+            exchange.responseHeaders.add("Location", destination)
+            exchange.sendResponseHeaders(302, -1)
+            exchange.close()
+        }
+        response("/first", "application/vnd.apple.mpegurl", "#EXTM3U\n")
+        response("/second", "application/vnd.apple.mpegurl", "#EXTM3U\n")
+        val original = target("/live")
+        val first = resolveAndroidStreamTarget(original)
+        destination = "/second"
+        val next = resolveAndroidStreamTarget(first.reloadSource(original.url))
+        assertEquals(original.copy(url = "$baseUrl/second", manifestType = "hls"), next)
+        assertEquals(first, first.reloadSource(null))
+    }
+
     @Test fun detectsHlsWhenServerOmitsManifestContentType() = runBlocking {
         response("/channel", "application/octet-stream", "\uFEFF \r\n#EXTM3U\n#EXT-X-VERSION:3")
         assertEquals("hls", resolveAndroidStreamTarget(target("/channel")).manifestType)

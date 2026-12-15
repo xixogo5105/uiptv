@@ -41,6 +41,7 @@ public final class ExternalMpvPlayer {
             Thread.ofVirtual().name("external-mpv").factory());
     private final IpcConnectionFactory ipcConnectionFactory;
     private Future<?> current;
+    private Controls activeControls;
     // Only the worker mutates the session. Shutdown can terminate its child immediately.
     private volatile Session session;
     private volatile boolean stopping;
@@ -79,7 +80,7 @@ public final class ExternalMpvPlayer {
     }
 
     static boolean shouldContinueRecovery(int attempt, boolean repeating) {
-        return attempt <= RECOVERY_SECONDS.length || repeating;
+        return attempt == 0 || repeating;
     }
 
     static int recoveryDelaySeconds(int attempt) {
@@ -99,6 +100,7 @@ public final class ExternalMpvPlayer {
 
     /** Commands belong to a single selection and are drained only by the IPC worker. */
     public static final class Controls {
+        private Runnable wakeWorker = () -> {};
         private final AtomicBoolean refresh = new AtomicBoolean();
         private final AtomicBoolean repeating = new AtomicBoolean();
         private final AtomicBoolean muted = new AtomicBoolean();
@@ -108,6 +110,7 @@ public final class ExternalMpvPlayer {
 
         public void refresh() {
             refresh.set(true);
+            wakeWorker.run();
         }
 
         public void setPaused(boolean paused) {
@@ -156,16 +159,33 @@ public final class ExternalMpvPlayer {
     }
 
     public synchronized Controls play(String configuredCommand, String url, boolean live, RefreshUrl refresh,
-                                      Consumer<Status> onStatus, Runnable onUnavailable, Runnable onExhausted) {
+                                      Consumer<Status> onStatus, Runnable onUnavailable, Runnable onFailure) {
         suspendRecovery();
         Controls controls = new Controls();
-        try {
-            current = worker.submit(() -> run(configuredCommand, url, live, refresh, controls, onStatus,
-                    onUnavailable, onExhausted));
-        } catch (RejectedExecutionException _) {
-            // Application shutdown is in progress.
-        }
+        if (stopping) return controls;
+        activeControls = controls;
+        Runnable playback = () -> run(configuredCommand, url, live, refresh, controls, onStatus,
+                onUnavailable, onFailure);
+        controls.wakeWorker = () -> startIfIdle(controls, playback);
+        startIfIdle(controls, playback);
         return controls;
+    }
+
+    // A stopped selection still exposes Reload. Only its current owner may restart it.
+    private synchronized void startIfIdle(Controls controls, Runnable playback) {
+        if (stopping || activeControls != controls || current != null) return;
+        current = worker.submit(() -> {
+            try {
+                playback.run();
+            } finally {
+                synchronized (ExternalMpvPlayer.this) {
+                    if (activeControls == controls) {
+                        current = null;
+                        if (controls.refresh.get()) startIfIdle(controls, playback);
+                    }
+                }
+            }
+        });
     }
 
     /** Connects to the existing UIPTV MPV endpoint without starting MPV or replacing its media. */
@@ -217,6 +237,7 @@ public final class ExternalMpvPlayer {
 
     /** A newer selection cancels polling and any pending token or URL refresh. */
     public synchronized void suspendRecovery() {
+        activeControls = null;
         if (current != null) {
             current.cancel(true);
             current = null;
@@ -241,7 +262,8 @@ public final class ExternalMpvPlayer {
     }
 
     private void run(String configuredCommand, String url, boolean live, RefreshUrl refresh,
-                     Controls controls, Consumer<Status> onStatus, Runnable onUnavailable, Runnable onExhausted) {
+                     Controls controls, Consumer<Status> onStatus, Runnable onUnavailable, Runnable onFailure) {
+        boolean manual = controls.refresh.getAndSet(false);
         try {
             List<String> command = executableCommand(configuredCommand, url);
             if (session != null && (!session.command.equals(command) || !session.isReusable())) {
@@ -257,7 +279,7 @@ public final class ExternalMpvPlayer {
                 closeSession();
                 return;
             }
-            recoverPlayback(command, configuredCommand, url, live, refresh, controls, onStatus, onExhausted);
+            recoverPlayback(command, configuredCommand, url, live, manual, refresh, controls, onStatus, onFailure);
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         } catch (IOException | IllegalArgumentException _) {
@@ -272,14 +294,13 @@ public final class ExternalMpvPlayer {
         }
     }
 
-    private void recoverPlayback(List<String> processCommand, String configuredCommand, String initialUrl, boolean live,
+    private void recoverPlayback(List<String> processCommand, String configuredCommand, String initialUrl, boolean live, boolean manual,
                                  RefreshUrl refresh,
-                                 Controls controls, Consumer<Status> onStatus, Runnable onExhausted)
+                                 Controls controls, Consumer<Status> onStatus, Runnable onFailure)
             throws InterruptedException {
-        ResumePosition position = new ResumePosition();
-        int attempt = 0;
-        boolean manual = false;
-        while (shouldContinueRecovery(attempt, controls.isRepeating())) {
+        RecoveryState position = new RecoveryState();
+        boolean immediate = false;
+        while (shouldContinueRecovery(position.attempt, controls.isRepeating())) {
             if (Thread.interrupted()) throw new InterruptedException();
             try {
                 if (session == null || !session.isAlive()) {
@@ -289,21 +310,24 @@ public final class ExternalMpvPlayer {
                     session = Session.start(processCommand);
                 }
                 String url = initialUrl;
-                if (attempt > 0 || manual) {
+                if (position.attempt > 0 || manual) {
                     if (!manual) {
-                        Status retry = new Status(Phase.RETRYING, Math.min(attempt, RECOVERY_SECONDS.length));
+                        Status retry = new Status(Phase.RETRYING, Math.min(position.attempt, RECOVERY_SECONDS.length));
                         onStatus.accept(retry);
                         session.showStatus(retry.text());
-                        long deadline = System.nanoTime() + Duration.ofSeconds(recoveryDelaySeconds(attempt)).toNanos();
+                        long deadline = System.nanoTime() + position.delayNanos(immediate);
+                        immediate = false;
                         while (System.nanoTime() < deadline && session.isAlive()) {
                             if (controls.refresh.getAndSet(false)) {
                                 manual = true;
-                                attempt = 0;
+                                position.attempt = 0;
                                 break;
                             }
+                            if (!controls.isRepeating()) return;
                             Thread.sleep(100);
                         }
                     }
+                    if (!manual && !controls.isRepeating()) return;
                     if (!session.isAlive()) {
                         boolean intentionallyStopped = session.wasStoppedIntentionally();
                         closeSession();
@@ -315,16 +339,27 @@ public final class ExternalMpvPlayer {
                         onStatus.accept(status);
                         session.showStatus(status.text());
                     }
-                    AppLog.addInfoLog(ExternalMpvPlayer.class, "External MPV recovery attempt " + attempt);
-                    url = refresh.resolve();
-                    executableCommand(configuredCommand, url);
+                    AppLog.addInfoLog(ExternalMpvPlayer.class, "External MPV recovery attempt " + position.attempt);
+                    // A failed provider lookup must not tear down a healthy IPC connection.
+                    try {
+                        if (!manual && !controls.isRepeating()) return;
+                        url = refresh.resolve();
+                        if (!manual && !controls.isRepeating()) return;
+                        executableCommand(configuredCommand, url);
+                    } catch (IOException | RuntimeException _) {
+                        manual = false;
+                        position.attempt++;
+                        continue;
+                    }
                 }
                 if (Thread.interrupted()) throw new InterruptedException();
-                MonitorResult result = session.playAndMonitor(url, live, position, controls, onStatus, attempt > 0 || manual);
+                MonitorResult result = session.playAndMonitor(url, live, position, controls, onStatus,
+                        position.attempt > 0 || manual);
+                immediate = result == MonitorResult.RECONNECT;
                 if (result == MonitorResult.FINISHED) return;
                 if (result == MonitorResult.REFRESH) {
                     manual = true;
-                    attempt = 0;
+                    position.attempt = 0;
                     continue;
                 }
             } catch (IOException | RuntimeException _) {
@@ -332,14 +367,13 @@ public final class ExternalMpvPlayer {
                 if (session != null) session.disconnect();
             }
             manual = false;
-            attempt++;
+            position.attempt++;
         }
         if (Thread.interrupted()) throw new InterruptedException();
-        closeSession();
-        if (!Thread.currentThread().isInterrupted() && !stopping) onExhausted.run();
+        if (!stopping && position.attempt == 1) onFailure.run();
     }
 
-    private enum MonitorResult { FINISHED, FAILED, REFRESH }
+    private enum MonitorResult { FINISHED, FAILED, RECONNECT, REFRESH }
 
     private static List<String> executableCommand(String configuredCommand, String url) {
         List<String> arguments = ExternalPlayerCommand.forPlayback(configuredCommand, url).arguments();
@@ -360,8 +394,32 @@ public final class ExternalMpvPlayer {
         }
     }
 
-    private static final class ResumePosition {
+    static final class RecoveryState {
         double seconds;
+        int attempt;
+        private long stableSince;
+        private boolean advancing;
+
+        long delayNanos(boolean immediate) {
+            // Explicit live errors and confirmed freezes need no extra first delay.
+            return immediate && attempt == 1 ? 0 : Duration.ofSeconds(recoveryDelaySeconds(attempt)).toNanos();
+        }
+
+        void progress(long now, boolean playing) {
+            if (!playing) {
+                advancing = false;
+            } else if (!advancing) {
+                advancing = true;
+                stableSince = now;
+            } else if (now - stableSince >= Duration.ofMinutes(1).toNanos()) {
+                attempt = 0;
+            }
+        }
+
+        static long timeout(boolean liveRepeat, boolean started) {
+            if (!liveRepeat) return STALL_TIMEOUT;
+            return Duration.ofSeconds(started ? 1 : 15).toNanos();
+        }
     }
 
     private static final class Session {
@@ -478,7 +536,7 @@ public final class ExternalMpvPlayer {
             if (connection == null) throw new IOException("MPV IPC endpoint was unavailable");
         }
 
-        MonitorResult playAndMonitor(String url, boolean live, ResumePosition resume, Controls controls,
+        MonitorResult playAndMonitor(String url, boolean live, RecoveryState resume, Controls controls,
                                      Consumer<Status> onStatus, boolean recovering)
                 throws IOException, InterruptedException {
             connect();
@@ -559,21 +617,23 @@ public final class ExternalMpvPlayer {
         }
 
         private final class PlaybackMonitor {
-            private final ResumePosition resume;
+            private final RecoveryState resume;
             private final boolean live;
             private final Consumer<Status> onStatus;
             private final Controls controls;
             private long lastProgressAt = System.nanoTime();
             private double lastTime = Double.NaN;
             private double duration = Double.NaN;
+            private boolean started;
             private boolean needsSeek;
             private boolean recovering;
             private Phase phase;
             private boolean muted;
 
-            private PlaybackMonitor(ResumePosition resume, boolean live, boolean recovering, Controls controls,
+            private PlaybackMonitor(RecoveryState resume, boolean live, boolean recovering, Controls controls,
                                     Consumer<Status> onStatus) {
                 this.resume = resume;
+                resume.advancing = false;
                 this.live = live;
                 this.recovering = recovering;
                 this.controls = controls;
@@ -593,14 +653,18 @@ public final class ExternalMpvPlayer {
                     boolean complete = !live && (!Double.isFinite(duration) || resume.seconds + 5 >= duration);
                     if (complete && !controls.isRepeating()) return MonitorResult.FINISHED;
                     if (complete) resume.seconds = 0;
-                    return MonitorResult.FAILED;
+                    return live && controls.isRepeating() ? MonitorResult.RECONNECT : MonitorResult.FAILED;
                 }
-                if ("error".equals(end) || "unknown".equals(end)) return MonitorResult.FAILED;
+                if ("error".equals(end) || "unknown".equals(end)) {
+                    return live ? MonitorResult.RECONNECT : MonitorResult.FAILED;
+                }
 
                 long now = System.nanoTime();
                 boolean progressing = Double.isFinite(time) && Double.isFinite(lastTime)
                         && Math.abs(time - lastTime) >= 0.05;
+                if (live) resume.progress(now, progressing && !paused && !buffering);
                 if (progressing) {
+                    started = true;
                     lastProgressAt = now;
                     if (!live && !Double.isFinite(duration)) {
                         duration = connection.command("get_property", "duration").optDouble("data", Double.NaN);
@@ -616,8 +680,11 @@ public final class ExternalMpvPlayer {
                         recovering = false;
                     }
                 }
-                if (paused) lastProgressAt = now;
-                if (now - lastProgressAt >= STALL_TIMEOUT) return MonitorResult.FAILED;
+                if (paused || phase == Phase.PAUSED) lastProgressAt = now;
+                boolean liveRepeat = live && controls.isRepeating();
+                if ((!live || liveRepeat) && now - lastProgressAt >= RecoveryState.timeout(liveRepeat, started)) {
+                    return liveRepeat ? MonitorResult.RECONNECT : MonitorResult.FAILED;
+                }
                 lastTime = time;
                 publish(paused ? Phase.PAUSED : buffering || now - lastProgressAt >= BUFFER_NOTICE ? Phase.BUFFERING
                         : progressing || phase == Phase.PLAYING ? Phase.PLAYING

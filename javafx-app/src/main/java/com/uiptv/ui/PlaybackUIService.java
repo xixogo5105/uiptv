@@ -407,7 +407,7 @@ public final class PlaybackUIService {
                 () -> logMpvWarningIfCurrent(sequence,
                         "External MPV could not start playback (unsupported format or network error)."),
                 () -> logMpvWarningIfCurrent(sequence,
-                        "External MPV failed to reconnect after 5 attempts."));
+                        "External MPV playback ended after a stream or connection failure."));
         MPV_PANEL.connect(selection, controls);
     }
 

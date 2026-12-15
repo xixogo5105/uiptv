@@ -263,9 +263,9 @@ class AndroidPlaybackCoordinator(
             return PlaybackLaunchResult(false, "Android Media cannot open this DRM metadata yet. Check the DRM type, license URL, or ClearKey data.")
         }
         val intent = when (playbackPlayer) {
-            AndroidPlayerPreference.EMBEDDED_PLAYER -> embeddedPlayerIntent(playableTarget, surfQueue)
+            AndroidPlayerPreference.EMBEDDED_PLAYER -> embeddedPlayerIntent(playableTarget, surfQueue, providerTarget)
             AndroidPlayerPreference.NATIVE,
-            AndroidPlayerPreference.ASK_EVERY_TIME -> embeddedPlayerIntent(playableTarget, surfQueue)
+            AndroidPlayerPreference.ASK_EVERY_TIME -> embeddedPlayerIntent(playableTarget, surfQueue, providerTarget)
             AndroidPlayerPreference.SYSTEM_CHOOSER -> Intent.createChooser(viewIntent(playableTarget, null), "Open stream")
             AndroidPlayerPreference.VLC,
             AndroidPlayerPreference.MX_PLAYER_PRO,
@@ -330,9 +330,16 @@ class AndroidPlaybackCoordinator(
         }
     }
 
-    private fun embeddedPlayerIntent(target: PlaybackTarget, surfQueue: PlaybackSurfQueue? = null): Intent {
+    private fun embeddedPlayerIntent(
+        target: PlaybackTarget,
+        surfQueue: PlaybackSurfQueue? = null,
+        source: PlaybackTarget = target
+    ): Intent {
         val intent = playbackIntent(target, MpvEmbeddedPlayerActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (source != target) {
+            intent.putExtra(EXTRA_STREAM_SOURCE, source.url)
+        }
         AndroidPlaybackSurfSessionStore.create(surfQueue ?: return intent)?.let { session ->
             intent.putExtra(NativePlayerActivity.EXTRA_SURF_SESSION_ID, session.id)
                 .putExtra(NativePlayerActivity.EXTRA_SURF_START_INDEX, session.startIndex)
@@ -1090,3 +1097,5 @@ class AndroidPlaybackCoordinator(
         return digits.trimStart('0').ifBlank { "0" }
     }
 }
+
+internal const val EXTRA_STREAM_SOURCE = "com.uiptv.mobile.STREAM_SOURCE"

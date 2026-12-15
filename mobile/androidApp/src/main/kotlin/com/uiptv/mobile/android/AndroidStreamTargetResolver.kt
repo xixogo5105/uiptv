@@ -91,3 +91,7 @@ internal suspend fun resolveAndroidStreamTarget(target: PlaybackTarget): Playbac
 
 internal const val StreamProbeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
 private val DashManifestTag = Regex("<(?:[\\w.-]+:)?MPD(?:\\s|>)")
+
+// A probed playlist may be a short-lived redirect. Probe its entry point again on reload.
+internal fun PlaybackTarget.reloadSource(entryUrl: String?): PlaybackTarget =
+    if (entryUrl.isNullOrBlank()) this else copy(url = entryUrl, manifestType = "")
