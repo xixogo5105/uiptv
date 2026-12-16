@@ -57,7 +57,7 @@ data class AndroidPreferenceSnapshot(
     val panelVisibilityPreference: PanelVisibilityPreference = PanelVisibilityPreference(),
     val epgEnabled: Boolean = false,
     val firstRunCompleted: Boolean = false,
-    val proUnlocked: Boolean = false
+    val lastAdShownUtcMillis: Long = 0L,
 )
 
 interface AndroidPreferencesRepository {
@@ -79,7 +79,7 @@ interface AndroidPreferencesRepository {
 
     suspend fun setFirstRunCompleted(completed: Boolean)
 
-    suspend fun saveProUnlocked(unlocked: Boolean)
+    suspend fun saveLastAdShownUtcMillis(utcMillis: Long)
 }
 
 object AndroidOnlyPreferenceKeys {
@@ -102,7 +102,7 @@ object AndroidOnlyPreferenceKeys {
     const val PANEL_ACCOUNTS_ACTIONS_VISIBLE = "panel_accounts_actions_visible"
     const val EPG_ENABLED = "epg_enabled"
     const val FIRST_RUN_COMPLETED = "first_run_completed"
-    const val PRO_UNLOCKED = "pro_unlocked"
+    const val LAST_AD_SHOWN_UTC_MILLIS = "last_ad_shown_utc_millis"
 
     val all: Set<String> = setOf(
         REMOTE_HOST,
@@ -124,6 +124,6 @@ object AndroidOnlyPreferenceKeys {
         PANEL_ACCOUNTS_ACTIONS_VISIBLE,
         EPG_ENABLED,
         FIRST_RUN_COMPLETED,
-        PRO_UNLOCKED
+        LAST_AD_SHOWN_UTC_MILLIS,
     )
 }

@@ -146,20 +146,18 @@ val mobileMessageKeys = listOf(
     "autoFavoritesTitle", "autoFavoritesEmptyDetail", "autoRecentItemsEmptyDetail", "autoFavoriteRemoved",
     "autoUnableToUpdateFavorite", "autoUnableToRemoveFavorite", "autoUnableToOpenItem",
     "autoAddFavoriteDescription", "autoRemoveFavoriteDescription", "autoNoBookmarksFound", "autoRemoveBookmark",
-    "autoUnableToLoadBookmarks", "reloadCacheDisabledSkipping", "mobileSettingsProTitle",
+    "autoUnableToLoadBookmarks", "reloadCacheDisabledSkipping",
     "reloadNoCategoriesFoundCacheKept", "reloadNoChannelsLoaded", "reloadHandshakeFailed",
     "reloadLiveTvGetAllChannelsFailedForStalker", "reloadModeCategoriesCount",
     "categoryTabVideoOnDemand", "categoryTabTvSeries",
     "reloadStalkerLoginRequired", "reloadStalkerLoginRejected", "reloadStalkerAccountBlocked", "reloadStalkerDeviceConflict",
-    "mobileSettingsProDescription", "mobileDesktopSyncHttpsTitle", "mobileDesktopSyncHttpsHelp",
-    "mobileProActiveTitle", "mobileProUpgradeTitle", "mobileProActiveBody",
-    "mobileProUpgradeBody", "mobileProUpgradePrice", "mobileProUpgradeButton", "mobileProRestoreButton",
-    "mobileProRestoreAccessibility", "mobileProBillingUnavailable", "mobileProNotAvailable",
-    "mobileProOpeningPurchase", "mobileProPurchaseFailed", "mobileProRestored", "mobileProNotFound",
+    "mobileDesktopSyncHttpsTitle", "mobileDesktopSyncHttpsHelp",
     "configDarkTheme", "commonLight", "commonDark", "commonSystem", "configAccentColor",
     "configAccentBlue", "configAccentPurple", "configAccentPink", "configAccentRed",
     "configAccentOrange", "configAccentYellow", "configAccentGreen", "configAccentGraphite",
     "configImportDatabaseSuccess", "configImportDatabaseFailed",
+    "mobilePrivacyOptionsTitle", "mobilePrivacyOptionsDescription", "mobilePrivacyOptionsButton",
+    "mobilePrivacyOptionsUpdated", "mobilePrivacyOptionsFailed"
 )
 
 val generateUiptvSchemaMirror = tasks.register("generateUiptvSchemaMirror") {
