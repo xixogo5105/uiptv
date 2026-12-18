@@ -81,6 +81,7 @@ public class HttpConfigJsonServer implements HttpHandler {
         response.put(KEY_THEME_MODE, config == null
                 ? ThemeMode.LIGHT.persistedValue()
                 : config.resolveThemeMode().persistedValue());
+        response.put("themeAccent", config == null ? "blue" : config.resolveThemeAccent().persistedValue());
         return response;
     }
 }

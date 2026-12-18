@@ -15,7 +15,6 @@ This release brings together desktop, Android, and browser improvements across p
 
 - Android uses ads without a purchase or subscription option. Pre-roll ads have a 30-minute cooldown and never interrupt active playback.
 - Android MPV uses native buffering defaults and requests the highest available HLS rendition.
-
 - The Android app supports independent Stalker Portal, Xtreme Codes, and M3U accounts, or a one-way approved library pull from desktop.
 - Android uses embedded MPV for ordinary streams and Android Media / ExoPlayer for supported DRM playback. Installed external players can also be selected.
 - Failed or delayed provider requests no longer prevent a later channel selection from opening. Superseded channel and episode requests cannot replace the current selection.
@@ -41,6 +40,7 @@ This release brings together desktop, Android, and browser improvements across p
 ## Browser player and web assets
 
 - The local web app supports accounts, Live TV, VOD, Series, bookmarks, Watching Now, search, player controls, and selected playlist and JSON endpoints.
+- The browser app and embedded player inherit desktop light/dark theme and accent selections by default, while retaining a browser-specific theme choice when set.
 - Browser playback bundles its player libraries and supports HLS, DASH, MPEG-TS, and MKV workflows where available in the browser and stream.
 - The self-hosted Video.js browser player bundle and stylesheet are updated to 10.10.0, including the matching HLS and DASH integrations.
 - The service-worker cache and asset URLs are refreshed so browsers can retrieve the current first-party scripts and styles.

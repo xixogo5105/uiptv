@@ -56,6 +56,7 @@ class HttpAccountAndConfigJsonServerTest extends DbBackedTest {
         for (ThemeMode mode : ThemeMode.values()) {
             Configuration configuration = ConfigurationService.getInstance().read();
             configuration.applyThemeMode(mode);
+            configuration.applyThemeAccent(com.uiptv.model.ThemeAccent.PURPLE);
             ConfigurationService.getInstance().save(configuration);
 
             StubHttpExchange exchange = new StubHttpExchange("/config", "GET");
@@ -64,6 +65,7 @@ class HttpAccountAndConfigJsonServerTest extends DbBackedTest {
             assertEquals(200, exchange.getResponseCode());
             JSONObject response = new JSONObject(exchange.getResponseBodyText());
             assertEquals(mode.persistedValue(), response.getString("themeMode"));
+            assertEquals("purple", response.getString("themeAccent"));
         }
     }
 

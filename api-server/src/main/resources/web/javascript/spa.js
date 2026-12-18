@@ -297,6 +297,7 @@ createApp({
         const thumbnailsEnabled = ref(true);
 
         const theme = ref('system');
+        let desktopThemeAccent = 'blue';
 
         const contentModeLabels = {
             itv: 'Channels',
@@ -1495,6 +1496,13 @@ createApp({
                 if (request !== configRequest) return;
                 thumbnailsEnabled.value = config?.enableThumbnails !== false;
                 webPlaybackProxyEnabled.value = config?.webPlaybackProxyEnabled !== false;
+                const desktopTheme = ['light', 'dark', 'system'].includes(config?.themeMode) ? config.themeMode : 'light';
+                if (!localStorage.getItem('uiptv_theme')) {
+                    theme.value = desktopTheme;
+                    applyTheme();
+                }
+                desktopThemeAccent = config?.themeAccent || 'blue';
+                applyDesktopAccent(desktopThemeAccent);
                 applyDesktopEpgSetting(config?.epgEnabled === true);
                 const language = (config?.languageLocale || navigator.language || 'en').replaceAll('-', '_');
                 if (language !== epgLabelsLocale) {
@@ -1506,6 +1514,22 @@ createApp({
                     } catch (_) { /* Keep usable labels when the translation asset cannot be loaded. */ }
                 }
             } catch (_) { /* Retain the last desktop setting while the server is unreachable. */ }
+        };
+        const DESKTOP_ACCENTS = {
+            blue: ['#0088ff', '#0066cc'],
+            purple: ['#bf5af2', '#8e35b5'],
+            pink: ['#ec4899', '#c2185b'],
+            red: ['#ff3b30', '#c62828'],
+            orange: ['#ff9500', '#b45309'],
+            yellow: ['#ffcc00', '#8a6500'],
+            green: ['#34c759', '#14803c'],
+            graphite: ['#8e8e93', '#59595e']
+        };
+        const applyDesktopAccent = accentName => {
+            const colors = DESKTOP_ACCENTS[String(accentName || '').toLowerCase()] || DESKTOP_ACCENTS.blue;
+            const prefersLight = theme.value === 'light'
+                || (theme.value === 'system' && window.matchMedia?.('(prefers-color-scheme: light)').matches);
+            document.documentElement.style.setProperty('--accent', prefersLight ? colors[1] : colors[0]);
         };
         const findBookmarkForChannel = (channel) => {
             if (!channel) return null;
@@ -5190,6 +5214,11 @@ createApp({
             } else {
                 document.documentElement.setAttribute('data-theme', theme.value);
             }
+            applyDesktopAccent(desktopThemeAccent);
+        };
+        const systemThemeQuery = window.matchMedia?.('(prefers-color-scheme: light)');
+        const handleSystemThemeChange = () => {
+            if (theme.value === 'system') applyTheme();
         };
 
         const clearWebCacheAndReload = async () => {
@@ -5263,11 +5292,13 @@ createApp({
             playerEpgController?.abort(); playerEpg.value = null;
             document.removeEventListener('visibilitychange', refreshDesktopSettings);
             window.removeEventListener('focus', refreshDesktopSettings);
+            systemThemeQuery?.removeEventListener?.('change', handleSystemThemeChange);
             window.clearInterval(desktopSettingsTimer);
         });
         onMounted(async () => {
             window.addEventListener('keydown', handleGlobalKeydown);
             window.addEventListener('resize', syncNarrowViewport, {passive: true});
+            systemThemeQuery?.addEventListener?.('change', handleSystemThemeChange);
             desktopSettingsTimer = window.setInterval(async () => {
                 if (!document.hidden) {
                     await loadConfig();

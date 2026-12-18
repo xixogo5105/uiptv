@@ -28,6 +28,7 @@ Back up your library before upgrading. See the [installation instructions](GUIDE
 - **Account tools** include bulk import, pinning, Stalker MAC verification and timezone selection. Refresh a single Live TV category on desktop when only its channels have changed.
 - **Playback recovery** lets you reload a live stream manually or enable Repeat for automatic recovery in desktop MPV and Android’s embedded MPV. See [MPV controls](GUIDE.md#mpv-controls).
 - **Viewing preferences** include light and dark themes, accent colours, desktop zoom, translations and right-to-left layouts. Continue a series from Watching Now or play consecutive episodes in a season.
+- **Consistent web appearance** carries the desktop light/dark and accent selections into the browser app and embedded web player unless that browser has its own theme choice.
 
 - **Provider accounts** for Stalker Portal, Xtreme Codes, and local or remote M3U playlists.
 - **Unified library** for Live TV, VOD, and Series, with search, category filters, bookmarks, recent playback, and Watching Now.

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'uiptv-cache-v134';
+const CACHE_NAME = 'uiptv-cache-v135';
 const urlsToCache = [
   '/',
   '/index.html',
