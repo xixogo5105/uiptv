@@ -5,6 +5,9 @@
 [![GitHub release](https://img.shields.io/github/v/release/xixogo5105/uiptv)](https://github.com/xixogo5105/uiptv/releases/latest)
 [![GitHub license](https://img.shields.io/github/license/xixogo5105/uiptv?branch=main)](LICENSE)
 [![Main build](https://github.com/xixogo5105/uiptv/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/xixogo5105/uiptv/actions/workflows/build.yml)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=xixogo5105_uiptv&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=xixogo5105_uiptv)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=xixogo5105_uiptv&metric=coverage)](https://sonarcloud.io/summary/new_code?id=xixogo5105_uiptv)
+[![Codecov](https://codecov.io/gh/xixogo5105/uiptv/branch/main/graph/badge.svg)](https://app.codecov.io/github/xixogo5105/uiptv)
 
 UIPTV brings Stalker Portal, Xtreme Codes, and M3U sources into one organised library for Live TV, VOD, and Series. Use it on Windows, Linux, macOS, Android, or through the browser app served by UIPTV Desktop.
 
