@@ -18,7 +18,7 @@
     <link href="/css/vendor/bootstrap-icons.min.css" rel="stylesheet">
     <link href="/css/vendor/videojs-global.css?v=cf3d81bd6e0d" rel="stylesheet">
     <link href="/css/shared-player.css?v=12859cdf758b" rel="stylesheet">
-    <link href="/css/spa.css?v=cd69473a5c39" rel="stylesheet">
+    <link href="/css/spa.css?v=0c0ac4c10609" rel="stylesheet">
     <style>
     </style>
     <script src="/javascript/vendor/vue.global.prod.js"></script>
@@ -770,7 +770,8 @@
                         <article v-if="playerEpg.now"><strong>{{ epgLabels.epgNow }}: {{ playerEpg.now.title }}</strong><small>{{ playerProgrammeTime(playerEpg.now.start) }} – {{ playerProgrammeTime(playerEpg.now.stop) }}</small><p v-if="playerEpg.now.description">{{ playerEpg.now.description }}</p></article>
                         <article v-if="playerEpg.next"><strong>{{ epgLabels.epgNext }}: {{ playerEpg.next.title }}</strong><small>{{ playerProgrammeTime(playerEpg.next.start) }} – {{ playerProgrammeTime(playerEpg.next.stop) }}</small><p v-if="playerEpg.next.description">{{ playerEpg.next.description }}</p></article>
                     </template>
-                    <span class="player-epg-loading" v-else>{{ epgLabels.epgLoading }}</span>
+                    <span class="player-epg-loading" v-else-if="playerEpgLoading">{{ epgLabels.epgLoading }}</span>
+                    <span class="player-epg-status" v-else>{{ epgLabels.epgNoGuide }}</span>
                 </section>
             </aside>
 
@@ -828,7 +829,7 @@
     </main>
 </div>
 
-    <script src="/javascript/spa.js?v=2e80f870e50c"></script>
+    <script src="/javascript/spa.js?v=21f676f5c8ea"></script>
 <script>
     if ('serviceWorker' in navigator) {
         const hadServiceWorkerController = !!navigator.serviceWorker.controller;

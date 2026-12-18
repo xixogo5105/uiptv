@@ -18,4 +18,13 @@ test('desktop accent palette is applied to shared web and player CSS variables',
   }
   assert.match(spa, /setProperty\('--accent'/);
   assert.match(playerCss, /--media-accent-color: var\(--accent\)/);
+  assert.match(playerCss, /\.filter-chip\.active,[\s\S]*?background: color-mix\(in srgb, var\(--accent\) 18%, var\(--surface-high\)\)/);
+  assert.match(playerCss, /\.segmented button\.active/);
+  const activeFilterRules = [...playerCss.matchAll(/\.filter-chip\.active,[\s\S]*?\.segmented button\.active\s*\{([^}]+)\}/g)];
+  assert.ok(activeFilterRules.length >= 2);
+  for (const [, declarations] of activeFilterRules) {
+    assert.match(declarations, /background: color-mix\(in srgb, var\(--accent\)/);
+    assert.doesNotMatch(declarations, /background: var\(--primary-container\)/);
+  }
+  assert.match(playerCss, /\.top-tabs button\.active\s*\{[^}]*background: color-mix\(in srgb, var\(--accent\)/);
 });

@@ -34,6 +34,7 @@ This release brings together desktop, Android, and browser improvements across p
 ## Desktop interface and themes
 
 - Desktop and Android provide theme and accent controls with improved contrast and player styling.
+- Windows desktop packaging now explicitly builds the application image required by jpackage.
 - Desktop navigation, account and category cards, dialogs, settings, and playback status have been refined.
 - Localised interface resources cover supported languages, including right-to-left presentation where applicable.
 
@@ -41,6 +42,8 @@ This release brings together desktop, Android, and browser improvements across p
 
 - The local web app supports accounts, Live TV, VOD, Series, bookmarks, Watching Now, search, player controls, and selected playlist and JSON endpoints.
 - The browser app and embedded player inherit desktop light/dark theme and accent selections by default, while retaining a browser-specific theme choice when set.
+- Selected web tabs and filters follow the chosen desktop accent colour.
+- The web player ends its guide loading state and reports when programme details are unavailable.
 - Browser playback bundles its player libraries and supports HLS, DASH, MPEG-TS, and MKV workflows where available in the browser and stream.
 - The self-hosted Video.js browser player bundle and stylesheet are updated to 10.10.0, including the matching HLS and DASH integrations.
 - The service-worker cache and asset URLs are refreshed so browsers can retrieve the current first-party scripts and styles.

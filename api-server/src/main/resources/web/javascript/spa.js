@@ -44,6 +44,7 @@ createApp({
         const currentChannel = ref(null);
         const playbackNavigation = ref(null);
         const playerEpg = ref(null);
+        const playerEpgLoading = ref(false);
         const playerProgrammeTime = time => new Date(time).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'});
         let playerEpgRequest = 0;
         let playerEpgController = null;
@@ -53,14 +54,18 @@ createApp({
             if (clear) playerEpg.value = null;
             const channel = currentChannel.value;
             if (!epgEnabled.value || !channel || String(channel.mode || 'itv').toLowerCase() !== 'itv'
-                || !isPlaying.value) { playerEpg.value = null; return; }
+                || !isPlaying.value) { playerEpg.value = null; playerEpgLoading.value = false; return; }
             const params = new URLSearchParams();
             const bookmarkId = channel.bookmarkId || (channel.type === 'bookmark' ? channel.id : '');
             if (bookmarkId) params.set('bookmarkId', bookmarkId);
             else {
-                if (!channel.accountId || !channel.dbId || !channel.categoryId) { playerEpg.value = null; return; }
+                if (!channel.accountId || !channel.dbId || !channel.categoryId) {
+                    playerEpg.value = null; playerEpgLoading.value = false; return;
+                }
                 params.set('accountId', channel.accountId); params.set('channelId', channel.dbId); params.set('categoryId', channel.categoryId);
             }
+            playerEpg.value = null;
+            playerEpgLoading.value = true;
             const controller = new AbortController(); playerEpgController = controller;
             try {
                 const response = await fetch(`${window.location.origin}/playerEpg?${params}`, {signal: controller.signal});
@@ -68,12 +73,13 @@ createApp({
                 const result = await response.json();
                 if (request === playerEpgRequest && epgEnabled.value) playerEpg.value = result;
             } catch (_) { if (request === playerEpgRequest) playerEpg.value = null; }
+            finally { if (request === playerEpgRequest) playerEpgLoading.value = false; }
         };
         const playbackMode = ref('');
         const isPlaying = ref(false);
         watch([currentChannel, isPlaying], ([channel, playing], [previousChannel, previouslyPlaying]) => {
             if (!playing || !channel) {
-                ++playerEpgRequest; playerEpgController?.abort(); playerEpg.value = null;
+                ++playerEpgRequest; playerEpgController?.abort(); playerEpg.value = null; playerEpgLoading.value = false;
             } else if (!previouslyPlaying || channel !== previousChannel) refreshPlayerEpg(true);
         });
         const playbackError = ref('');
@@ -1482,7 +1488,7 @@ createApp({
         const applyDesktopEpgSetting = enabled => {
             const changed = epgEnabled.value !== enabled;
             epgEnabled.value = enabled;
-            if (!enabled) { ++playerEpgRequest; playerEpgController?.abort(); playerEpg.value = null; }
+            if (!enabled) { ++playerEpgRequest; playerEpgController?.abort(); playerEpg.value = null; playerEpgLoading.value = false; }
             else if (changed && isPlaying.value) refreshPlayerEpg(true);
         };
         let configRequest = 0;
@@ -5289,7 +5295,7 @@ createApp({
         let desktopSettingsTimer, scheduleRefreshTimer;
         const refreshDesktopSettings = () => { if (!document.hidden) void loadConfig(); };
         onBeforeUnmount(() => {
-            playerEpgController?.abort(); playerEpg.value = null;
+            playerEpgController?.abort(); playerEpg.value = null; playerEpgLoading.value = false;
             document.removeEventListener('visibilitychange', refreshDesktopSettings);
             window.removeEventListener('focus', refreshDesktopSettings);
             systemThemeQuery?.removeEventListener?.('change', handleSystemThemeChange);
@@ -5377,7 +5383,7 @@ createApp({
 
         return {
             epgEnabled, epgLabels, epgLabel,
-            thumbnailsEnabled, playerEpg, playerProgrammeTime,
+            thumbnailsEnabled, playerEpg, playerEpgLoading, playerProgrammeTime,
             activeTab,
             viewState,
             currentContext,

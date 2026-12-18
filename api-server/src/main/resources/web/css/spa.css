@@ -346,9 +346,9 @@ a[href] {
 }
 
 .top-tabs button.active {
-    border-color: color-mix(in srgb, var(--primary) 18%, transparent);
-    background: var(--primary-container);
-    color: var(--on-primary-container);
+    border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface-high));
+    color: var(--accent);
 }
 
 .search-field {
@@ -607,9 +607,9 @@ a[href] {
 
 .filter-chip.active,
 .segmented button.active {
-    background: var(--primary-container);
-    color: var(--on-primary-container);
-    border-color: transparent;
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface-high));
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 48%, transparent);
 }
 
 .content-shell {
@@ -2699,9 +2699,9 @@ body {
 }
 
 .top-tabs button.active {
-    background: linear-gradient(135deg, var(--primary-container), var(--accent-soft));
-    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-    color: var(--on-primary-container);
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface-high));
+    border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+    color: var(--accent);
     box-shadow: 0 5px 14px color-mix(in srgb, var(--shadow) 50%, transparent);
 }
 
@@ -2788,7 +2788,9 @@ body {
 
 .filter-chip.active,
 .segmented button.active {
-    background: var(--primary-container);
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface-high));
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 48%, transparent);
     box-shadow: 0 3px 10px color-mix(in srgb, var(--shadow) 45%, transparent);
 }
 
