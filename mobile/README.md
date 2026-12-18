@@ -1,26 +1,24 @@
 # UIPTV Mobile
 
-This is the Android-first Kotlin Multiplatform workspace for UIPTV mobile.
+This directory contains UIPTV's Android application and shared Kotlin Multiplatform code. The Android app can be configured independently with Stalker Portal, Xtreme Codes, or M3U accounts, or paired with desktop for an approved one-way configuration sync.
 
 ## Modules
 
-- `shared`: Kotlin Multiplatform module for shared Compose UI, sync contracts, account/cache contracts, and Android database migration support. It targets Android plus deferred iOS framework outputs.
-- `androidApp`: Android APK wrapper that renders the shared Compose UI, packages desktop migration SQL files from `core/src/main/resources` as app assets, and wires Android DataStore, account storage, cache maintenance, and pull-from-desktop remote sync.
+- `shared`: Kotlin Multiplatform module for shared Compose UI, sync contracts, account/cache contracts, and Android database migration support. Android is the supported application target. iOS framework targets remain deferred and are buildable for development.
+- `androidApp`: Android application module that hosts the shared Compose UI, applies the compatible database migrations, and provides Android storage, cache maintenance, playback, and pull-from-desktop sync.
 
-The EPG and channel UI are implemented in the Java/Compose application modules. The removed external Python EPG Builder is not required to build, test, package, or run mobile or desktop clients.
-
-The shared mobile interface uses Material 3 Compose controls. Account forms use outlined fields and exposed dropdowns; account preferences use spaced Material switches. On Android, Stalker account creation and editing provide a searchable timezone dropdown populated with the device's available timezone IDs.
+The Android interface uses Material 3 Compose controls. Account forms use outlined fields and dropdowns. Stalker account forms include a searchable timezone selector.
 
 ## EPG behavior
 
-EPG has one enable/disable setting. Playback makes live requests using the account's native provider or XMLTV source. Long-press a channel or bookmark to open the player picker. Cards do not fetch or show programme summaries. The embedded player's edge-swipe guide opens even when no programmes are available.
+EPG has one enable/disable setting. Playback and explicit Guide actions request data from the account's native provider or XMLTV source. Catalogue cards do not fetch or retain programme summaries. Long-press a channel or bookmark to open the player picker. The embedded player's edge-swipe guide opens even when no programmes are available.
 
-No EPG database, file or response cache remains. Migration 0222 drops the old EPG tables and reclaims their database space; old downloaded XMLTV files are removed too. See [EPG behavior](../EPG.md).
+The app does not retain an EPG database, downloaded guide file, or response cache. See [EPG behavior](../EPG.md) for source setup and provider limitations.
 
 ## Local Requirements
 
 - End users installing a built APK do not need Android SDK, Gradle, or any other build tools. The APK packages the required libmpv and FFmpeg native libraries.
-- Developers compiling from source need Android SDK with API 36 installed.
+- Developers compiling from source need Android SDK Platform 37.1. The app targets API 36 and supports Android 7.0 (API 24) and newer.
 - `ANDROID_HOME` set, or `sdk.dir=/path/to/android/sdk` in `mobile/local.properties`.
 - Xcode command-line tools are required only for iOS framework linking. iOS targets are deferred and only enabled automatically when `xcrun xcodebuild -version` works, or explicitly with `-Puiptv.enableIosTargets=true`.
 
@@ -42,10 +40,10 @@ To update libmpv later, run the same script. It pulls the sibling checkout befor
 
 The simplest setup on every desktop platform is Android Studio:
 
-1. Install Android Studio.
+1. Install a current Android Studio release with support for API 37.1 and Android Gradle Plugin 9.5.3.
 2. Open SDK Manager.
-3. Install Android SDK Platform 36.
-4. Install SDK Tools: Android SDK Platform-Tools and Android SDK Build-Tools.
+3. Install Android SDK Platform 37.1.
+4. Install Android SDK Platform-Tools and the compatible Android SDK Build-Tools. Native libmpv rebuilds also require the Android NDK and CMake.
 5. Point Gradle at the SDK with `ANDROID_HOME` or `mobile/local.properties`.
 
 macOS example:
@@ -53,7 +51,7 @@ macOS example:
 ```bash
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-sdkmanager "platforms;android-36" "platform-tools" "build-tools;36.0.0"
+sdkmanager "platforms;android-37.1" "platform-tools"
 ```
 
 Linux example:
@@ -61,7 +59,7 @@ Linux example:
 ```bash
 export ANDROID_HOME="$HOME/Android/Sdk"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-sdkmanager "platforms;android-36" "platform-tools" "build-tools;36.0.0"
+sdkmanager "platforms;android-37.1" "platform-tools"
 ```
 
 Windows PowerShell example:
@@ -69,7 +67,7 @@ Windows PowerShell example:
 ```powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:Path = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:Path"
-sdkmanager.bat "platforms;android-36" "platform-tools" "build-tools;36.0.0"
+sdkmanager.bat "platforms;android-37.1" "platform-tools"
 ```
 
 Instead of setting `ANDROID_HOME`, you can create `mobile/local.properties`:
@@ -142,9 +140,9 @@ A separate APK per CPU architecture is not required unless we choose to reduce d
 
 ## CI Build
 
-`.github/workflows/mobile.yml` packages the debug APK on every push and pull request and uploads it as a workflow artifact named `uiptv-mobile-debug-apk`. It never publishes a GitHub Release. Shared mobile tests and coverage run in the main build workflow.
+`.github/workflows/mobile.yml` builds the debug APK on pushes and pull requests and uploads it as a workflow artifact named `uiptv-mobile-debug-apk`. The main build workflow runs shared mobile tests and coverage and builds the signed Android release artifact.
 
-The only supported GitHub Release path is the repository-root `release.sh` script. That script updates the desktop Maven version and Android `versionName`/`versionCode`, pushes a `vX.Y.Z` tag, and lets the main build workflow publish one combined desktop plus Android release.
+The supported combined release process starts with the repository-root `release.sh` script. It updates desktop and Android version values and pushes the `vX.Y.Z` tag. The main build workflow then publishes the desktop packages and universal Android APK together.
 
 ## User And Release Docs
 
