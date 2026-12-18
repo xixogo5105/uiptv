@@ -9,7 +9,7 @@ The Android app is usable on its own. For the simplest multi-device setup, keep 
 Use UIPTV as the centre of your setup:
 
 1. **Connect sources** — add a Stalker Portal, Xtreme Codes account, or local/remote M3U playlist. Add an XMLTV source when your provider does not supply a usable guide.
-2. **Let UIPTV build the library** — refresh the account so channels, VOD, series, artwork, and programme data are cached locally for quicker browsing and repeat use.
+2. **Let UIPTV build the library** — refresh the account so you can browse saved categories and channels. The [programme guide](EPG.md) loads on demand during playback or when you choose **View Guide**.
 3. **Shape the experience** — pin accounts, search and filter categories, save bookmarks, protect sensitive content with Parental Lock, and configure the theme, cache, and player route.
 4. **Choose a screen** — watch in the desktop app with VLC, launch an external player such as MPV/Kodi, or open the local web app from another device on the same network.
 5. **Share only what you want** — publish a selected playlist, expose bookmarks, or synchronise approved configuration with another UIPTV installation. Keep the desktop hub as the source of truth for your household setup.
@@ -49,12 +49,15 @@ The rest of this guide explains each part of that journey, from first installati
 6. [Web Server & Remote Access](#6-web-server--remote-access)
    - [Setting Up the Server](#setting-up-the-server)
    - [Accessing via Browser](#accessing-via-browser)
+   - [Lightweight Mode](#lightweight-mode)
    - [Headless Mode](#headless-mode)
 7. [Advanced Features & Tips](#7-advanced-features--tips)
+   - [MPV controls](#mpv-controls)
    - [External Player Integration](#external-player-integration)
    - [Kodi Integration](#kodi-integration)
    - [Database Synchronization](#database-synchronization)
    - [Troubleshooting](#troubleshooting)
+8. [Electronic programme guide](#electronic-programme-guide)
 
 ---
 
@@ -71,28 +74,16 @@ Key highlights include:
 - **Live TV + VOD + Series**: Unified content modes with watched-state/resume flows.
 - **Privacy & Control**: Parental-lock controls, protected filtering, and local caching keep playback practical without exposing unwanted content.
 
-### What's New
+### Recent changes
 
-- **Parental lock**: Filter management and Stalker censored content can now be protected with a local password.
-- **Remote sync**: One-way database sync can now be approved and executed against another running UIPTV instance, with synchronized configuration tables and clearer completion feedback.
-- **Published playlists**: M3U publishing now supports account/category/channel hierarchy and narrower export selection flows.
-- **HLS/VLC playback fixes**: Embedded VLC playback handles redirects, cookies, SSL, and CloudFront-style HLS streams more reliably.
-- **Series binge-watch**: Series playback can now follow a binge-watch playlist/session flow for episode-to-episode viewing.
-- **Update window**: The About page now opens a custom GitHub Releases-backed update dialog.
-- **Localized UI**: UIPTV now ships with multiple language bundles, RTL layout support, and localized season/episode numbering where supported.
-- **Theme controls**: The Theme section supports built-in light/dark themes, saved zoom, live preview, and zoom-fill playback mode.
-- **Browser player path**: Desktop context menus and default playback settings can route playback through the local web player when needed.
-- **Watching Now improvements**: Series watch-state and resume flows are available in both desktop and web experiences.
-- **Import tooling refresh**: The Stalker, M3U, and Xtreme import guides have been aligned with current parser behavior.
-
----
+See the [release highlights](release_notes.md) for playback, catalogue and interface changes, and [GitHub Releases](https://github.com/xixogo5105/uiptv/releases) for the notes that match your installed version.
 
 ## 2. Installation
 
 ### System Requirements
 To ensure a smooth experience, please verify your system meets the following requirements:
 - **Java**: Java 25 is bundled with the installer, so no separate installation is required.
-- **VLC Media Player**: Highly recommended for the best video compatibility. Ensure it is installed and added to your system's PATH.
+- **VLC Media Player**: Embedded playback requires system VLC 3.x, version 3.0.20 or later. You can also configure an external player.
 
 ### Installing on Windows
 **Important:** Before installing a new version or upgrading, you **must manually uninstall the previously installed version** of UIPTV. The installer does not automatically remove older versions, and failure to do so may result in the upgrade not being applied correctly.
@@ -174,8 +165,11 @@ Make UIPTV look the way you want:
 - **Thumbnails**: Enable/disable thumbnail-heavy series and watching-now cards.
 
 ### Cache Management
+
+To update one Live TV category, use its refresh action. The combined **All** view has no separate provider catalogue. If a Stalker refresh returns incomplete pages, UIPTV keeps the saved channels. Check connectivity and account expiry before trying again.
+
 UIPTV uses a local SQLite database to cache account, category, channel, bookmark, and watch-state data for faster loading.
-- **Clear Cache**: If you experience missing channels or outdated data, click this to reset the local database.
+- **Clear Cache**: Remove cached catalogue data. Try refreshing the affected account first.
 - **Reload Cache**: Refresh account caches on demand from the account management screen.
 - **Cache Expiry**: Configure cache lifetime in days in the Configuration tab.
 - **Clear Watching Now**: Clear stored watched-progress data.
@@ -187,7 +181,7 @@ Channel logos and series posters are cached to disk to reduce repeated network r
 - To configure this, create or edit `~/uiptv/uiptv.ini` (Linux: `~/.config/uiptv/uiptv.ini`) and add:
   ```ini
   thumbnail.tmp.cache.dir=/Volumes/ExternalSSD/uiptv-thumbnails
-  thumbnail.cache.ttl=14d
+  thumbnail.cache.ttl=14
   ```
 - The `thumbnail.cache.ttl` value accepts a bare number for days (e.g., `14` = 14 days) or an `h`/`H` suffix for hours (e.g., `12h` = 12 hours). The minimum is 1 day for bare numbers and 1 hour for hour values. Comments start with `#`.
 - If the configured folder is missing, offline, or unwritable, the app silently falls back to the OS temp folder.
@@ -309,7 +303,7 @@ This is the primary and most powerful player. It leverages the **VLC Media Playe
 - **Features**:
   - **Broad Format Support**: Plays almost any video or audio format supported by VLC.
   - **Hardware Acceleration**: Utilizes system hardware for smooth playback.
-  - **Advanced Controls**: Includes Play/Pause, Stop, Repeat, Reload, Fullscreen, Picture-in-Picture (PiP), Mute, Volume, and aspect/zoom controls such as Fit/Stretch and zoom-fill.
+  - **Advanced Controls**: Includes Play/Pause, Stop, Repeat, Reload, Fullscreen, Picture-in-Picture (PiP), Mute, Volume, and aspect/zoom controls such as Fit, Crop and Stretch.
   - **Overlay Controls**: Controls appear on mouse hover and fade out when idle.
   - **PiP Mode**: Allows you to detach the video into a floating, resizable window that stays on top of other applications.
 
@@ -327,64 +321,35 @@ If VLC is unavailable, embedded playback is disabled and UIPTV shows a warning r
 UIPTV includes a built-in web server, allowing you to watch IPTV content on other devices (phones, tablets, smart TVs) via a web browser.
 
 ### Setting Up the Server
-1. Go to the **Configuration** tab.
-2. Set a **Port** (default is `8888` unless changed in your config).
-3. Click **Save** to apply the port setting.
-4. Click **Start Server**.
+1. In **Configuration → Web Server**, review the HTTP and HTTPS ports. The defaults are `8888` and `8443` respectively.
+2. For another device, enable HTTPS LAN access and keep **Require access key** selected. Save the key securely when it appears. Resetting it revokes the previous key.
+3. Save the settings and start the server. Keep UIPTV running while other devices use the library.
 
 ### Accessing via Browser
-1. Find the IP address of your computer (e.g., `192.168.1.10`).
-2. On your other device, open a browser and go to `http://192.168.1.10:8888` (or your configured port).
-3. You will see a web interface where you can browse categories and play channels.
 
-**Important Notes**:
+On the same computer, use **Open Web App**. On another device, open the HTTPS address shown by desktop, for example `https://192.168.1.10:8443/`. Compare the certificate’s SHA-256 fingerprint with the desktop display before trusting it. When prompted, sign in as `uiptv` with the access key.
+
+> Disabling the key lets anyone on the LAN access the HTTPS server. Plain HTTP defaults to local access only. Its separate LAN option exposes unencrypted, unauthenticated access for clients that cannot use HTTPS. Enable it only on a trusted network and disable it when finished. Android desktop sync over the LAN requires HTTPS.
+
 - **SPA Web UI**: The main web entry is `/` or `/index.html`.
 - **Playlist Exports**: You can download published playlists from `/iptv.m3u` and `/iptv.m3u8`.
 - **Bookmarks Playlist**: Export favorites as `/bookmarks.m3u8`.
 - **Browser Compatibility**: Browser playback support depends on the stream format supported by the browser and device. Use an external player for streams your browser cannot decode.
 
 ### Headless Mode
-If you want to run UIPTV on a server without a graphical interface:
-- Use the command-line argument `--headless` (if supported by your launcher script) or simply start the application and minimize it to the tray.
-- This is ideal for dedicated media servers.
+Use `--headless` to start the server without the desktop browser. Configure network access before running unattended.
 
 ### Lightweight Mode
-UIPTV includes a **Lightweight Mode** designed for minimal-resource scenarios — headless servers, low-end devices, and background service deployments where RAM and CPU headroom are critical.
 
-**Launch it with:**
-```bash
-uiptv --lightweight
-```
-Or select "Lightweight Mode" from the launcher.
-
-**What it does (features):**
-- **Web server control** — Start/stop the built-in HTTP server that serves the web SPA/PWA and playlist exports (`/iptv.m3u`, `/iptv.m3u8`, `/bookmarks.m3u8`) to remote devices on your LAN.
-- **Live log viewer** — Real-time terminal output so you can monitor cache reloads, playback requests, and errors without attaching a debugger.
-- **Cache management** — One-click "Clear Cache" to reset the local SQLite database when channels go stale or accounts change.
-- **Collapsible sections** — Hide the server controls or log panel to reclaim vertical space; the log area expands to fill the window.
-- **Zero JavaFX scene-graph overhead** — No channel browser, no video player, no thumbnails, no animations. The UI is a thin control panel only.
-
-**Why it exists (utility):**
-- **Ultra-low memory footprint** — No JavaFX media pipeline, no image decoders, no CSS theme engine loaded.
-- **Instant startup** — No FXML loading, no skin initialization, no VLC library probing. Ready to serve HTTP requests in under a second on modest hardware.
-- **Responsive under load** — The event loop only handles server I/O and log append; no UI layout passes or rendering work to contend with.
-- **Headless-friendly** — Runs cleanly on servers without a display server (X11/Wayland) when launched with `--headless` or via systemd/service managers.
-- **Battery-friendly on laptops** — No GPU-accelerated scene graph means near-zero idle CPU/GPU usage.
-
-**Ideal for:**
-- Dedicated media servers (NAS, Raspberry Pi, always-on Linux box)
-- CI/CD or test environments that need a running IPTV HTTP endpoint
-- Users who only use the web UI from other devices (phone, tablet, smart TV)
-- Any deployment where the full JavaFX desktop is unnecessary overhead
-
-**UI notes (for reference):**
-- Standard native JavaFX buttons (no custom pill styling) for consistent cross-platform look.
-- Server toggle shows **red background = Stop** (running), plain = Start (stopped).
-- "Logs" toggle shows/hides terminal output; "Clear" button appears only when logs are visible.
-
----
+Select **Lightweight Mode** in Configuration and restart UIPTV. Use the smaller window to manage the server, publish playlists and inspect logs. Switch back to the full application and restart to browse channels on desktop.
 
 ## 7. Advanced Features & Tips
+
+### MPV controls
+
+Select the MPV executable as an external player and enable JSON IPC for integrated controls. UIPTV can reconnect to a running session after a restart. Use the channel controls to move through the queue, mute audio or open the timed Guide. Press Guide again to dismiss it.
+
+If a live stream stalls, **Reload** requests a fresh provider link. Enable **Repeat** for automatic recovery. If every channel on that account fails, check its expiry and provider connectivity.
 
 ### External Player Integration
 For the best quality, you might prefer **MPV** or **MPC-HC**.
@@ -457,7 +422,7 @@ A: This is often a codec issue. We strongly recommend using **VLC** as your back
 A:
 - Use an external player for stream formats your browser cannot decode.
 - Ensure the device you are watching on is on the same local network.
-- Check if your firewall is blocking the configured server port (default 8888).
+- Check the firewall and use the port shown for the selected protocol. If the web interface looks outdated after an upgrade, choose **Clear cache and reload** in its toolbar.
 
 **Q: The application is slow.**
 A: Large playlists (20,000+ channels) can be heavy. Use the **Filter** options to exclude categories you don't watch (e.g., foreign languages), which will significantly speed up loading times.

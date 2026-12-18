@@ -1,3 +1,5 @@
+> Historical report. Migration 0222 retired the cached guide design. See [current guide behaviour](../EPG.md).
+
 # EPG channel-name exclusion audit
 
 Scanned 529,505 cached Channel rows (193,387 distinct names) on 15 October 2026. Counts include repeated channels across accounts. No provider addresses or credentials are included.

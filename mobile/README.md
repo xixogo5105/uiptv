@@ -11,14 +11,14 @@ The Android interface uses Material 3 Compose controls. Account forms use outlin
 
 ## EPG behavior
 
-EPG has one enable/disable setting. Playback and explicit Guide actions request data from the account's native provider or XMLTV source. Catalogue cards do not fetch or retain programme summaries. Long-press a channel or bookmark to open the player picker. The embedded player's edge-swipe guide opens even when no programmes are available.
+EPG has one enable/disable setting. Playback and explicit Guide actions request data from the account's native provider or XMLTV source. Catalogue cards do not fetch or retain programme summaries. Long-press a live channel or bookmark for guide and player options. The embedded player's edge-swipe guide opens even when no programmes are available.
 
 The app does not retain an EPG database, downloaded guide file, or response cache. See [EPG behavior](../EPG.md) for source setup and provider limitations.
 
 ## Local Requirements
 
 - End users installing a built APK do not need Android SDK, Gradle, or any other build tools. The APK packages the required libmpv and FFmpeg native libraries.
-- Developers compiling from source need Android SDK Platform 37.1. The app targets API 36 and supports Android 7.0 (API 24) and newer.
+- Mobile CI uses JDK 21. Developers compiling from source need Android SDK Platform 37.1. The app targets API 36 and supports Android 7.0 (API 24) and newer.
 - `ANDROID_HOME` set, or `sdk.dir=/path/to/android/sdk` in `mobile/local.properties`.
 - Xcode command-line tools are required only for iOS framework linking. iOS targets are deferred and only enabled automatically when `xcrun xcodebuild -version` works, or explicitly with `-Puiptv.enableIosTargets=true`.
 
@@ -34,7 +34,7 @@ The upstream source commit is pinned in [`scripts/libmpv-android.ref`](../script
 
 Run this command from the repository root. If `mobile/androidApp/libs/libmpv-android-api24.aar` already exists and `UIPTV_LIBMPV_REUSE_AAR=1` is set, the script reuses it. Otherwise it clones or updates `../libmpv-android`, applies the API 24 compatibility patch, builds `libmpv-release.aar`, copies it to `mobile/androidApp/libs/libmpv-android-api24.aar`, then runs the requested Gradle tasks.
 
-To update libmpv later, run the same script. It pulls the sibling checkout before rebuilding. The generated `mobile/androidApp/libs/` directory is intentionally ignored by git.
+To update libmpv, change the pinned revision and rebuild. Use a dedicated sibling checkout because the script restores patched files and checks out the pinned commit. The generated `mobile/androidApp/libs/` directory is intentionally ignored by git.
 
 ### Android SDK Setup
 
@@ -94,7 +94,7 @@ the headless test run unless a separate device smoke test is explicitly needed.
 Check shared Kotlin code, coverage, Android compilation, APK packaging, and Android test compilation:
 
 ```bash
-../scripts/build-mobile-with-libmpv.sh :shared:allTests :shared:koverVerify :androidApp:assembleDebug :androidApp:compileDebugAndroidTestKotlin
+../scripts/build-mobile-with-libmpv.sh :shared:allTests :shared:koverVerify :androidApp:testDebugUnitTest :androidApp:lintRelease :androidApp:assembleDebug :androidApp:compileDebugAndroidTestKotlin
 ```
 
 Build a debug APK only:
@@ -136,7 +136,7 @@ The Android APK output is written under:
 
 The current Gradle configuration does not enable ABI splits, so `assembleDebug` and `assembleRelease` produce one universal APK. That APK includes all native libraries provided by dependencies, including `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`, and is the safest artifact for phones, tablets, and emulators.
 
-A separate APK per CPU architecture is not required unless we choose to reduce download size. If we decide that x86-only Android devices and x86 emulators are not a target, we can later filter or split the native libraries to ARM-only APKs. Until then, the universal APK is larger but more compatible.
+For local testing, debug builds use test ads. Signed release builds use production ads by default. Pass `-Puiptv.useTestAds=true` when testing a signed build. See [release verification](RELEASE.md).
 
 ## CI Build
 

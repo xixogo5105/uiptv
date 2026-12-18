@@ -1,3 +1,5 @@
+> Historical report. Migration 0222 retired the cached guide design. See [current guide behaviour](../EPG.md).
+
 # EPG card performance and reliability repair — 23 October 2026
 
 Implemented on `dev`, starting from clean commit `9917acef`. The initial checkout was `main`; no existing changes were discarded. The work order was used as the implementation brief. No release version, schema, provider identity, source precedence, player implementation or catalogue design was changed.

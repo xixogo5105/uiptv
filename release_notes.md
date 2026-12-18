@@ -8,10 +8,13 @@ This release brings together desktop, Android, and browser improvements across p
 - The MPV controls include channel navigation, mute, repeat, manual reload, and a timed programme-guide panel.
 - Live-stream recovery can refresh provider URLs. Automatic recovery follows the Repeat setting, while manual Reload remains available.
 - VLC playback handles provider redirects, cookies, TLS, and HLS sources more reliably.
-- The embedded player includes buffering and HLS quality controls, along with improved playback status and channel navigation.
+- The embedded player shows updated playback status and channel navigation.
 - Playback details include stream metadata and track controls where the selected player exposes them.
 
 ## Android playback and library
+
+- Android uses ads without a purchase or subscription option. Pre-roll ads have a 30-minute cooldown and never interrupt active playback.
+- Android MPV uses native buffering defaults and requests the highest available HLS rendition.
 
 - The Android app supports independent Stalker Portal, Xtreme Codes, and M3U accounts, or a one-way approved library pull from desktop.
 - Android uses embedded MPV for ordinary streams and Android Media / ExoPlayer for supported DRM playback. Installed external players can also be selected.
@@ -46,7 +49,7 @@ This release brings together desktop, Android, and browser improvements across p
 
 - Parental Lock can protect filter management and Stalker content marked censored by the provider.
 - EPG data is fetched when playback or an explicit channel Guide action requests it. Guide data is not retained in catalogue cards or a local EPG cache.
-- Android can pull a portable configuration snapshot from a running desktop after approval. Sync is one-way into Android and does not copy the desktop's cached channel catalogue.
+- Android requires HTTPS for LAN sync (default HTTPS port `8443`). Android can pull a portable configuration snapshot from a running desktop after approval. Sync is one-way into Android and does not copy the desktop's cached channel catalogue.
 - HTTPS LAN access can require a pairing key. Plain HTTP LAN access remains a separate opt-in and is unencrypted and unauthenticated.
 
 ## Upgrade notes

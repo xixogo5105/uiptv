@@ -42,13 +42,13 @@ after confirming it is used by supported account or local-playback flows.
 
 ### Local web server boundary
 
-The HTTP connector always binds only to `127.0.0.1`. LAN access is an explicit,
+HTTP defaults to loopback. A separate opt-in allows unencrypted, unauthenticated LAN HTTP. LAN access is an explicit,
 machine-local setting in the Web Server section and is disabled by default.
 When enabled, HTTPS binds to loopback and active site-local IPv4 addresses; it
 does not bind public, link-local or IPv6 addresses. Existing Origin and Host
 validation remains enabled.
 
-Non-loopback HTTPS requests require HTTP Basic authentication with username
+With **Require access key** enabled, non-loopback HTTPS browser requests require HTTP Basic authentication with username
 `uiptv` and a generated 256-bit shared access key. The key is shown once when
 LAN access is enabled, stored only as a salted SHA-256 hash in Java Preferences,
 and revoked when LAN access is disabled. Invalid keys are rate-limited per
@@ -59,12 +59,9 @@ restore or device sync.
 
 The setup dialog lists LAN HTTPS URLs and the self-signed certificate's
 SHA-256 fingerprint. Users must compare the fingerprint before trusting that
-certificate in a browser. Android's normal TLS trust checks stay enabled;
-automatic certificate enrollment for Android remote sync is not implemented.
-A real second-device pairing and playback smoke test remains outstanding.
-Third-party playlist clients also need support for Basic authentication and
-the locally generated certificate; credentials are not embedded in playlist
-URLs.
+certificate in a browser. For Android sync, verify the desktop certificate fingerprint before accepting a new certificate. See the [Android guide](../mobile/USER_GUIDE.md).
+
+Playlist clients using protected HTTPS must support Basic authentication and the desktop certificate. Playlist URLs omit credentials.
 
 ### Remote sync transport, session authorization and encryption
 
@@ -119,11 +116,7 @@ DRM and playback behavior.
 
 ## Registered HTTP endpoint inventory
 
-Every route is available over loopback HTTP when the server is running. With
-LAN access enabled, routes are also available over HTTPS on site-local IPv4
-addresses. Non-loopback requests require the shared LAN key except remote-sync
-bootstrap and session routes, which use their own verification and session
-authorization.
+The table describes loopback and HTTPS LAN access with **Require access key** selected. Turning off that option removes the browser login. Enabling LAN HTTP separately allows unencrypted access without the shared key. Remote sync retains its own approval and session checks.
 
 | Route group | Registered paths | Current treatment |
 | --- | --- | --- |

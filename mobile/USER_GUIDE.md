@@ -11,8 +11,8 @@ The desktop app is the convenient place to maintain accounts and organise a shar
 1. Install and open UIPTV Desktop on the computer that already has your accounts and library.
 2. Start the desktop web server from its server settings. Keep desktop running while you pair and sync.
 3. Find that computer’s local IP address. Use its LAN address, such as `192.168.1.20`, rather than `localhost` or `127.0.0.1`.
-4. On Android, open **Settings → Desktop sync**. Enter the computer’s IP address and the desktop sync port (the default is `8888`). Enable HTTPS only if the desktop server is configured for HTTPS.
-5. Tap **Test connection**. If it connects, tap **Sync now**.
+4. Enable HTTPS LAN access on desktop. In Android **Settings → Desktop sync**, enter the computer’s LAN address and HTTPS port (default `8443`). Use HTTPS for network sync. HTTP is accepted only for loopback connections.
+5. Tap **Test connection**. If prompted to trust a certificate, compare its SHA-256 fingerprint with the one shown on desktop before accepting. Once connected, tap **Sync now**.
 6. Approve the request on the desktop when prompted. Android displays the verification code and sync progress while it waits.
 7. When sync completes, refresh the account catalogue on Android, then browse and play.
 
@@ -40,13 +40,21 @@ You can also set up Android without a desktop installation:
 - On the embedded player, **Fit** preserves the full frame, **Crop** fills the display and trims edges, and **Stretch** fills the display without preserving proportions.
 - Live channels show a live progress indicator and cannot be seeked like on-demand video.
 
+### Playback and recovery
+
+Long-press a live channel or bookmark to choose a player or open **View Guide**. Embedded playback uses MPV for ordinary streams and ExoPlayer for supported DRM streams. Check the player details for frame rate and available tracks. MPV requests the highest available HLS rendition. If your connection cannot sustain it, try a lower-bitrate channel from the provider.
+
+If a channel stalls, select another channel immediately, even from a different account. A delayed response from the first request cannot take over the new selection. In MPV, use **Reload** to refresh the live link or **Repeat** for automatic recovery.
+
+An ad may appear before playback. Ads have a 30-minute cooldown and do not interrupt an active stream.
+
 ## Programme guide
 
 Enable the guide in **Settings → Programme guide** and configure an account guide source if needed. Android loads guide data for playback or when you explicitly open a channel’s guide. Guide data is not retained as a catalogue cache.
 
 ## Troubleshooting
 
-- **Desktop connection fails:** ensure the desktop server is running; use the desktop’s LAN IP and configured port; check firewall and Wi-Fi isolation; match the HTTPS setting to the server.
+- **Desktop connection fails:** ensure the desktop server is running; use the desktop’s LAN IP and configured port; check firewall and Wi-Fi isolation; check that HTTPS LAN access is enabled and the HTTPS port matches.
 - **No channels appear:** refresh the account on Android and wait for the refresh to finish. Syncing account details does not copy the desktop’s entire cached channel catalogue.
 - **A stream reconnects:** Android may retry startup when a provider endpoint is intermittent. The player shows a reconnecting status and clears it once playback starts. If retries fail, try another player or refresh the account.
 - **External player is missing:** install a compatible Android player, then choose it from the player picker or playback settings.
@@ -59,4 +67,4 @@ Enable the guide in **Settings → Programme guide** and configure an account gu
 - EPG is fetched on demand and is not cached for catalogue cards.
 - Some provider-specific DRM or Kodi inputstream metadata may require an external player.
 
-For release details, see the [complete 1.1.1 release changes](../release.md). For build and developer information, see [mobile/README.md](README.md).
+For release details, see the [release highlights](../release_notes.md). For build and developer information, see [mobile/README.md](README.md).

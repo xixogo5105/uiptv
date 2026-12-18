@@ -23,13 +23,16 @@ Run the desktop contract tests from the repo root:
 
 ## Manual Smoke Test
 
-- Pair with desktop using Configuration -> Test -> Pull.
+- Use **Settings → Desktop sync** over HTTPS, test the connection and approve the pull on desktop. Refresh the imported account on Android.
+- Start a channel on an unavailable account, then select a working channel on another account. Check that the second channel starts and stays active when the first request times out.
+- Check MPV Reload with Repeat disabled, then automatic recovery with Repeat enabled. Verify a supported DRM stream opens in ExoPlayer.
+- Use test ads for manual checks. Confirm an active stream continues uninterrupted during the cooldown.
 - Add one local account and save it.
 - Refresh one account cache and refresh all accounts.
 - Browse Live, VOD, and Series.
 - Add and remove a bookmark.
 - Open a stream with the player picker.
-- Remember a default player and clear it from Configuration.
+- Remember a default player and clear it from **Settings → Playback**.
 - Check large font mode on a phone viewport.
 - Check a tablet-width viewport; navigation should move to the side rail.
 

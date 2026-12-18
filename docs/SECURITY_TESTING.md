@@ -87,8 +87,9 @@ files are present in the API server classpath.
 - Run real desktop-to-Android and desktop-to-desktop remote sync with a trusted
   HTTPS certificate; also confirm untrusted and hostname-mismatched certs fail.
 - Confirm the default setting leaves HTTP on loopback and LAN access disabled.
-- Enable LAN access, compare the displayed HTTPS certificate fingerprint, and
+- Enable HTTPS LAN access with **Require access key** selected, compare the displayed HTTPS certificate fingerprint, and
   confirm a second device must authenticate before reaching APIs and playlists.
+- Check keyless HTTPS separately. On an isolated network, verify that enabling LAN HTTP allows playlist access without a key. Disable LAN HTTP and confirm remote HTTP access stops.
 - Disable LAN access and confirm the shared key no longer authorizes requests.
 - Exercise proxy playback against valid public HLS streams and recheck that
   private, loopback, link-local and reserved upstream destinations are rejected.
