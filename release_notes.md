@@ -34,7 +34,7 @@ This release brings together desktop, Android, and browser improvements across p
 ## Desktop interface and themes
 
 - Desktop and Android provide theme and accent controls with improved contrast and player styling.
-- Windows desktop packaging now explicitly builds the application image required by jpackage.
+- Windows desktop packaging now explicitly builds the jpackage installer required by the Windows workflow.
 - Desktop navigation, account and category cards, dialogs, settings, and playback status have been refined.
 - Localised interface resources cover supported languages, including right-to-left presentation where applicable.
 
