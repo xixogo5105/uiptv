@@ -346,6 +346,7 @@ class MainActivity : ComponentActivity() {
         configureAppLogging(intent)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun configureAppLogging(launchIntent: Intent) {
         AndroidAppLog.configure(
             debugBuild = BuildConfig.DEBUG,

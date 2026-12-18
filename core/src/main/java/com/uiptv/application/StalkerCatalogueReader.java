@@ -23,7 +23,8 @@ public final class StalkerCatalogueReader {
 
     public record Page(List<Channel> channels, long rowCount, long totalItems, long pageSize, long pageNumber) {
         public boolean explicitlyPaged() {
-            return rowCount > 0 && rowCount == pageSize && totalItems > rowCount;
+            // Some unpaged bulk endpoints report an account-wide total including unavailable channels.
+            return (pageSize > 0 || pageNumber >= 0) && totalItems > rowCount;
         }
     }
 
@@ -53,7 +54,7 @@ public final class StalkerCatalogueReader {
         expect(input, ':');
         char next = input.nextClean();
         input.back();
-        if ("js".equals(key) && next == '{') {
+        if (("js".equals(key) || "pagination".equals(key)) && next == '{') {
             object(input, catalogue);
         } else if (("js".equals(key) || "data".equals(key)) && next == '[') {
             array(input, catalogue);

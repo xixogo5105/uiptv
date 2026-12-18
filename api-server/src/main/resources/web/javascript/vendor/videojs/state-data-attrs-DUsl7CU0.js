@@ -1,0 +1,2 @@
+import{i as e}from"./attributes-rcVBo5zC.js";function t(t,r,i){for(let a in r){if(i&&!(a in i))continue;let o=i?.[a]??n(a),s=r[a];s?e(t,o,s===!0?``:String(s)):t.hasAttribute(o)&&t.removeAttribute(o)}}function n(e){return`data-${e.toLowerCase()}`}export{t};
+//# sourceMappingURL=state-data-attrs-DUsl7CU0.js.map

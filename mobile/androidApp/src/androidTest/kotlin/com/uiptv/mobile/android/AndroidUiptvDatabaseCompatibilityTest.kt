@@ -644,6 +644,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
                     val page = Regex("[?&]p=(\\d+)").find(request)?.groupValues?.get(1)?.toInt() ?: 1
                     stalkerPage("partial", page)
                 }
+                3 -> stalkerPage("partial", 1, pageSize = 2)
                 2 -> stalkerPage("rejected")
                 else -> stalkerPage("old")
             }
@@ -654,10 +655,12 @@ class AndroidUiptvDatabaseCompatibilityTest {
             assertEquals(CacheRefreshJobStatus.SUCCEEDED, reloader.refreshAccount(id).status)
             val db = helper.writableDatabase
 
-            phase.set(1)
-            assertEquals(CacheRefreshJobStatus.FAILED, reloader.refreshAccount(id).status)
-            assertEquals(2, db.countRows("Channel", "channelId = 'old'"))
-            assertEquals(0, db.countRows("Channel", "channelId = 'partial'"))
+            for (incomplete in listOf(1, 3)) {
+                phase.set(incomplete)
+                assertEquals(CacheRefreshJobStatus.FAILED, reloader.refreshAccount(id).status)
+                assertEquals(2, db.countRows("Channel", "channelId = 'old'"))
+                assertEquals(0, db.countRows("Channel", "channelId = 'partial'"))
+            }
 
             db.execSQL("""
                 CREATE TRIGGER reject_stalker_test_insert BEFORE INSERT ON Channel
@@ -775,8 +778,8 @@ class AndroidUiptvDatabaseCompatibilityTest {
         "get_categories" to """{"js":[{"id":"10","title":"Media"}]}"""
     )
 
-    private fun stalkerPage(channelId: String, page: Int? = null): String {
-        val metadata = if (page == null) "" else ""","cur_page":$page,"total_items":3,"max_page_items":1"""
+    private fun stalkerPage(channelId: String, page: Int? = null, pageSize: Int = 1): String {
+        val metadata = if (page == null) "" else ""","cur_page":$page,"total_items":3,"max_page_items":$pageSize"""
         return """{"js":{"data":[{"id":"$channelId","name":"Fixture channel","tv_genre_id":1,"cmd":"http://stream.test/live","logo":null,"cmd_1":null}]$metadata}}"""
     }
 

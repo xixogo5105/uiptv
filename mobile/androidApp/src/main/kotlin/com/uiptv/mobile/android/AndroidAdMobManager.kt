@@ -34,8 +34,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class AndroidAdMobManager(
@@ -43,10 +41,13 @@ class AndroidAdMobManager(
     private val preferences: AndroidPreferencesRepository,
     private val clockMillis: () -> Long = { System.currentTimeMillis() }
 ) {
-    private val launches = Mutex()
+    private val launches = PlaybackLaunchGate()
     private var lastSeen = 0L
     private var players = 0
+    private var adActivity: AdActivity? = null
     private var adResumed = false
+    private var activeAd: CompletableDeferred<Unit>? = null
+    private var finishAd: (() -> Unit)? = null
     private var visibilityChanged: ((Boolean) -> Unit)? = null
 
     init {
@@ -57,17 +58,24 @@ class AndroidAdMobManager(
 
             override fun onActivityDestroyed(activity: Activity) {
                 if (activity is MpvEmbeddedPlayerActivity || activity is NativePlayerActivity) players--
+                if (activity === adActivity) {
+                    adActivity = null
+                    adResumed = false
+                    if (!activity.isChangingConfigurations) finishAd?.invoke()
+                }
             }
 
             override fun onActivityResumed(activity: Activity) {
+                if (activity is MainActivity && !adResumed) finishAd?.invoke()
                 if (activity is AdActivity) {
+                    adActivity = activity
                     adResumed = true
                     visibilityChanged?.invoke(true)
                 }
             }
 
             override fun onActivityPaused(activity: Activity) {
-                if (activity is AdActivity) {
+                if (activity === adActivity) {
                     adResumed = false
                     visibilityChanged?.invoke(false)
                 }
@@ -208,10 +216,16 @@ class AndroidAdMobManager(
     suspend fun runWithPreRollAd(
         activity: Activity,
         onProceed: suspend () -> PlaybackLaunchResult
-    ): PlaybackLaunchResult = launches.withLock {
+    ): PlaybackLaunchResult = launches.launch({ showPreRollIfNeeded(activity) }, onProceed)
+
+    private suspend fun showPreRollIfNeeded(activity: Activity) {
         val snapshot = preferences.load()
         withContext(Dispatchers.Main.immediate) {
-            if (adsAllowedByConsent && activity.hasWindowFocus() && !activity.isFinishing && !activity.isDestroyed &&
+            // The SDK callbacks and this check run on Main. New selections share the visible ad.
+            val showing = activeAd
+            if (showing != null) {
+                showing.await()
+            } else if (adsAllowedByConsent && activity.hasWindowFocus() && !activity.isFinishing && !activity.isDestroyed &&
                 AdCooldownPolicy.shouldShowAd(
                     players > 0 || MobilePlaybackIndicator.current != null,
                     maxOf(lastSeen, snapshot.lastAdShownUtcMillis),
@@ -222,21 +236,24 @@ class AndroidAdMobManager(
                 val ad = interstitialAd
                 if (ad == null) preloadInterstitial() else showInterstitial(activity, ad)
             }
+            if (activity.isFinishing || activity.isDestroyed) {
+                throw kotlinx.coroutines.CancellationException("Playback host unavailable")
+            }
         }
-        onProceed()
     }
 
     private suspend fun showInterstitial(activity: Activity, ad: InterstitialAd) {
         interstitialAd = null
         val finished = CompletableDeferred<Unit>()
+        activeAd = finished
         val exposure = AdExposure()
         var timer: Job? = null
-        var save: Job? = null
+        var watchdog: Job? = null
 
         fun recordSeen() {
             val timestamp = clockMillis()
             lastSeen = timestamp
-            save = scope.launch {
+            scope.launch {
                 try {
                     preferences.saveLastAdShownUtcMillis(timestamp)
                 } catch (error: java.io.IOException) {
@@ -245,16 +262,28 @@ class AndroidAdMobManager(
             }
         }
 
-        fun finish() {
+        fun finish(dismissed: Boolean = false, abandoned: Boolean = false) {
+            if (activeAd !== finished) return
+            if (dismissed && exposure.qualify()) recordSeen()
+            activeAd = null
+            finishAd = null
+            watchdog?.cancel()
             timer?.cancel()
             visibilityChanged = null
             ad.fullScreenContentCallback = null
-            finished.complete(Unit)
+            if (abandoned) finished.cancel() else finished.complete(Unit)
             preloadInterstitial()
         }
 
+        finishAd = { finish(dismissed = visibilityChanged != null) }
+        // A lost SDK callback must not strand every later selection.
+        watchdog = scope.launch {
+            delay(120_000L)
+            finish(abandoned = adResumed || !activity.hasWindowFocus())
+        }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdShowedFullScreenContent() {
+                if (activeAd !== finished) return
                 visibilityChanged = { visible ->
                     timer?.cancel()
                     val now = SystemClock.elapsedRealtime()
@@ -272,12 +301,11 @@ class AndroidAdMobManager(
             }
 
             override fun onAdClicked() {
-                if (exposure.qualify()) recordSeen()
+                if (activeAd === finished && exposure.qualify()) recordSeen()
             }
 
             override fun onAdDismissedFullScreenContent() {
-                if (exposure.qualify()) recordSeen()
-                finish()
+                finish(dismissed = true)
             }
 
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
@@ -292,6 +320,5 @@ class AndroidAdMobManager(
             finish()
         }
         finished.await()
-        save?.join()
     }
 }

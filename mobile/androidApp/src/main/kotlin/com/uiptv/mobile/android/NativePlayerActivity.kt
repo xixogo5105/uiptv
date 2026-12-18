@@ -41,6 +41,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class NativePlayerActivity : Activity() {
     private var player: ExoPlayer? = null
     private var guideDrawer: LiveEpgDrawer? = null
@@ -425,6 +426,7 @@ internal fun PlaybackTarget.drmSchemeUuid(): UUID? =
         else -> null
     }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class TargetDrmSessionManagerProvider(
     private val targetProvider: () -> PlaybackTarget?
 ) : DrmSessionManagerProvider {

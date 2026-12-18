@@ -166,6 +166,42 @@ class ExternalMpvPlayerTest {
         }
     }
 
+    @Test
+    void switchingChannelDoesNotWaitForUninterruptibleProviderRefresh() throws Exception {
+        assumeFalse(com.uiptv.util.SystemUtils.IS_OS_WINDOWS);
+        Path socket = Files.createTempDirectory("mpv-switch").resolve("ipc");
+        var server = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+        server.bind(UnixDomainSocketAddress.of(socket));
+        var loads = new LinkedBlockingQueue<String>();
+        var entered = new CountDownLatch(1);
+        var release = new java.util.concurrent.CompletableFuture<String>();
+        Thread thread = Thread.ofVirtual().start(() ->
+                serveFakeMpv(server, new ConcurrentLinkedQueue<>(), loads, new ConcurrentLinkedQueue<>()));
+        var player = new ExternalMpvPlayer((_, _, _) -> MpvJsonConnection.connect(socket.toString(), false, 0));
+        String command = socket.resolveSibling("mpv").toString();
+        String url = "https://example.invalid/live/";
+        try {
+            var controls = player.play(command, url + "old", true, () -> {
+                entered.countDown();
+                return release.join();
+            }, _ -> {}, () -> {}, () -> {});
+            assertEquals(url + "old replace", loads.poll(3, TimeUnit.SECONDS));
+            controls.refresh();
+            assertTrue(entered.await(3, TimeUnit.SECONDS));
+            player.play(command, url + "new", true, () -> url + "new", _ -> {}, () -> {}, () -> {});
+            assertEquals(url + "new replace", loads.poll(3, TimeUnit.SECONDS));
+            release.complete(url + "late");
+            assertTrue(loads.isEmpty());
+        } finally {
+            release.complete(url + "late");
+            player.shutdown();
+            server.close();
+            thread.join(1_000);
+            Files.deleteIfExists(socket);
+            Files.deleteIfExists(socket.getParent());
+        }
+    }
+
     private static void serveFakeMpv(ServerSocketChannel server, ConcurrentLinkedQueue<String> requests,
                                      LinkedBlockingQueue<String> loads, ConcurrentLinkedQueue<String> ends) {
         int entry = 0;

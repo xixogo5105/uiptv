@@ -1,0 +1,2 @@
+import{i as e,p as t}from"./predicate-WcHKtm50.js";import{i as n}from"./attributes-rcVBo5zC.js";import{t as r}from"./listen-4VrUltMW.js";function i(i,a,o){let s=o?.signal;for(let[o,c]of Object.entries(a))if(e(c)&&o.startsWith(`on`)){let e=o.endsWith(`Capture`)&&!o.endsWith(`PointerCapture`),t=o.slice(2,e?-7:void 0).toLowerCase();r(i,t,c,s?{capture:e,signal:s}:{capture:e})}else t(c)||c===!1?i.hasAttribute(o)&&i.removeAttribute(o):n(i,o,c===!0?``:String(c))}export{i as t};
+//# sourceMappingURL=element-props-BcDWuB-2.js.map

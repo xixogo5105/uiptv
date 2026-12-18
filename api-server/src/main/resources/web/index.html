@@ -7,7 +7,7 @@
     <meta content="no-cache, no-store, must-revalidate" http-equiv="Cache-Control">
     <meta content="no-cache" http-equiv="Pragma">
     <meta content="0" http-equiv="Expires">
-    <link href="/manifest.json?v=20260526a" rel="manifest">
+    <link href="/manifest.json?v=bb0949572bf6" rel="manifest">
     <meta content="#1b1f23" name="theme-color">
     <meta content="yes" name="mobile-web-app-capable">
     <meta content="yes" name="apple-mobile-web-app-capable">
@@ -16,21 +16,21 @@
     <link href="/icon-192.png" rel="apple-touch-icon">
 
     <link href="/css/vendor/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="/css/vendor/videojs-global.css" rel="stylesheet">
-    <link href="/css/shared-player.css?v=20260921a" rel="stylesheet">
-    <link href="/css/spa.css?v=20261203episodeImageSize" rel="stylesheet">
+    <link href="/css/vendor/videojs-global.css?v=cf3d81bd6e0d" rel="stylesheet">
+    <link href="/css/shared-player.css?v=12859cdf758b" rel="stylesheet">
+    <link href="/css/spa.css?v=cd69473a5c39" rel="stylesheet">
     <style>
     </style>
     <script src="/javascript/vendor/vue.global.prod.js"></script>
     <script src="/javascript/vendor/shaka-player.compiled.js"></script>
     <script src="/javascript/vendor/mpegts.min.js"></script>
     <script type="importmap">{"imports":{"mediabunny":"/javascript/vendor/mediabunny.min.mjs","mediabunny-ac3":"/javascript/vendor/mediabunny-ac3.min.mjs"}}</script>
-    <script src="/javascript/mkv-player.js?v=20261024topPlayerHeight3"></script>
-    <script src="/javascript/modern-player.js?v=20261016epgCards2"></script>
-    <script src="/javascript/playback-utils.js?v=20261028switchDrivenPlayback1"></script>
-    <script src="/javascript/player-controls.js?v=20261026channel-navigation1"></script>
-    <script src="/javascript/shared-player.js?v=20261028favoritePicker1"></script>
-    <script src="/javascript/bookmark-watch-utils.js?v=20261028favoritePicker1"></script>
+    <script src="/javascript/mkv-player.js?v=4d0d03e2e0d9"></script>
+    <script src="/javascript/modern-player.js?v=18d26ec636bc"></script>
+    <script src="/javascript/playback-utils.js?v=c61d33d397c9"></script>
+    <script src="/javascript/player-controls.js?v=6e911f9d35bc"></script>
+    <script src="/javascript/shared-player.js?v=bee431f3392f"></script>
+    <script src="/javascript/bookmark-watch-utils.js?v=d21c818275c0"></script>
 </head>
 <body>
 
@@ -828,7 +828,7 @@
     </main>
 </div>
 
-    <script src="/javascript/spa.js?v=20261028favoritePicker1"></script>
+    <script src="/javascript/spa.js?v=f13f71bfdf11"></script>
 <script>
     if ('serviceWorker' in navigator) {
         const hadServiceWorkerController = !!navigator.serviceWorker.controller;
@@ -841,7 +841,7 @@
             window.location.reload();
         });
         window.addEventListener('load', () => {
-            navigator.serviceWorker.register('/sw.js?v=20261129fontMime1')
+            navigator.serviceWorker.register('/sw.js?v=0d96ac1045ae')
                 .then(registration => {
                     console.log('ServiceWorker registration successful with scope: ', registration.scope);
                 }, err => {

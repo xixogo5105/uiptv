@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
-    <meta content="UIPTV is an open-source IPTV ecosystem for Windows, Linux, and macOS: connect provider accounts, organise a local library, watch Live TV/VOD/Series, and share it through desktop and web experiences."
+    <meta content="UIPTV is an open-source IPTV ecosystem for Windows, Linux, macOS, Android, and browsers. Connect Stalker, Xtreme Codes, or M3U accounts, organise Live TV, VOD, and Series, and watch through desktop, mobile, web, and external players."
           name="description">
     <meta content="UIPTV, IPTV Player, Stalker Portal, Xtreme Codes, M3U, HLS, VLC, JavaFX, Open Source"
           name="keywords">
@@ -126,50 +126,48 @@
 
 <section class="section section-release reveal" id="whats-new">
     <div class="section-head">
-        <p class="eyebrow">What's New</p>
-        <h2>A dependable hub for daily IPTV use</h2>
+        <p class="eyebrow">Current capabilities</p>
+        <h2>One library, with playback and organisation built around it</h2>
     </div>
     <div class="release-grid">
         <article class="release-card"><i class="fas fa-minimize"></i>
-            <h3>Simple and Plain UX</h3>
-            <p>The core product direction remains unchanged: practical layout, low-noise controls, and fast access to
-                channels, playlists, and account actions.</p></article>
+            <h3>Desktop playback and recovery</h3>
+            <p>Play through system VLC or configured external players. MPV can reconnect to a running player, surf channel queues, and reload provider links. Automatic desktop recovery follows the Repeat setting.</p></article>
         <article class="release-card"><i class="fas fa-shield-halved"></i>
             <h3>Parental Lock</h3>
             <p>Blocked keywords and Stalker censored content can now be protected with a local password, including
                 unlock, relock, change, and disable flows.</p></article>
         <article class="release-card"><i class="fas fa-right-left"></i>
             <h3>Remote Database Sync</h3>
-            <p>One-way database sync can now be approved and applied between running UIPTV instances, with synchronized
-                configuration tables and clearer progress/completion feedback.</p></article>
+            <p>Android can securely pull a portable configuration snapshot from a running desktop after owner approval. Sync is one-way into Android and does not copy the desktop's cached channel catalogue.</p></article>
         <article class="release-card"><i class="fas fa-list-check"></i>
             <h3>Published Playlist Controls</h3>
             <p>M3U publishing now supports account/category/channel hierarchy, category modes, request-host URLs, and
                 narrower exported playlist sets.</p></article>
         <article class="release-card"><i class="fas fa-film"></i>
             <h3>HLS + VLC Reliability</h3>
-            <p>Embedded VLC playback now handles redirects, cookies, SSL, and CloudFront-style HLS streams more
-                reliably.</p></article>
+            <p>The browser player bundles its playback libraries and supports adaptive HLS and DASH, MPEG-TS, and MKV workflows where supported by the browser and stream.</p></article>
         <article class="release-card"><i class="fas fa-forward"></i>
             <h3>Series Binge-Watch</h3>
-            <p>Series playback now supports binge-watch playlist/session handling so the next episode is ready without
-                rebuilding the flow manually.</p></article>
+            <p>Continue through episodes in a selected season. Android uses its embedded MPV player for ordinary streams and Android Media / ExoPlayer for supported DRM playback.</p></article>
         <article class="release-card"><i class="fab fa-android"></i>
             <h3>New Android App</h3>
             <p>Install the universal APK, use the app independently, or pull your library from UIPTV Desktop with
                 approval. <a href="https://github.com/xixogo5105/uiptv/blob/main/ANDROID.md" rel="noreferrer"
                             target="_blank">Read the Android quick start</a>.</p></article>
         <article class="release-card"><i class="fas fa-arrow-up-right-dots"></i>
-            <h3>Custom Update Window</h3>
-            <p>The About/update flow now uses a GitHub Releases-backed update window with richer release-note
-                presentation.</p></article>
+            <h3>Catalogue refresh</h3>
+            <p>Use account and category cache controls to refresh provider catalogues. Incomplete Stalker pages are checked before replacing saved live-channel data.</p></article>
         <article class="release-card"><i class="fas fa-language"></i>
             <h3>Localized UI + RTL</h3>
             <p>Multiple language bundles, right-to-left layout handling, and localized season/episode/tab numbering are
                 available for supported locales.</p></article>
         <article class="release-card"><i class="fas fa-palette"></i>
-            <h3>Theme Zoom</h3>
-            <p>Built-in light/dark themes include saved zoom scaling, zoom-fill playback mode, and live preview.</p></article>
+            <h3>Theme, accessibility, and guide</h3>
+            <p>Desktop and Android include light/dark and accent settings. EPG is loaded on demand for playback and explicit guide actions rather than stored in catalogue cards.</p></article>
+        <article class="release-card"><i class="fas fa-wifi"></i>
+            <h3>Network access with controls</h3>
+            <p>Desktop can serve the browser experience on your network. HTTPS LAN access can require a pairing key. Plain HTTP LAN access is a separate, unencrypted opt-in.</p></article>
     </div>
 </section>
 
@@ -185,15 +183,14 @@
                 libraries.</p></article>
         <article class="feature-card"><i class="fas fa-play-circle"></i>
             <h3>Flexible Player Routing</h3>
-            <p>Choose embedded VLC, up to three external players, or browser playback without changing
-                account structures.</p></article>
+            <p>Desktop uses system VLC or configured external players. Android includes embedded MPV, Android Media for supported DRM, and installed external players. The browser has its own web player.</p></article>
         <article class="feature-card"><i class="fas fa-filter"></i>
             <h3>Content Filtering Controls</h3>
             <p>Category/channel filters with pause toggle help hide unwanted content, and the same filtering model is
                 respected by web routes.</p></article>
         <article class="feature-card"><i class="fas fa-server"></i>
             <h3>Local-Network Web Server</h3>
-            <p>Serve channels, series, and playlists to browsers on phones, tablets, and TVs on your local network.</p></article>
+            <p>Browse accounts, channels, VOD, series, bookmarks, Watching Now, and the player from a browser on your network. The server also exposes selected JSON and playlist endpoints.</p></article>
         <article class="feature-card"><i class="fas fa-shield-halved"></i>
             <h3>Parental Lock + Censored Content Control</h3>
             <p>Password-protect filter management and require a local unlock step before opening Stalker categories or
@@ -204,12 +201,17 @@
                 external players, with category/channel selection controls for narrower published outputs.</p></article>
         <article class="feature-card"><i class="fas fa-database"></i>
             <h3>Cache + Maintenance Tools</h3>
-            <p>Control cache expiry, clear/reload globally, reload by account, manage Stalker MAC flows, and reset
-                Watching Now when needed.</p></article>
+            <p>Configure catalogue cache expiry, refresh accounts and live categories, manage Stalker MAC candidates, remove duplicates, back up data, and reset Watching Now.</p></article>
         <article class="feature-card"><i class="fas fa-right-left"></i>
             <h3>Database Sync Workflows</h3>
             <p>Keep accounts and configuration aligned across setups with local file sync and approval-based remote
                 sync between running UIPTV instances.</p></article>
+        <article class="feature-card"><i class="fas fa-tv"></i>
+            <h3>Playback tools</h3>
+            <p>Bookmarks, channel queues, Watching Now, series episode details, live guide panels, player track controls, and recovery tools help manage everyday viewing.</p></article>
+        <article class="feature-card"><i class="fas fa-globe"></i>
+            <h3>Formats and metadata</h3>
+            <p>UIPTV organises provider-supplied streams and metadata. Available codecs, DRM, catch-up, and stream access depend on the provider and chosen player.</p></article>
     </div>
 </section>
 
@@ -255,21 +257,16 @@
         <h2>Ready for your setup</h2>
     </div>
     <div class="req-panel">
-        <p class="req-intro">Current published targets: Windows <strong>x86_64</strong>, Linux <strong>x86_64</strong>
-            plus <strong>aarch64</strong> where available, and macOS <strong>x86_64 + aarch64</strong>. GitHub release
-            assets are currently distributed as downloadable archives containing the packaged app or platform-specific
-            package output.</p>
-        <p class="req-intro"><strong>Install note:</strong> before upgrading on Windows or Linux DEB installs, uninstall
-            the previous UIPTV version first.</p>
+        <p class="req-intro">Desktop releases are packaged separately for Windows, Linux, and macOS. Check the latest GitHub release assets for the currently available platform architectures and package formats.</p>
+        <p class="req-intro">Android is a separate app supporting Android 7.0 (API 24) and newer.</p>
         <ul>
             <li><i class="fab fa-java"></i><span><strong>Java 25</strong> bundled in packaged release builds</span></li>
             <li>
-                <i class="fas fa-file-video"></i><span><strong>VLC</strong> recommended for best embedded playback</span>
+                <i class="fas fa-file-video"></i><span><strong>Desktop VLC playback</strong> requires VLC 3.x installed on the host. Android bundles its embedded player; browser playback depends on browser media support.</span>
             </li>
             <li><i class="fas fa-hammer"></i><span><strong>WiX Toolset (build-time)</strong> required on Windows for `jpackage` `.exe`/`.msi` creation (`candle.exe`, `light.exe`)</span>
             </li>
-            <li><i class="fas fa-circle-exclamation"></i><span><strong>Windows ARM64 build profile</strong> currently fails due to missing JavaFX `win-aarch64` Maven artifacts</span>
-            </li>
+            <li><i class="fas fa-circle-info"></i><span>See the user guide for installation, player, network access, and provider-specific details.</span></li>
         </ul>
     </div>
 </section>

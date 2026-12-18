@@ -2173,7 +2173,6 @@ public abstract class BaseWatchingNowUI extends VBox implements SearchTarget {
                 item.season,
                 item.episodeNum
         );
-        // refreshWatchedStateInstant(item); // No longer needed as we update UI directly
         PlayerChannelNavigation.Queue navigationQueue = PlayerChannelNavigation.createQueue(
                 getFilteredEpisodesForSeason(data, selectedSeason(data)), item,
                 candidate -> candidate.channel != null && !isBlank(candidate.channel.getCmd()),

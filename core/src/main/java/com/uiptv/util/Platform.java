@@ -24,7 +24,6 @@ public class Platform {
     }
 
     public static String getUserHomeDirPath() {
-        //System.getProperty("user.dir")
         if (IS_OS_WINDOWS || IS_OS_MAC_OSX) {
             return System.getProperty("user.home") + File.separator + "uiptv";
         }

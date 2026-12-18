@@ -438,13 +438,14 @@
 }
 
 .prominent {
-    -fx-background-color: -uiptv-action-bg;
-    -fx-border-color: -uiptv-action-bg;
+    -fx-background-color: -uiptv-action-hover-bg;
+    -fx-border-color: -uiptv-action-hover-bg;
     -fx-text-fill: -uiptv-action-fg;
     -fx-font-weight: bold;
     -fx-background-radius: 13;
     -fx-border-radius: 13;
     -fx-border-width: 1;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.22), 8, 0.12, 0, 1);
 }
 
 .prominent:hover,
@@ -846,9 +847,7 @@
 }
 
 .channel-logo-view {
-    /*-fx-background-color: #cccccc;*/
     -fx-background-radius: 5;
-    /*-fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.4), 3, 0, 0, 1);*/
 }
 
 .channel-logo-initials {

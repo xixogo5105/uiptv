@@ -35,6 +35,8 @@ import com.uiptv.mobile.shared.settings.AndroidPlayerPreference
 import com.uiptv.mobile.shared.settings.AndroidPreferencesRepository
 import com.uiptv.mobile.shared.settings.PlayerPreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -255,6 +257,7 @@ class AndroidPlaybackCoordinator(
         val playableTarget = if (player.usesNativeActivity()) {
             resolveAndroidStreamTarget(providerTarget)
         } else providerTarget
+        currentCoroutineContext().ensureActive()
         if (!playableTarget.url.isPlayableNetworkUrl()) {
             return PlaybackLaunchResult(false, "No direct playable URL is cached for ${target.title}. Refresh this account on Android or choose a direct stream.")
         }
@@ -471,6 +474,7 @@ class AndroidPlaybackCoordinator(
 
         val candidates = stalkerCommandCandidates(account, target)
         for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
             val resolved = runCatching { resolveStalkerCreateLink(account, target.copy(url = candidate)) }.getOrNull().orEmpty()
             val normalized = prepareResolvedStalkerStreamUrl(account, target, resolved, candidate, candidates)
             if (
@@ -540,7 +544,7 @@ class AndroidPlaybackCoordinator(
         return commands.toList()
     }
 
-    private fun resolveStalkerCreateLink(account: MobileAccount, target: PlaybackTarget): String {
+    private suspend fun resolveStalkerCreateLink(account: MobileAccount, target: PlaybackTarget): String {
         val params = mapOf(
             "type" to if (target.mode == BrowseMode.SERIES) "vod" else target.mode.accountAction(),
             "action" to "create_link",
@@ -553,11 +557,14 @@ class AndroidPlaybackCoordinator(
         val portalUrl = normalizePortalUrl(account.serverPortalUrl.ifBlank { account.url })
         val legacy = runCatching {
             val token = stalkerHandshake(account, portalUrl)
+            currentCoroutineContext().ensureActive()
             val _ = runCatching { readStalkerPortal(portalUrl, account, token, getStalkerProfileParams(account)) }
+            currentCoroutineContext().ensureActive()
             extractStalkerCreateLink(readStalkerPortal(portalUrl, account, token, params))
         }
         val resolved = legacy.getOrNull().orEmpty()
         if (resolved.isNotBlank()) return resolved
+        currentCoroutineContext().ensureActive()
         return extractStalkerCreateLink(readAndroidStalkerPlaybackFallback(account, params))
     }
 

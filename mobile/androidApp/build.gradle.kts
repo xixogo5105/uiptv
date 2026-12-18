@@ -99,8 +99,8 @@ android {
         }
         getByName("release") {
             val useTestAds = providers.gradleProperty("uiptv.useTestAds")
-                .orNull
-                ?.toBooleanStrictOrNull() ?: true
+                .map { it.toBooleanStrict() }
+                .getOrElse(!hasReleaseSigning)
             manifestPlaceholders["admobAppId"] = if (useTestAds) {
                 "ca-app-pub-3940256099942544~3347511713"
             } else {

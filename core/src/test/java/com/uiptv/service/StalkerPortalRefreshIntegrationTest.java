@@ -343,6 +343,18 @@ class StalkerPortalRefreshIntegrationTest extends DbBackedTest {
         };
     }
 
+    @Test
+    void shortFirstPageCannotReplaceWorkingCatalogue() throws Exception {
+        try (Portal portal = new Portal(request -> "get_all_channels".equals(request.action())
+                ? Response.ok(page(1, 3, 2, "partial")) : catalogue(request, true, false))) {
+            Account account = account(portal, "/c", "/portal.php");
+            seedLive(account);
+            assertThrows(IllegalStateException.class, () -> new CacheServiceImpl().reloadCache(account, _ -> {}));
+            assertEquals(List.of("old"), liveIds(account));
+            assertTrue(portal.actions().contains("get_ordered_list"));
+        }
+    }
+
     private static String page(int number, int total, int size, String id) {
         JSONObject channel = new JSONObject().put("id", id).put("name", id).put("number", "1")
                 .put("tv_genre_id", "10").put("cmd", "http://example.invalid/stream")

@@ -15,6 +15,7 @@ class UiptvApplication : Application(), Configuration.Provider {
             .setMinimumLoggingLevel(Log.ASSERT)
             .build()
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         AndroidAppLog.configure(debugBuild = BuildConfig.DEBUG, explicitlyRequested = false)

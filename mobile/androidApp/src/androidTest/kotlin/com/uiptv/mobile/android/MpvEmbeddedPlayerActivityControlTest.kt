@@ -2,7 +2,6 @@ package com.uiptv.mobile.android
 
 import android.app.Activity
 import android.content.Intent
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
@@ -580,10 +579,7 @@ class MpvEmbeddedPlayerActivityControlTest {
         org.junit.Assert.assertEquals("The regular controls should stay hidden while surfing", View.GONE, controls.visibility)
         org.junit.Assert.assertFalse("Channel surfing should leave the embedded player open", player.isFinishing)
 
-        val backHandler = player.javaClass
-            .getDeclaredMethod("onKeyUp", Int::class.javaPrimitiveType!!, KeyEvent::class.java)
-            .apply { isAccessible = true }
-        instrumentation.runOnMainSync { backHandler.invoke(player, KeyEvent.KEYCODE_BACK, null) }
+        instrumentation.runOnMainSync { (player as MpvEmbeddedPlayerActivity).onBackPressedDispatcher.onBackPressed() }
         org.junit.Assert.assertEquals("Back should close the channel carousel", View.GONE, surfCarousel.visibility)
         org.junit.Assert.assertEquals("Back should leave the stream visible without controls", View.GONE, controls.visibility)
 
@@ -678,10 +674,7 @@ class MpvEmbeddedPlayerActivityControlTest {
         swipe(player, dragStartX, rowY, dragEndX, rowY)
         instrumentation.waitForIdleSync()
 
-        val backHandler = player.javaClass
-            .getDeclaredMethod("onKeyUp", Int::class.javaPrimitiveType!!, KeyEvent::class.java)
-            .apply { isAccessible = true }
-        instrumentation.runOnMainSync { backHandler.invoke(player, KeyEvent.KEYCODE_BACK, null) }
+        instrumentation.runOnMainSync { (player as MpvEmbeddedPlayerActivity).onBackPressedDispatcher.onBackPressed() }
         org.junit.Assert.assertEquals(View.GONE, surfCarousel.visibility)
 
         val playerBounds = IntArray(2)

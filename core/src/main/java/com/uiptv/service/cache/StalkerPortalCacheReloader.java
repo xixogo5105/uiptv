@@ -527,7 +527,7 @@ public class StalkerPortalCacheReloader extends AbstractAccountCacheReloader {
         Map<String, Channel> channels = new LinkedHashMap<>();
         first.channels().forEach(channel -> channels.putIfAbsent(channel.getChannelId(), channel));
         // A non-first page in the default response cannot establish a full snapshot.
-        if (first.pageNumber() > 1 || first.pageSize() > Integer.MAX_VALUE) return List.of();
+        if (first.pageNumber() > 1 || first.pageSize() <= 0 || first.pageSize() > Integer.MAX_VALUE) return List.of();
         long page = first.pageNumber() < 0 ? 2 : first.pageNumber() + 1;
         while (channels.size() < first.totalItems() && !budget.expired() && page <= Integer.MAX_VALUE) {
             FetchAttempt attempt = fetchStalkerAttempt(account, getAllChannelsParams((int) page, (int) first.pageSize()), logger);

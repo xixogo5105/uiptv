@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -343,7 +345,7 @@ public final class ExternalMpvPlayer {
                     // A failed provider lookup must not tear down a healthy IPC connection.
                     try {
                         if (!manual && !controls.isRepeating()) return;
-                        url = refresh.resolve();
+                        url = resolveInterruptibly(refresh);
                         if (!manual && !controls.isRepeating()) return;
                         executableCommand(configuredCommand, url);
                     } catch (IOException | RuntimeException _) {
@@ -371,6 +373,21 @@ public final class ExternalMpvPlayer {
         }
         if (Thread.interrupted()) throw new InterruptedException();
         if (!stopping && position.attempt == 1) onFailure.run();
+    }
+
+    // The IPC worker must be free to switch channels even if provider I/O ignores interruption.
+    private static String resolveInterruptibly(RefreshUrl refresh) throws IOException, InterruptedException {
+        var lookup = new FutureTask<>(refresh::resolve);
+        Thread.ofVirtual().name("mpv-provider-refresh").start(lookup);
+        try {
+            return lookup.get();
+        } catch (InterruptedException cancelled) {
+            lookup.cancel(true);
+            throw cancelled;
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof Error error) throw error;
+            throw new IOException("Provider refresh failed", failure.getCause());
+        }
     }
 
     private enum MonitorResult { FINISHED, FAILED, RECONNECT, REFRESH }

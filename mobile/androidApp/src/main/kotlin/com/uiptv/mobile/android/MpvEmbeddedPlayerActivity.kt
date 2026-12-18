@@ -41,6 +41,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -84,6 +85,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private data class PlayerPalette(
         val controlSurface: Int,
@@ -265,14 +267,19 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private var currentBingeIndex = -1
     private var currentSurfSession: AndroidPlaybackSurfSession? = null
     private var currentSurfIndex = -1
+    private val overlayBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (surfCarouselOpen) closeSurfCarousel() else hideEpgPanel()
+        }
+    }
     private var surfCarouselOpen = false
     private var surfCarouselContentCreated = false
     private var surfCarouselTouchStartX = Float.NaN
     private var surfCarouselTouchStartY = Float.NaN
     private val surfCurrentIndexState = mutableIntStateOf(-1)
     private val surfCarouselOpenGenerationState = mutableIntStateOf(0)
-    private var surfSwitchGeneration = 0L
-    private var surfSwitchJob: kotlinx.coroutines.Job? = null
+    private var targetSwitchGeneration = 0L
+    private var targetSwitchJob: kotlinx.coroutines.Job? = null
     private var markedTargetKey = ""
     private val preferencesRepository by lazy { AndroidDataStorePreferencesRepository(this) }
     private var locked = false
@@ -365,6 +372,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, overlayBack)
         playerPalette = resolvePlayerPalette()
         loadConfiguredAccentColor()
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -755,7 +763,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         super.onStart()
         stoppingForLifecycle = false
         epgEnabled = false
-        if (surfSwitchJob?.isActive != true) startPlayback()
+        if (targetSwitchJob?.isActive != true) startPlayback()
         startProgressUpdates()
         epgLoadedKey = null
         epgPreferenceJob?.cancel()
@@ -804,8 +812,8 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         activityDestroyed = true
         releaseExoPlayer()
-        surfSwitchGeneration += 1
-        surfSwitchJob?.cancel()
+        targetSwitchGeneration += 1
+        targetSwitchJob?.cancel()
         streamLoadGeneration += 1
         closeHlsProxyAsync()
         MobilePlaybackIndicator.clear(currentTarget)
@@ -901,11 +909,6 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean =
         when (keyCode) {
-            KeyEvent.KEYCODE_BACK -> {
-                if (surfCarouselOpen) { closeSurfCarousel(); true }
-                else if (epgPanel.visibility == View.VISIBLE) { hideEpgPanel(); true }
-                else super.onKeyUp(keyCode, event)
-            }
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_SPACE -> {
@@ -1230,6 +1233,9 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             finish()
             return
         }
+        val generation = ++targetSwitchGeneration
+        targetSwitchJob?.cancel()
+        streamLoadGeneration++
         currentBingeIndex = index
         currentTarget = null
         playbackStarted = false
@@ -1240,15 +1246,22 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         beginStreamLoading()
         val rawTarget = session.targets[index]
         reloadSource = rawTarget
-        playbackScope.launch {
-            val resolved = resolveForPlayback(rawTarget)
-            if (!resolved.url.isPlayableNetworkUrl()) {
+        targetSwitchJob = playbackScope.launch {
+            val resolved = try {
+                resolveForPlayback(rawTarget)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (activityDestroyed || generation != targetSwitchGeneration || currentBingeIndex != index) return@launch
+            if (resolved == null || !resolved.url.isPlayableNetworkUrl()) {
                 completeStreamLoading()
-                showMessage("Unable to resolve ${rawTarget.title}.")
+                showMessage(MobileMessages.text("autoUnableToOpenItem"))
                 return@launch
             }
             currentTarget = resolved
-            startPlayback()
+            if (!stoppingForLifecycle) startPlayback()
         }
     }
 
@@ -1901,7 +1914,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun refreshAndPlay(target: PlaybackTarget) {
-        surfSwitchJob?.cancel()
+        targetSwitchJob?.cancel()
         val source = reloadSource ?: target
         val generation = ++streamLoadGeneration
         stopForTargetChange()
@@ -2729,6 +2742,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         hidePlaylistOverlay(); epgPanelSide = side
         (epgPanel.layoutParams as FrameLayout.LayoutParams).apply { gravity = side }
         epgPanel.requestLayout(); renderEpgDetails()
+        overlayBack.isEnabled = true
         epgPanel.visibility = View.VISIBLE; epgPanel.bringToFront()
         epgPanel.translationX = epgPanel.layoutParams.width.toFloat() * if (side == Gravity.START) -1 else 1
         epgPanel.animate().translationX(0f).setDuration(180).start()
@@ -2740,6 +2754,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     }
 
     private fun hideEpgPanel() {
+        overlayBack.isEnabled = surfCarouselOpen
         if (::epgPanel.isInitialized) {
             epgPanel.animate().cancel()
             epgPanel.visibility = View.GONE
@@ -2833,6 +2848,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
         controlsVisible = false
         surfCarouselOpenGenerationState.intValue += 1
         surfCarouselOpen = true
+        overlayBack.isEnabled = true
         surfCarouselView.visibility = View.VISIBLE
         surfCarouselView.bringToFront()
         renderSurfCarousel()
@@ -2843,6 +2859,7 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
     private fun closeSurfCarousel() {
         if (!surfCarouselOpen) return
         surfCarouselOpen = false
+        overlayBack.isEnabled = epgPanel.visibility == View.VISIBLE
         overlayHandler.removeCallbacks(hideSurfCarouselRunnable)
         surfCarouselView.visibility = View.GONE
         overlayHandler.removeCallbacks(hideControlsRunnable)
@@ -2882,21 +2899,21 @@ class MpvEmbeddedPlayerActivity : ComponentActivity() {
             showFeedback("Opening ${target.title.ifBlank { "channel" }}")
         }
 
-        val generation = ++surfSwitchGeneration
-        surfSwitchJob?.cancel()
-        surfSwitchJob = playbackScope.launch {
+        val generation = ++targetSwitchGeneration
+        targetSwitchJob?.cancel()
+        targetSwitchJob = playbackScope.launch {
             val resolved = try {
                 resolveForPlayback(target)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (!activityDestroyed && generation == surfSwitchGeneration) {
+                if (!activityDestroyed && generation == targetSwitchGeneration) {
                     completeStreamLoading()
                     showMessage("Unable to resolve ${target.title}.")
                 }
                 return@launch
             }
-            if (activityDestroyed || generation != surfSwitchGeneration) return@launch
+            if (activityDestroyed || generation != targetSwitchGeneration) return@launch
             if (!resolved.url.isPlayableNetworkUrl()) {
                 completeStreamLoading()
                 showMessage("Unable to resolve ${target.title}.")

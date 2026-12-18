@@ -11,7 +11,7 @@ web application does not depend on third party CDNs at runtime.
 | Mediabunny | 1.62.1 | `licenses/mediabunny-1.62.1-LICENSE.txt` |
 | Mediabunny AC-3 decoder | 1.62.1 | `licenses/mediabunny-ac3-1.62.1-LICENSE.txt` |
 | Bootstrap Icons | 1.13.2 | `licenses/bootstrap-icons-1.13.2-LICENSE.txt` |
-| Video.js browser CDN bundle | 10.1.0 | `licenses/videojs-cdn-10.1.0-LICENSE.txt` |
+| Video.js browser CDN bundle | 10.10.0 | `licenses/videojs-cdn-10.10.0-LICENSE.txt` |
 
 The Video.js browser bundle also contains the Dash.js player distribution. Its
 upstream copyright and BSD 3-Clause terms are retained in

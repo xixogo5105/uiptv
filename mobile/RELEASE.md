@@ -11,7 +11,7 @@ Run `./release.sh X.Y.Z` from the repository root to publish a release. The scri
 Run from `mobile/`:
 
 ```bash
-../scripts/build-mobile-with-libmpv.sh :shared:allTests :androidApp:assembleDebug :androidApp:compileDebugAndroidTestKotlin
+../scripts/build-mobile-with-libmpv.sh :shared:testAndroidHostTest :shared:koverVerify :androidApp:testDebugUnitTest :androidApp:lintRelease :androidApp:assembleDebug :androidApp:compileDebugAndroidTestKotlin
 ./gradlew :androidApp:connectedDebugAndroidTest
 ```
 
@@ -42,8 +42,11 @@ export UIPTV_ANDROID_KEYSTORE=/absolute/path/uiptv-release.jks
 export UIPTV_ANDROID_KEYSTORE_PASSWORD=...
 export UIPTV_ANDROID_KEY_ALIAS=...
 export UIPTV_ANDROID_KEY_PASSWORD=...
-../scripts/build-mobile-with-libmpv.sh :androidApp:assembleRelease
+../scripts/build-mobile-with-libmpv.sh -Puiptv.useTestAds=false :androidApp:assembleRelease
+python3 ../scripts/verify-android-release-ads.py androidApp/build/outputs/apk/release/androidApp-release.apk
 ```
+
+Signed distribution builds default to production ads. Debug builds and locally debug-signed release builds default to test ads. Use `-Puiptv.useTestAds=true` for signed builds intended for testing. The verification script checks both the application ID in the packaged manifest and the interstitial unit in the compiled APK.
 
 The GitHub Actions `build_mobile_release` job requires these repository secrets:
 

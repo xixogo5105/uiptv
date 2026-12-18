@@ -9,6 +9,16 @@ import java.time.Duration;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StalkerCatalogueReaderTest {
+    @Test
+    void shortPageWithNestedPaginationStillRequiresRemainingChannels() {
+        var pagination = new JSONObject().put("total_items", 3).put("max_page_items", 2);
+        var body = new JSONObject().put("js", new JSONObject()
+                .put("data", new JSONArray().put(row("1"))).put("pagination", pagination));
+        var page = new StalkerCatalogueReader().readPage(new StringReader(body.toString()));
+        assertTrue(page.explicitlyPaged());
+        assertEquals(2, page.pageSize());
+    }
+
     private JSONObject row(String id) {
         return new JSONObject().put("id", id).put("name", "Station " + id).put("number", id)
                 .put("cmd", "http://example.invalid/" + id).put("cmd_1", "").put("cmd_2", "")

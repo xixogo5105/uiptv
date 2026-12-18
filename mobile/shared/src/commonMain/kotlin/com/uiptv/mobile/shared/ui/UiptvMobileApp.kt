@@ -898,7 +898,7 @@ private fun ChannelsScreen(
                 if (preference.rememberForFutureStreams && preference.selectedPlayer != AndroidPlayerPreference.ASK_EVERY_TIME) {
                     runCatching { playbackActions.playBrowseItem(item, preference.selectedPlayer, false, surfQueue) }
                         .onSuccess { statusText = it.message }
-                        .onFailure { statusText = "Unable to open stream" }
+                        .onPlaybackFailure { statusText = "Unable to open stream" }
                 } else {
                     playerChoices = playbackActions.playerChoices()
                     pendingPlayback = PendingPlayback.Browse(item, surfQueue)
@@ -945,7 +945,7 @@ private fun ChannelsScreen(
                                     browseSeriesEpisodes = browseSeriesEpisodes.withWatchingFlag(episode)
                                 }
                             }
-                            .onFailure { statusText = "Unable to open episode" }
+                            .onPlaybackFailure { statusText = "Unable to open episode" }
                     } else {
                         playerChoices = playbackActions.playerChoices()
                         pendingPlayback = PendingPlayback.WatchingEpisode(episode, surfQueue)
@@ -971,7 +971,7 @@ private fun ChannelsScreen(
                                     browseSeriesEpisodes = browseSeriesEpisodes.withBingeStartFlag(seasonKey)
                                 }
                             }
-                            .onFailure { statusText = "Unable to start binge watch" }
+                            .onPlaybackFailure { statusText = "Unable to start binge watch" }
                     } else {
                         playerChoices = playbackActions.playerChoices().bingeWatchChoices()
                         pendingPlayback = PendingPlayback.Binge(browseSeries, browseSeriesEpisodes, seasonKey)
@@ -1060,7 +1060,7 @@ private fun ChannelsScreen(
                                 browseSeriesEpisodes = browseSeriesEpisodes.withWatchingFlag(episode)
                             }
                         }
-                        .onFailure { statusText = "Unable to open episode" }
+                        .onPlaybackFailure { statusText = "Unable to open episode" }
                     running = false
                 }
             }
@@ -1105,7 +1105,7 @@ private fun ChannelsScreen(
                                 }
                             }
                         }
-                        .onFailure { statusText = "Unable to open episode" }
+                        .onPlaybackFailure { statusText = "Unable to open episode" }
                     running = false
                 }
             }
@@ -1133,7 +1133,7 @@ private fun ChannelsScreen(
                     if (preference.rememberForFutureStreams && preference.selectedPlayer != AndroidPlayerPreference.ASK_EVERY_TIME) {
                         runCatching { playbackActions.playBrowseItem(browseVod, preference.selectedPlayer, false, surfQueue) }
                             .onSuccess { statusText = it.message }
-                            .onFailure { statusText = "Unable to open stream" }
+                            .onPlaybackFailure { statusText = "Unable to open stream" }
                     } else {
                         playerChoices = playbackActions.playerChoices()
                         pendingPlayback = PendingPlayback.Browse(browseVod, surfQueue)
@@ -1174,7 +1174,7 @@ private fun ChannelsScreen(
                     running = true
                     runCatching { playbackActions.playBrowseItem(pending.item, player, remember, pending.surfQueue) }
                         .onSuccess { statusText = it.message }
-                        .onFailure { statusText = "Unable to open stream" }
+                        .onPlaybackFailure { statusText = "Unable to open stream" }
                     running = false
                 }
             }
@@ -1395,7 +1395,7 @@ private fun ChannelsScreen(
                             }
                         }
                     }
-                    .onFailure { statusText = "Unable to open stream" }
+                    .onPlaybackFailure { statusText = "Unable to open stream" }
                 running = false
             }
         }
@@ -1765,7 +1765,7 @@ private fun BookmarksScreen(
                             statusText = it.message
                             if (it.launched) reload()
                         }
-                        .onFailure { statusText = MobileMessages.text("autoUnableToOpenItem") }
+                        .onPlaybackFailure { statusText = MobileMessages.text("autoUnableToOpenItem") }
                     running = false
                     return@launch
                 }
@@ -1846,7 +1846,7 @@ private fun BookmarksScreen(
                         statusText = it.message
                         if (it.launched && pending is PendingPlayback.Bookmark) reload()
                     }
-                    .onFailure { statusText = MobileMessages.text("autoUnableToOpenItem") }
+                    .onPlaybackFailure { statusText = MobileMessages.text("autoUnableToOpenItem") }
                 running = false
             }
         }
@@ -2050,7 +2050,7 @@ private fun WatchingNowScreen(
                             }
                         }
                     }
-                    .onFailure { statusText = "Unable to resume" }
+                    .onPlaybackFailure { statusText = "Unable to resume" }
             } else {
                 playerChoices = playbackActions.playerChoices().choicesFor(pending)
                 pendingPlayback = pending
@@ -2219,7 +2219,7 @@ private fun WatchingNowScreen(
                                 seriesEpisodes = seriesEpisodes.withWatchingFlag(episode)
                             }
                         }
-                        .onFailure { statusText = "Unable to open episode" }
+                        .onPlaybackFailure { statusText = "Unable to open episode" }
                     running = false
                 }
             }
@@ -2272,7 +2272,7 @@ private fun WatchingNowScreen(
                                 }
                             }
                         }
-                        .onFailure { statusText = "Unable to resume" }
+                        .onPlaybackFailure { statusText = "Unable to resume" }
                     running = false
                 }
             }
@@ -2372,7 +2372,7 @@ private fun WatchingNowScreen(
                             }
                         }
                     }
-                    .onFailure { statusText = "Unable to resume" }
+                    .onPlaybackFailure { statusText = "Unable to resume" }
                 running = false
             }
         }
@@ -6638,4 +6638,10 @@ internal fun remoteSyncRequestHost(host: String): String {
     } else {
         ""
     }
+}
+
+// A superseded selection must not overwrite the new channel's status with an error.
+private inline fun Result<PlaybackLaunchResult>.onPlaybackFailure(report: () -> Unit) {
+    val error = exceptionOrNull() ?: return
+    if (error !is kotlinx.coroutines.CancellationException) report()
 }

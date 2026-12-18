@@ -1426,7 +1426,6 @@ public class ConfigurationUI extends VBox {
                     configurationApplicationService.startServer();
                 }
                 refreshServerStatusUI();
-                // showMessageAlert("Server started at " + ConfigurationService.getInstance().read().getServerPort()); // Removed alert
             } catch (IOException e) {
                 throw new UncheckedIOException("Unable to toggle local web server", e);
             }

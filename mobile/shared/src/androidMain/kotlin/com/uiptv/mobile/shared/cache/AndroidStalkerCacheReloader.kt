@@ -323,7 +323,9 @@ class AndroidStalkerCacheReloader(
                 readGlobalChannelsPage(account, session, paging, bounded = paging["per_page"] == STALKER_PAGE_SIZE)
             } ?: continue
             if (first.channels.isEmpty()) continue
-            if (!first.looksPaged) return first.channels.distinctBy { it.key() }
+            // A total alone can include unavailable channels on unpaged bulk endpoints.
+            if (!first.looksPaged || (first.pageSize <= 0 && first.pageNumber == null)) return first.channels.distinctBy { it.key() }
+            if (first.pageSize <= 0) throw IncompleteStalkerCatalogue()
             val requestedPage = paging["p"]?.toIntOrNull() ?: 1
             return completePages(first, requestedPage) { page ->
                 readGlobalChannelsPage(account, session, mapOf("p" to page.toString(), "per_page" to first.pageSize.toString()),
@@ -350,7 +352,7 @@ class AndroidStalkerCacheReloader(
         for (startPage in listOf(0, 1)) {
             val first = optionalPage { fetchCategoryPage(account, session, categoryId, startPage) } ?: continue
             if (first.channels.isEmpty()) continue
-            if (first.totalItems <= first.rowCount || first.pageSize <= 0) return first.channels
+            if (!first.looksPaged) return first.channels
             return completePages(first, startPage) { page -> fetchCategoryPage(account, session, categoryId, page) }
         }
         return emptyList()
@@ -603,7 +605,7 @@ class AndroidStalkerCacheReloader(
     private data class StalkerPage(
         val channels: List<StalkerChannel>, val rowCount: Int, val totalItems: Int, val pageSize: Int, val pageNumber: Int?
     ) {
-        val looksPaged: Boolean get() = rowCount > 0 && rowCount == pageSize && totalItems > rowCount
+        val looksPaged: Boolean get() = totalItems > rowCount
     }
 
     private class IncompleteStalkerCatalogue :

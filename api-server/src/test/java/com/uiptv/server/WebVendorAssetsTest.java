@@ -68,7 +68,7 @@ class WebVendorAssetsTest {
                 "/web/vendor/licenses/mediabunny-1.62.1-LICENSE.txt",
                 "/web/vendor/licenses/mediabunny-ac3-1.62.1-LICENSE.txt",
                 "/web/vendor/licenses/bootstrap-icons-1.13.2-LICENSE.txt",
-                "/web/vendor/licenses/videojs-cdn-10.1.0-LICENSE.txt",
+                "/web/vendor/licenses/videojs-cdn-10.10.0-LICENSE.txt",
                 "/web/vendor/licenses/dashjs-embedded-LICENSE.txt"
         )) {
             assertTrue(resourcePath(resource).toFile().length() > 0L, resource);
