@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebVendorAssetsTest {
@@ -68,7 +69,7 @@ class WebVendorAssetsTest {
                 "/web/vendor/licenses/mediabunny-1.62.1-LICENSE.txt",
                 "/web/vendor/licenses/mediabunny-ac3-1.62.1-LICENSE.txt",
                 "/web/vendor/licenses/bootstrap-icons-1.13.2-LICENSE.txt",
-                "/web/vendor/licenses/videojs-cdn-10.10.0-LICENSE.txt",
+                "/web/vendor/licenses/videojs-cdn-10.1.0-LICENSE.txt",
                 "/web/vendor/licenses/dashjs-embedded-LICENSE.txt"
         )) {
             assertTrue(resourcePath(resource).toFile().length() > 0L, resource);
@@ -87,7 +88,9 @@ class WebVendorAssetsTest {
     }
 
     private static Path resourcePath(String name) throws Exception {
-        URI uri = WebVendorAssetsTest.class.getResource(name).toURI();
+        var resource = WebVendorAssetsTest.class.getResource(name);
+        assertNotNull(resource, "Missing packaged web resource " + name);
+        URI uri = resource.toURI();
         return Path.of(uri);
     }
 }

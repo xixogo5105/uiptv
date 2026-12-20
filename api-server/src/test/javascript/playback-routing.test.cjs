@@ -99,6 +99,51 @@ test('native startup observes media element errors instead of waiting for the ti
     assert.ok(native > helper, 'native playback must use media-error startup handling');
 });
 
+test('direct HLS failures retry through proxy even when upfront proxying is disabled', () => {
+    const helperStart = source.indexOf('        const loadHlsPlayback =');
+    const helperEnd = source.indexOf('        const selectHighestVariantTrack =', helperStart);
+    const helper = source.slice(helperStart, helperEnd);
+    assert.ok(helperStart >= 0 && helperEnd > helperStart, 'SPA must define the shared HLS recovery path');
+    assert.match(source, /const buildProxyStreamFallbackUrl = \(url\) => playbackUtils\.buildProxyStreamUrl\(url\)/,
+        'recovery proxying must remain available when the global and account upfront-proxy switches are off');
+    assert.match(helper, /buildProxyStreamFallbackUrl\(sourceUrl\)/);
+    assert.match(helper, /\['auto', 'hls'\]\.includes\(override\)/);
+    assert.match(helper, /await loadVideoJs\(\{\.\.\.channel, url: proxyUrl\}, requestId\)/);
+    assert.match(helper, /await loadShaka\(\{\.\.\.channel, url: proxyUrl && proxyUrl !== sourceUrl \? proxyUrl : sourceUrl\}, requestId\)/);
+
+    const videoJsStart = source.indexOf('        const loadVideoJs =');
+    const videoJsEnd = source.indexOf('        const refreshVideoJsTracks =', videoJsStart);
+    const videoJs = source.slice(videoJsStart, videoJsEnd);
+    assert.match(videoJs, /!videoJsStartupSucceeded/);
+    assert.match(videoJs, /retryableMediaError/);
+    assert.match(videoJs, /proxyFallbackAttempted/);
+    assert.match(videoJs, /Number\(mediaError\?\.code\) === 2 \|\| Number\(mediaError\?\.code\) === 4/);
+    assert.match(videoJs, /buildProxyStreamFallbackUrl\(sourceUrl\)/);
+    assert.match(videoJs, /await loadShaka\(\{\.\.\.channel, url: proxyUrl\}, requestId\)/);
+});
+
+test('video source reset removes the source without assigning an empty URL', () => {
+    const start = source.indexOf('        const resetVideoSource =');
+    const end = source.indexOf('        const clearVideoElement =', start);
+    assert.ok(start >= 0 && end > start, 'SPA must define the shared video source reset');
+
+    const context = {resetCalls: []};
+    vm.createContext(context);
+    vm.runInContext(`${source.slice(start, end)}\nthis.resetVideoSource = resetVideoSource;`, context);
+    const video = {
+        srcObject: {active: true},
+        pause: () => context.resetCalls.push('pause'),
+        removeAttribute: name => context.resetCalls.push(`remove:${name}`),
+        load: () => context.resetCalls.push('load')
+    };
+
+    context.resetVideoSource(video);
+
+    assert.deepEqual(context.resetCalls, ['pause', 'remove:src', 'load']);
+    assert.equal(video.srcObject, null);
+    assert.equal(Object.hasOwn(video, 'src'), false, 'reset must not create an empty src property');
+});
+
 test('broadcast markers use a themed ring and center dot', () => {
     const html = fs.readFileSync('api-server/src/main/resources/web/index.html', 'utf8');
     const css = fs.readFileSync('api-server/src/main/resources/web/css/spa.css', 'utf8');
@@ -108,10 +153,10 @@ test('broadcast markers use a themed ring and center dot', () => {
     assert.match(css, /--broadcast-icon-color: #000000/);
     assert.match(css, /\.broadcast-icon\s*\{[\s\S]*border: 1\.5px solid var\(--broadcast-icon-color\)/);
     assert.match(css, /\.broadcast-icon::after\s*\{[\s\S]*background: var\(--broadcast-icon-color\)/);
-    assert.match(html, /playback-utils\.js\?v=20261028switchDrivenPlayback1/);
-    assert.match(html, /spa\.js\?v=20261028channelBookmarks2/);
-    assert.match(html, /spa\.css\?v=20261028favoritePinIcons1/);
+    assert.match(html, /playback-utils\.js\?v=c61d33d397c9/);
+    assert.match(html, /spa\.js\?v=a8afe06957b7/);
+    assert.match(html, /spa\.css\?v=0c0ac4c10609/);
     assert.match(html, /class="broadcast-indicator"/);
-    assert.match(sw, /CACHE_NAME = 'uiptv-cache-v129'/);
+    assert.match(sw, /CACHE_NAME = 'uiptv-cache-v138'/);
 });
 

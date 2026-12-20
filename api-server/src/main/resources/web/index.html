@@ -829,7 +829,7 @@
     </main>
 </div>
 
-    <script src="/javascript/spa.js?v=21f676f5c8ea"></script>
+    <script src="/javascript/spa.js?v=a8afe06957b7"></script>
 <script>
     if ('serviceWorker' in navigator) {
         const hadServiceWorkerController = !!navigator.serviceWorker.controller;
@@ -842,7 +842,7 @@
             window.location.reload();
         });
         window.addEventListener('load', () => {
-            navigator.serviceWorker.register('/sw.js?v=0d96ac1045ae')
+            navigator.serviceWorker.register('/sw.js?v=68c3ca10e2e6')
                 .then(registration => {
                     console.log('ServiceWorker registration successful with scope: ', registration.scope);
                 }, err => {

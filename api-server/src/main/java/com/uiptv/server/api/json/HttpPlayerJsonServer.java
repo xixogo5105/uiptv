@@ -219,8 +219,10 @@ public class HttpPlayerJsonServer implements HttpHandler {
         if (response == null || isBlank(response.getUrl())) return false;
         if (isNotBlank(directUrl)) return false;
         String normalizedMode = isBlank(mode) ? "" : mode.trim().toLowerCase();
-        if (!MODE_VOD.equals(normalizedMode) && !MODE_SERIES.equals(normalizedMode)) return false;
-        return !hasDrmMetadata(response);
+        if (hasDrmMetadata(response)) return false;
+        if (MODE_VOD.equals(normalizedMode) || MODE_SERIES.equals(normalizedMode)) return true;
+        return MODE_ITV.equals(normalizedMode)
+                && PlaybackMediaInspector.inferUrlFormatHint(response.getUrl()) == null;
     }
 
     private void appendChannelJson(JSONObject json, PlayerResponse response) {

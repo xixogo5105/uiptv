@@ -1215,6 +1215,9 @@ createApp({
         };
         const buildProxyStreamUrl = (url, accountId) =>
             isWebPlaybackProxyAllowed(accountId) ? playbackUtils.buildProxyStreamUrl(url) : '';
+        // The setting controls whether playback starts through the proxy. A failed
+        // cross-origin HLS request still needs a proxy recovery path when that is off.
+        const buildProxyStreamFallbackUrl = (url) => playbackUtils.buildProxyStreamUrl(url);
         const resolveMpegTsPlaybackUrl = (url) => playbackUtils.resolveMpegTsPlaybackUrl(url);
         const describeMpegTsFailure = (error) => playbackUtils.describeMpegTsFailure(error);
         const isBrowserUnsupportedMediaError = (error) => playbackUtils.isBrowserUnsupportedMediaError(error);
@@ -3445,6 +3448,16 @@ createApp({
             return video;
         };
 
+        const resetVideoSource = (video) => {
+            if (!video) return;
+            video.pause();
+            video.removeAttribute('src');
+            if ('srcObject' in video) {
+                video.srcObject = null;
+            }
+            video.load();
+        };
+
         const clearVideoElement = (video) => {
             if (!video) return;
             video.onended = null;
@@ -3454,13 +3467,7 @@ createApp({
             video.ondurationchange = null;
             video.onloadedmetadata = null;
             video.onprogress = null;
-            video.pause();
-            video.removeAttribute('src');
-            if ('srcObject' in video) {
-                video.srcObject = null;
-            }
-            video.src = '';
-            video.load();
+            resetVideoSource(video);
             resetPlaybackProgress();
         };
 
@@ -3587,10 +3594,7 @@ createApp({
                     // Fully reset video element to prevent blank screen on rapid stream switch.
                     const video = ensureVideoElement();
                     if (video) {
-                        video.pause();
-                        video.removeAttribute('src');
-                        video.src = '';
-                        video.load();
+                        resetVideoSource(video);
                     }
                     await stopPlayback(true);
                     // Small delay to let cleanup complete before starting the new request.
@@ -3689,13 +3693,7 @@ createApp({
                 playerInstance.value = null;
                 const video = ensureVideoElement();
                 if (video) {
-                    video.pause();
-                    video.removeAttribute('src');
-                    if ('srcObject' in video) {
-                        video.srcObject = null;
-                    }
-                    video.src = '';
-                    video.load();
+                    resetVideoSource(video);
                 }
             }
             if (mpegtsPlayer.value) {
@@ -3707,13 +3705,7 @@ createApp({
                 mpegtsPlayer.value = null;
                 const video = ensureVideoElement();
                 if (video) {
-                    video.pause();
-                    video.removeAttribute('src');
-                    if ('srcObject' in video) {
-                        video.srcObject = null;
-                    }
-                    video.src = '';
-                    video.load();
+                    resetVideoSource(video);
                 }
             }
 
@@ -3726,13 +3718,7 @@ createApp({
                 hlsPlayer.value = null;
                 const video = ensureVideoElement();
                 if (video) {
-                    video.pause();
-                    video.removeAttribute('src');
-                    if ('srcObject' in video) {
-                        video.srcObject = null;
-                    }
-                    video.src = '';
-                    video.load();
+                    resetVideoSource(video);
                 }
             }
 
@@ -3955,7 +3941,7 @@ createApp({
                 if (prefersNativeHls) {
                     await loadNative(channel, requestId);
                 } else {
-                    await loadVideoJs(channel, requestId);
+                    await loadHlsPlayback(channel, requestId);
                 }
                 return;
             }
@@ -3968,12 +3954,7 @@ createApp({
             } else if (isHlsPlayback && prefersNativeHls) {
                 await loadNative(channel, requestId);
             } else if (isHlsPlayback) {
-                try {
-                    await loadVideoJs(channel, requestId);
-                } catch (videoJsError) {
-                    console.warn('Video.js HLS playback failed, trying Shaka fallback', videoJsError);
-                    await loadShaka(channel, requestId);
-                }
+                await loadHlsPlayback(channel, requestId);
             } else if (mediaStrategy === 'dash' || isDash) {
                 await loadShaka(channel, requestId);
             } else if (mediaStrategy === 'native') {
@@ -4085,13 +4066,7 @@ createApp({
                     }
                     const video = videoPlayer.value;
                     if (video) {
-                        video.pause();
-                        video.removeAttribute('src');
-                        if ('srcObject' in video) {
-                            video.srcObject = null;
-                        }
-                        video.src = '';
-                        video.load();
+                        resetVideoSource(video);
                     }
                 });
                 player.attachMediaElement(video);
@@ -4225,10 +4200,40 @@ createApp({
             const player = window.UIPTVModernPlayer.connect(video, refreshVideoJsTracks);
             videoJsPlayer.value = player;
             player.maxPreferencePending = isMaxQualityEnabled();
+            let videoJsStartupSucceeded = false;
+            let proxyFallbackAttempted = false;
             video.addEventListener('error', () => {
                 // A disposed adapter must never clear a newer channel's media.
                 if (videoJsPlayer.value !== player || !isCurrentPlaybackRequest(requestId)) return;
-                playbackError.value = `Playback error: ${video.error?.message || 'Video.js error'}`;
+                const mediaError = video.error;
+                playbackError.value = `Playback error: ${mediaError?.message || 'Video.js error'}`;
+                const override = String(strategyOverride.value || 'auto').toLowerCase();
+                const retryableMediaError = Number(mediaError?.code) === 2 || Number(mediaError?.code) === 4;
+                if (!videoJsStartupSucceeded || !isHls || !retryableMediaError || proxyFallbackAttempted
+                    || !['auto', 'hls'].includes(override)) return;
+                const proxyUrl = buildProxyStreamFallbackUrl(sourceUrl);
+                if (!proxyUrl || proxyUrl === sourceUrl) return;
+
+                proxyFallbackAttempted = true;
+                videoJsStartupSucceeded = false;
+                playbackError.value = '';
+                videoJsPlayer.value = null;
+                player.dispose();
+                void (async () => {
+                    try {
+                        await loadVideoJs({...channel, url: proxyUrl}, requestId);
+                    } catch (proxyError) {
+                        if (!isCurrentPlaybackRequest(requestId)) return;
+                        console.warn('Proxied HLS retry failed, trying Shaka fallback', proxyError);
+                        try {
+                            await loadShaka({...channel, url: proxyUrl}, requestId);
+                        } catch (fallbackError) {
+                            if (isCurrentPlaybackRequest(requestId)) {
+                                playbackError.value = `Playback failed: ${fallbackError?.message || 'Unable to load stream'}`;
+                            }
+                        }
+                    }
+                })();
             });
             if (isHls || resolvedDash) {
                 video.source = {src: sourceUrl, type: resolvedDash ? 'application/dash+xml' : 'application/vnd.apple.mpegurl'};
@@ -4241,6 +4246,7 @@ createApp({
                     'Video.js'
                 );
                 throwIfPlaybackSuperseded(requestId);
+                videoJsStartupSucceeded = true;
                 playbackMode.value = resolvePlaybackModeLabel(sourceUrl, 'videojs', channel.detectedMediaStrategy || channel.mediaInfo?.strategy || manifestType);
                 refreshVideoJsTracks(player);
             } catch (error) {
@@ -4321,13 +4327,7 @@ createApp({
                 playerInstance.value = null;
                 const video = ensureVideoElement();
                 if (video) {
-                    video.pause();
-                    video.removeAttribute('src');
-                    if ('srcObject' in video) {
-                        video.srcObject = null;
-                    }
-                    video.src = '';
-                    video.load();
+                    resetVideoSource(video);
                 }
                 try {
                     player.destroy();
@@ -4373,6 +4373,31 @@ createApp({
                 }
                 if (isCurrentPlaybackRequest(requestId)) clearVideoElement(video);
                 throw e;
+            }
+        };
+
+        const loadHlsPlayback = async (channel, requestId) => {
+            try {
+                await loadVideoJs(channel, requestId);
+                return;
+            } catch (videoJsError) {
+                throwIfPlaybackSuperseded(requestId);
+                const override = String(strategyOverride.value || 'auto').toLowerCase();
+                const sourceUrl = normalizeWebPlaybackUrl(channel.url);
+                const proxyUrl = buildProxyStreamFallbackUrl(sourceUrl);
+                if (['auto', 'hls'].includes(override) && proxyUrl && proxyUrl !== sourceUrl) {
+                    try {
+                        console.warn('Direct HLS playback failed, retrying through the local proxy', videoJsError);
+                        await loadVideoJs({...channel, url: proxyUrl}, requestId);
+                        return;
+                    } catch (proxyError) {
+                        throwIfPlaybackSuperseded(requestId);
+                        console.warn('Proxied HLS playback failed, trying Shaka fallback', proxyError);
+                    }
+                } else {
+                    console.warn('Video.js HLS playback failed, trying Shaka fallback', videoJsError);
+                }
+                await loadShaka({...channel, url: proxyUrl && proxyUrl !== sourceUrl ? proxyUrl : sourceUrl}, requestId);
             }
         };
 

@@ -78,15 +78,31 @@ class HttpPlayerJsonServerTest extends DbBackedTest {
     }
 
     @Test
-    void mediaInspectionOnlyRunsForResolvedVodAndSeriesEntries() throws Exception {
+    void mediaInspectionRunsForUnresolvedLiveEntriesAndPreservesKnownFormatRoutes() throws Exception {
         HttpPlayerJsonServer handler = new HttpPlayerJsonServer();
         PlayerResponse response = new PlayerResponse("http://provider/play/movie.php?id=1");
         assertTrue((Boolean) invoke(handler, "shouldInspectMedia",
                 new Class[]{PlayerResponse.class, String.class, String.class}, response, "vod", ""));
         assertTrue((Boolean) invoke(handler, "shouldInspectMedia",
                 new Class[]{PlayerResponse.class, String.class, String.class}, response, "series", ""));
+
+        PlayerResponse unresolvedLive = new PlayerResponse("http://provider/live/channel-token");
+        assertTrue((Boolean) invoke(handler, "shouldInspectMedia",
+                new Class[]{PlayerResponse.class, String.class, String.class}, unresolvedLive, "itv", ""));
+
+        PlayerResponse knownHlsLive = new PlayerResponse("http://provider/live/channel.m3u8");
         assertFalse((Boolean) invoke(handler, "shouldInspectMedia",
-                new Class[]{PlayerResponse.class, String.class, String.class}, response, "itv", ""));
+                new Class[]{PlayerResponse.class, String.class, String.class}, knownHlsLive, "itv", ""));
+        PlayerResponse knownDashLive = new PlayerResponse("http://provider/live/channel.mpd");
+        assertFalse((Boolean) invoke(handler, "shouldInspectMedia",
+                new Class[]{PlayerResponse.class, String.class, String.class}, knownDashLive, "itv", ""));
+
+        PlayerResponse explicitManifestLive = new PlayerResponse("http://provider/live/channel-token");
+        explicitManifestLive.setManifestType("m3u8");
+        assertFalse((Boolean) invoke(handler, "shouldInspectMedia",
+                new Class[]{PlayerResponse.class, String.class, String.class}, explicitManifestLive, "itv", ""));
+        assertFalse((Boolean) invoke(handler, "shouldInspectMedia",
+                new Class[]{PlayerResponse.class, String.class, String.class}, response, "other", ""));
         assertFalse((Boolean) invoke(handler, "shouldInspectMedia",
                 new Class[]{PlayerResponse.class, String.class, String.class}, response, "vod", "http://user-supplied/stream"));
     }
