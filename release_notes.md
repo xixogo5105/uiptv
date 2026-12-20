@@ -1,4 +1,4 @@
-# UIPTV release highlights
+# UIPTV 1.1.8 release highlights
 
 This release brings together desktop, Android, and browser improvements across playback, catalogue management, account security, and local-network use.
 
@@ -21,6 +21,7 @@ This release brings together desktop, Android, and browser improvements across p
 - Series playback supports episode selection and binge-watching through a season.
 - Player controls include video details, frame rate, display sizing, audio and subtitle tracks where supported, and playback recovery.
 - Android 7.0 (API 24) and newer are supported by the universal APK.
+- Android playback no longer waits on unrelated startup work before opening the selected channel.
 
 ## Catalogue and account management
 
@@ -45,6 +46,7 @@ This release brings together desktop, Android, and browser improvements across p
 - The web player ends its guide loading state and reports when programme details are unavailable.
 - Browser playback bundles its player libraries and supports HLS, DASH, MPEG-TS, and MKV workflows where available in the browser and stream.
 - The self-hosted Video.js browser player bundle and stylesheet are updated to 10.10.0, including the matching HLS and DASH integrations.
+- Web playback routing handles failed stream starts and subsequent channel selections more reliably, preserving responsive HLS playback recovery.
 - The service-worker cache and asset URLs are refreshed so browsers can retrieve the current first-party scripts and styles.
 
 ## Security, guide, and sync
