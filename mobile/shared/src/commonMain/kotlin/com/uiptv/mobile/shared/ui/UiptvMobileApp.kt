@@ -339,7 +339,6 @@ fun UiptvMobileApp(
     panelVisibilityActions: PanelVisibilityUiActions = PanelVisibilityUiActions.preview(),
     backupRestoreActions: BackupRestoreUiActions = BackupRestoreUiActions.preview(),
     themeSettingsActions: MobileThemeSettingsActions = MobileThemeSettingsActions.preview(),
-    adPrivacyActions: AdPrivacyActions = AdPrivacyActions(),
     localPlaylistPicker: LocalPlaylistPicker? = null,
     backupFileCreator: BackupFileCreator? = null,
     restoreFilePicker: RestoreFilePicker? = null,
@@ -485,7 +484,6 @@ fun UiptvMobileApp(
                                 selectedThemeAccent = selectedThemeAccent,
                                 onThemeModeSelected = { selectedThemeMode = it },
                                 onThemeAccentSelected = { selectedThemeAccent = it },
-                                adPrivacyActions = adPrivacyActions,
                                 localPlaylistPicker = localPlaylistPicker,
                                 backupFileCreator = backupFileCreator,
                                 restoreFilePicker = restoreFilePicker,
@@ -530,7 +528,6 @@ fun UiptvMobileApp(
                                 selectedThemeAccent = selectedThemeAccent,
                                 onThemeModeSelected = { selectedThemeMode = it },
                                 onThemeAccentSelected = { selectedThemeAccent = it },
-                                adPrivacyActions = adPrivacyActions,
                                 localPlaylistPicker = localPlaylistPicker,
                                 backupFileCreator = backupFileCreator,
                                 restoreFilePicker = restoreFilePicker,
@@ -577,7 +574,6 @@ private fun CurrentTab(
     selectedThemeAccent: MobileThemeAccent,
     onThemeModeSelected: (MobileThemeMode) -> Unit,
     onThemeAccentSelected: (MobileThemeAccent) -> Unit,
-    adPrivacyActions: AdPrivacyActions,
     localPlaylistPicker: LocalPlaylistPicker?,
     backupFileCreator: BackupFileCreator?,
     restoreFilePicker: RestoreFilePicker?,
@@ -680,7 +676,6 @@ private fun CurrentTab(
                     selectedThemeAccent,
                     onThemeModeSelected,
                     onThemeAccentSelected,
-                    adPrivacyActions,
                     backupFileCreator,
                     restoreFilePicker,
                     onThumbnailSettingChanged,
@@ -3185,7 +3180,6 @@ private fun RemoteSyncScreen(
     selectedThemeAccent: MobileThemeAccent,
     onThemeModeSelected: (MobileThemeMode) -> Unit,
     onThemeAccentSelected: (MobileThemeAccent) -> Unit,
-    adPrivacyActions: AdPrivacyActions,
     backupFileCreator: BackupFileCreator?,
     restoreFilePicker: RestoreFilePicker?,
     onThumbnailSettingChanged: (Boolean) -> Unit,
@@ -3217,7 +3211,7 @@ private fun RemoteSyncScreen(
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     var settingsSearchVisible by rememberSaveable { mutableStateOf(false) }
-    val settingsDestinations = remember(adPrivacyActions.privacyOptionsRequired) {
+    val settingsDestinations = remember {
         buildList {
             addAll(
                 listOf(
@@ -3231,16 +3225,6 @@ private fun RemoteSyncScreen(
                     MobileSettingsDestination("about", "About and data", "App information and local data", Icons.Outlined.Info)
                 )
             )
-            if (adPrivacyActions.privacyOptionsRequired) {
-                add(
-                    MobileSettingsDestination(
-                        "privacy-options",
-                        MobileMessages.text("mobilePrivacyOptionsTitle"),
-                        MobileMessages.text("mobilePrivacyOptionsDescription"),
-                        Icons.Outlined.Info
-                    )
-                )
-            }
         }
     }
     val activeSettingsDestination = settingsDestinations.firstOrNull { it.id == settingsPage }
@@ -3801,37 +3785,6 @@ private fun RemoteSyncScreen(
             }
         }
         }
-        }
-        if (settingsPage == "privacy-options") {
-            SettingsPanel {
-                Text(
-                    MobileMessages.text("mobilePrivacyOptionsTitle"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    MobileMessages.text("mobilePrivacyOptionsDescription"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !running,
-                    onClick = {
-                        scope.launch {
-                            running = true
-                            statusText = runCatching { adPrivacyActions.showPrivacyOptions() }
-                                .getOrElse { MobileMessages.text("mobilePrivacyOptionsFailed") }
-                            running = false
-                        }
-                    }
-                ) {
-                    Text(MobileMessages.text("mobilePrivacyOptionsButton"))
-                }
-                if (statusText.isNotBlank()) {
-                    Text(statusText, color = DeepNightMutedText, style = MaterialTheme.typography.bodySmall)
-                }
-            }
         }
         if (settingsPage == "about") {
             Button(
@@ -6065,11 +6018,6 @@ data class BrowseUiActions(
         }
     }
 }
-
-data class AdPrivacyActions(
-    val privacyOptionsRequired: Boolean = false,
-    val showPrivacyOptions: suspend () -> String = { MobileMessages.text("mobilePrivacyOptionsFailed") }
-)
 
 data class PlaybackUiActions(
     val loadPlayerPreference: suspend () -> PlayerPreference,

@@ -46,8 +46,6 @@ Long-press a live channel or bookmark to choose a player or open **View Guide**.
 
 If a channel stalls, select another channel immediately, even from a different account. A delayed response from the first request cannot take over the new selection. In MPV, use **Reload** to refresh the live link or **Repeat** for automatic recovery.
 
-An ad may appear before playback. Ads have a 30-minute cooldown and do not interrupt an active stream.
-
 ## Programme guide
 
 Enable the guide in **Settings → Programme guide** and configure an account guide source if needed. Android loads guide data for playback or when you explicitly open a channel’s guide. Guide data is not retained as a catalogue cache.

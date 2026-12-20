@@ -155,9 +155,7 @@ val mobileMessageKeys = listOf(
     "configDarkTheme", "commonLight", "commonDark", "commonSystem", "configAccentColor",
     "configAccentBlue", "configAccentPurple", "configAccentPink", "configAccentRed",
     "configAccentOrange", "configAccentYellow", "configAccentGreen", "configAccentGraphite",
-    "configImportDatabaseSuccess", "configImportDatabaseFailed",
-    "mobilePrivacyOptionsTitle", "mobilePrivacyOptionsDescription", "mobilePrivacyOptionsButton",
-    "mobilePrivacyOptionsUpdated", "mobilePrivacyOptionsFailed"
+    "configImportDatabaseSuccess", "configImportDatabaseFailed"
 )
 
 val generateUiptvSchemaMirror = tasks.register("generateUiptvSchemaMirror") {

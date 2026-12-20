@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +43,6 @@ import com.uiptv.mobile.shared.db.AndroidLocalDataResetter
 import com.uiptv.mobile.shared.db.AndroidSQLiteSnapshotSyncApplier
 import com.uiptv.mobile.shared.db.AndroidUiptvDatabaseHelper
 import com.uiptv.mobile.shared.logging.AndroidAppLog
-import com.uiptv.mobile.shared.i18n.MobileMessages
 import com.uiptv.mobile.shared.playback.PlayerChoice
 import com.uiptv.mobile.shared.settings.AndroidDataStorePreferencesRepository
 import com.uiptv.mobile.shared.settings.AndroidSQLiteFilterSettingsRepository
@@ -61,7 +59,6 @@ import com.uiptv.mobile.shared.ui.FilterUiActions
 import com.uiptv.mobile.shared.ui.LocalAppVersion
 import com.uiptv.mobile.shared.ui.PanelVisibilityUiActions
 import com.uiptv.mobile.shared.ui.PlaybackUiActions
-import com.uiptv.mobile.shared.ui.AdPrivacyActions
 import com.uiptv.mobile.shared.ui.RemoteSyncUiActions
 import com.uiptv.mobile.shared.ui.UiptvMobileApp
 
@@ -93,8 +90,7 @@ class MainActivity : ComponentActivity() {
         val cacheScheduler = AndroidCacheRefreshScheduler(this)
         val localDataResetter = AndroidLocalDataResetter(databaseHelper)
         val playbackCoordinator = AndroidPlaybackCoordinator(this, preferences, databaseHelper)
-        val adMobManager = (application as UiptvApplication).ads
-        adMobManager.requestConsentAndInitialize(this)
+        val playbackLaunchGate = PlaybackLaunchGate()
         val syncService = AndroidRemoteSyncPullService(
             client = AndroidRemoteSyncClient(),
             snapshotApplier = AndroidSQLiteSnapshotSyncApplier(
@@ -230,27 +226,27 @@ class MainActivity : ComponentActivity() {
                         loadPlayerPreference = playbackCoordinator::loadPlayerPreference,
                         playerChoices = playbackCoordinator::playerChoices,
                         playBrowseItem = { item, player, remember, surfQueue ->
-                            adMobManager.runWithPreRollAd(this@MainActivity) {
+                            playbackLaunchGate.launch {
                                 playbackCoordinator.playBrowseItem(item, player, remember, surfQueue)
                             }
                         },
                         playBookmark = { bookmark, player, remember, surfQueue ->
-                            adMobManager.runWithPreRollAd(this@MainActivity) {
+                            playbackLaunchGate.launch {
                                 playbackCoordinator.playBookmark(bookmark, player, remember, surfQueue)
                             }
                         },
                         playWatchingNow = { item, player, remember, surfQueue ->
-                            adMobManager.runWithPreRollAd(this@MainActivity) {
+                            playbackLaunchGate.launch {
                                 playbackCoordinator.playWatchingNow(item, player, remember, surfQueue)
                             }
                         },
                         playWatchingNowEpisode = { episode, player, remember, surfQueue ->
-                            adMobManager.runWithPreRollAd(this@MainActivity) {
+                            playbackLaunchGate.launch {
                                 playbackCoordinator.playWatchingNowEpisode(episode, player, remember, surfQueue)
                             }
                         },
                         playBingeWatchSeason = { series, episodes, season, player, remember ->
-                            adMobManager.runWithPreRollAd(this@MainActivity) {
+                            playbackLaunchGate.launch {
                                 playbackCoordinator.playBingeWatchSeason(series, episodes, season, player, remember)
                             }
                         },
@@ -284,19 +280,6 @@ class MainActivity : ComponentActivity() {
                                 .also { notifyLocalDatabaseChanged() }
                         }
                     ),
-                    adPrivacyActions = run {
-                        val privacyOptionsRequired by adMobManager.privacyOptionsRequired.collectAsState()
-                        AdPrivacyActions(
-                            privacyOptionsRequired = privacyOptionsRequired,
-                            showPrivacyOptions = {
-                                if (adMobManager.showPrivacyOptions(this@MainActivity)) {
-                                    MobileMessages.text("mobilePrivacyOptionsUpdated")
-                                } else {
-                                    MobileMessages.text("mobilePrivacyOptionsFailed")
-                                }
-                            }
-                        )
-                    },
                     logoRenderer = { logoUrl, description, modifier ->
                         RemoteLogoImage(logoUrl, description, modifier,
                             fallbackLogoUrl = com.uiptv.mobile.shared.ui.LocalThumbnailFallback.current,

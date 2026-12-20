@@ -136,8 +136,6 @@ The Android APK output is written under:
 
 The current Gradle configuration does not enable ABI splits, so `assembleDebug` and `assembleRelease` produce one universal APK. That APK includes all native libraries provided by dependencies, including `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`, and is the safest artifact for phones, tablets, and emulators.
 
-For local testing, debug builds use test ads. Signed release builds use production ads by default. Pass `-Puiptv.useTestAds=true` when testing a signed build. See [release verification](RELEASE.md).
-
 ## CI Build
 
 `.github/workflows/mobile.yml` builds the debug APK on pushes and pull requests and uploads it as a workflow artifact named `uiptv-mobile-debug-apk`. The main build workflow runs shared mobile tests and coverage and builds the signed Android release artifact.

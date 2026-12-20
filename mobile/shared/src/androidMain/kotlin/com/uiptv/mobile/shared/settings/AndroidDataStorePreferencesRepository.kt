@@ -57,7 +57,6 @@ class AndroidDataStorePreferencesRepository(
             ),
             epgEnabled = values[EPG_ENABLED] ?: false,
             firstRunCompleted = values[FIRST_RUN_COMPLETED] ?: false,
-            lastAdShownUtcMillis = values[LAST_AD_SHOWN_UTC_MILLIS] ?: 0L,
         )
     }
 
@@ -142,12 +141,6 @@ class AndroidDataStorePreferencesRepository(
         }
     }
 
-    override suspend fun saveLastAdShownUtcMillis(utcMillis: Long) {
-        dataStore.edit { values ->
-            values[LAST_AD_SHOWN_UTC_MILLIS] = utcMillis
-        }
-    }
-
     private companion object {
         val REMOTE_HOST = stringPreferencesKey(AndroidOnlyPreferenceKeys.REMOTE_HOST)
         val REMOTE_PORT = intPreferencesKey(AndroidOnlyPreferenceKeys.REMOTE_PORT)
@@ -169,7 +162,6 @@ class AndroidDataStorePreferencesRepository(
         val PANEL_ACCOUNTS_ACTIONS_VISIBLE = booleanPreferencesKey(AndroidOnlyPreferenceKeys.PANEL_ACCOUNTS_ACTIONS_VISIBLE)
         val EPG_ENABLED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.EPG_ENABLED)
         val FIRST_RUN_COMPLETED = booleanPreferencesKey(AndroidOnlyPreferenceKeys.FIRST_RUN_COMPLETED)
-        val LAST_AD_SHOWN_UTC_MILLIS = longPreferencesKey(AndroidOnlyPreferenceKeys.LAST_AD_SHOWN_UTC_MILLIS)
     }
 
     private fun sameRemoteHost(first: String, second: String): Boolean =

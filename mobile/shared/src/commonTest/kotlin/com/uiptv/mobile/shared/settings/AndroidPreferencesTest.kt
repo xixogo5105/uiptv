@@ -40,7 +40,6 @@ class AndroidPreferencesTest {
         assertEquals(PanelVisibilityPreference(), snapshot.panelVisibilityPreference)
         assertFalse(snapshot.firstRunCompleted)
         assertFalse(snapshot.epgEnabled)
-        assertEquals(0L, snapshot.lastAdShownUtcMillis)
     }
 
     @Test
@@ -65,7 +64,6 @@ class AndroidPreferencesTest {
             AndroidOnlyPreferenceKeys.PANEL_ACCOUNTS_ACTIONS_VISIBLE,
             AndroidOnlyPreferenceKeys.EPG_ENABLED,
             AndroidOnlyPreferenceKeys.FIRST_RUN_COMPLETED,
-            AndroidOnlyPreferenceKeys.LAST_AD_SHOWN_UTC_MILLIS,
         )
 
         assertEquals(expected, AndroidOnlyPreferenceKeys.all)

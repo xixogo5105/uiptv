@@ -1253,10 +1253,10 @@ class AndroidUiptvDatabaseCompatibilityTest {
     }
 
     @Test
-    fun playbackCoordinatorSanitizesAdsQueryParamsLikeDesktop() = runBlocking {
+    fun playbackCoordinatorPreservesBracketedProviderQueryParamsLikeDesktop() = runBlocking {
         val account = AndroidSQLiteAccountRepository(helper).saveAccount(
             MobileAccount(
-                accountName = "Ads Account",
+                accountName = "Provider Account",
                 type = MobileAccountType.M3U8_URL,
                 m3u8Path = "https://example.test/list.m3u"
             )
@@ -1275,9 +1275,9 @@ class AndroidUiptvDatabaseCompatibilityTest {
                 accountId = accountId,
                 mode = BrowseMode.LIVE,
                 categoryId = "news",
-                channelId = "ads-1",
-                title = "Ads Stream",
-                command = "https://cdn.test/playlist.m3u8?ads.deviceid=[DEVICE_ID]&ads.ifa=[IFA]&coppa=0"
+                channelId = "provider-1",
+                title = "Provider Stream",
+                command = "https://cdn.test/playlist.m3u8?deviceid=[DEVICE_ID]&ifa=[IFA]&quality=hd"
             ),
             AndroidPlayerPreference.EMBEDDED_PLAYER,
             remember = false
@@ -1285,7 +1285,7 @@ class AndroidUiptvDatabaseCompatibilityTest {
 
         assertTrue(result.launched)
         assertEquals(
-            "https://cdn.test/playlist.m3u8?ads.deviceid=%5BDEVICE_ID%5D&ads.ifa=%5BIFA%5D&coppa=0",
+            "https://cdn.test/playlist.m3u8?deviceid=%5BDEVICE_ID%5D&ifa=%5BIFA%5D&quality=hd",
             startedIntents.single().getStringExtra(NativePlayerActivity.EXTRA_URL)
         )
     }

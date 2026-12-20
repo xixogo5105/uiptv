@@ -26,7 +26,6 @@ Run the desktop contract tests from the repo root:
 - Use **Settings → Desktop sync** over HTTPS, test the connection and approve the pull on desktop. Refresh the imported account on Android.
 - Start a channel on an unavailable account, then select a working channel on another account. Check that the second channel starts and stays active when the first request times out.
 - Check MPV Reload with Repeat disabled, then automatic recovery with Repeat enabled. Verify a supported DRM stream opens in ExoPlayer.
-- Use test ads for manual checks. Confirm an active stream continues uninterrupted during the cooldown.
 - Add one local account and save it.
 - Refresh one account cache and refresh all accounts.
 - Browse Live, VOD, and Series.
@@ -45,11 +44,8 @@ export UIPTV_ANDROID_KEYSTORE=/absolute/path/uiptv-release.jks
 export UIPTV_ANDROID_KEYSTORE_PASSWORD=...
 export UIPTV_ANDROID_KEY_ALIAS=...
 export UIPTV_ANDROID_KEY_PASSWORD=...
-../scripts/build-mobile-with-libmpv.sh -Puiptv.useTestAds=false :androidApp:assembleRelease
-python3 ../scripts/verify-android-release-ads.py androidApp/build/outputs/apk/release/androidApp-release.apk
+../scripts/build-mobile-with-libmpv.sh :androidApp:assembleRelease
 ```
-
-Signed distribution builds default to production ads. Debug builds and locally debug-signed release builds default to test ads. Use `-Puiptv.useTestAds=true` for signed builds intended for testing. The verification script checks both the application ID in the packaged manifest and the interstitial unit in the compiled APK.
 
 The GitHub Actions `build_mobile_release` job requires these repository secrets:
 

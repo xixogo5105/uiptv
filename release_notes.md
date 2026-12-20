@@ -13,7 +13,6 @@ This release brings together desktop, Android, and browser improvements across p
 
 ## Android playback and library
 
-- Android uses ads without a purchase or subscription option. Pre-roll ads have a 30-minute cooldown and never interrupt active playback.
 - Android MPV uses native buffering defaults and requests the highest available HLS rendition.
 - The Android app supports independent Stalker Portal, Xtreme Codes, and M3U accounts, or a one-way approved library pull from desktop.
 - Android uses embedded MPV for ordinary streams and Android Media / ExoPlayer for supported DRM playback. Installed external players can also be selected.
